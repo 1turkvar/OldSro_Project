@@ -70,16 +70,22 @@ BOOL CStreamingMusicPlayer::StartWorker()
 {
     StopWorker();
     m_hNotifyEvent = CreateEventA(NULL, FALSE, FALSE, NULL);
+    if ( !m_hNotifyEvent )
+        return FALSE;
     DWORD dwThreadId = 0;
     m_hThread = CreateThread(NULL, 0, PlaybackThread, this, CREATE_SUSPENDED, &dwThreadId);
     if ( !m_hThread )
+    {
+        CloseHandle(m_hNotifyEvent);
+        m_hNotifyEvent = NULL;
         return FALSE;
+    }
     SetThreadPriority(m_hThread, THREAD_PRIORITY_TIME_CRITICAL);
     ResumeThread(m_hThread);
     return TRUE;
 }
 
-// 0xBB68D0. The wait is a busy poll of the state without a pause.
+// 0xBB68D0. Wait cleanly for the worker thread to exit before falling back to TerminateThread.
 void CStreamingMusicPlayer::StopWorker()
 {
     if ( m_hThread )
@@ -87,18 +93,11 @@ void CStreamingMusicPlayer::StopWorker()
         SetState(STATE_QUIT);
         if ( GetState() != STATE_EXITED )
         {
-            int nPolls = 500;
-            for ( ;; )
+            if ( WaitForSingleObject(m_hThread, 1500) == WAIT_TIMEOUT && GetState() != STATE_EXITED )
             {
-                if ( --nPolls < 0 )
-                {
-                    DWORD dwExitCode = 0;
-                    GetExitCodeThread(m_hThread, &dwExitCode);
-                    TerminateThread(m_hThread, dwExitCode);
-                    break;
-                }
-                if ( GetState() == STATE_EXITED )
-                    break;
+                DWORD dwExitCode = 0;
+                GetExitCodeThread(m_hThread, &dwExitCode);
+                TerminateThread(m_hThread, dwExitCode);
             }
         }
         CloseHandle(m_hThread);
@@ -402,11 +401,19 @@ int CStreamingMusicPlayer::ApplyVolume(LONG lVolume)
 // 0xBB6640
 BOOL CStreamingMusicPlayer::FadeVolumeStep()
 {
-    m_fFadeLevel = m_fFadeLevel - 0.1f;
-    LONG lVolume = (LONG)((double)(GetVolume() + 3000) * m_fFadeLevel) - 3000;
+    m_fFadeLevel = m_fFadeLevel - 0.05f;
     if ( m_fFadeLevel > 0.0f )
     {
-        ApplyVolume(lVolume);
+        LONG lBaseVol = GetVolume();
+        if ( lBaseVol >= -3000 )
+        {
+            LONG lVolume = (LONG)((double)(lBaseVol + 3000) * m_fFadeLevel) - 3000;
+            if ( lVolume < -3000 )
+                lVolume = -3000;
+            if ( lVolume > 0 )
+                lVolume = 0;
+            ApplyVolume(lVolume);
+        }
         return TRUE;
     }
     m_fFadeLevel = 1.0f;

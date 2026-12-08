@@ -355,9 +355,11 @@ char CGame::Initialize(int /*nParam*/)
     if ( m_settings.bForceWindowed )
         ApplyWindowMode();
 
-    // Make every file of <program dir>Setting\ writable. (The original builds the path from
-    // g_pMainFrame, the same object as this.)
+    // Ensure <program dir>Setting exists and make every file in it writable.
     const size_t nProgramDirLength = strlen(g_pMainFrame->m_szProgramDir);
+    LString strSettingDir(g_pMainFrame->m_szProgramDir, nProgramDirLength);
+    strSettingDir.append("Setting", 7);
+    CreateDirectoryA(strSettingDir.c_str(), NULL);
     LString strPath(g_pMainFrame->m_szProgramDir, nProgramDirLength);
     strPath.append("Setting\\*.*", 11);
     WIN32_FIND_DATAA findData;
@@ -2075,6 +2077,10 @@ void CGame::LoadStartupOptions()
     audioOptions.abMute[SAudioOptions::CHANNEL_MUSIC] = 0;
     audioOptions.abMute[SAudioOptions::CHANNEL_EFFECT] = 0;
     audioOptions.abMute[SAudioOptions::CHANNEL_ENVIRONMENT] = 0;
+
+    char szSettingDir[512];
+    sprintf_s(szSettingDir, sizeof(szSettingDir), "%s\\Setting", m_szProgramDir);
+    CreateDirectoryA(szSettingDir, NULL);
 
     char szPath[512];
     sprintf_s(szPath, sizeof(szPath), "%s\\Setting\\Exception.dat", m_szProgramDir);
