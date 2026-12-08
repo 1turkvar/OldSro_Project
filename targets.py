@@ -1585,8 +1585,8 @@ CLIENT = files(r"""
     SilkroadOnline\Client\client\Core\CIDamageText.cpp
     SilkroadOnline\Client\client\Environment\CWeather.cpp
     SilkroadOnline\Client\client\Environment\CWRain.cpp
-    SilkroadOnline\Client\client\Audio\CWRainWave.cpp
-    SilkroadOnline\Client\client\Audio\CWRainWaveSplash.cpp
+    SilkroadOnline\Client\client\Environment\CWRainWave.cpp
+    SilkroadOnline\Client\client\Environment\CWRainWaveSplash.cpp
     SilkroadOnline\Client\client\Environment\CWSnow.cpp
     SilkroadOnline\Client\client\Environment\CWSnow2.cpp
     SilkroadOnline\Client\client\Environment\CGWeatherManager.cpp

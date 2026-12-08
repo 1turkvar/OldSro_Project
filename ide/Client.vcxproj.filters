@@ -2242,11 +2242,11 @@
     <ClCompile Include="..\SilkroadOnline\Client\client\Environment\CWRain.cpp">
       <Filter>Environment</Filter>
     </ClCompile>
-    <ClCompile Include="..\SilkroadOnline\Client\client\Audio\CWRainWave.cpp">
-      <Filter>Audio</Filter>
+    <ClCompile Include="..\SilkroadOnline\Client\client\Environment\CWRainWave.cpp">
+      <Filter>Environment</Filter>
     </ClCompile>
-    <ClCompile Include="..\SilkroadOnline\Client\client\Audio\CWRainWaveSplash.cpp">
-      <Filter>Audio</Filter>
+    <ClCompile Include="..\SilkroadOnline\Client\client\Environment\CWRainWaveSplash.cpp">
+      <Filter>Environment</Filter>
     </ClCompile>
     <ClCompile Include="..\SilkroadOnline\Client\client\Environment\CWSnow.cpp">
       <Filter>Environment</Filter>
@@ -5205,11 +5205,11 @@
     <ClInclude Include="..\SilkroadOnline\Client\client\Environment\CWRain.h">
       <Filter>Environment</Filter>
     </ClInclude>
-    <ClInclude Include="..\SilkroadOnline\Client\client\Audio\CWRainWave.h">
-      <Filter>Audio</Filter>
+    <ClInclude Include="..\SilkroadOnline\Client\client\Environment\CWRainWave.h">
+      <Filter>Environment</Filter>
     </ClInclude>
-    <ClInclude Include="..\SilkroadOnline\Client\client\Audio\CWRainWaveSplash.h">
-      <Filter>Audio</Filter>
+    <ClInclude Include="..\SilkroadOnline\Client\client\Environment\CWRainWaveSplash.h">
+      <Filter>Environment</Filter>
     </ClInclude>
     <ClInclude Include="..\SilkroadOnline\Client\client\Environment\CWSnow.h">
       <Filter>Environment</Filter>

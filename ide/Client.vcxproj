@@ -783,8 +783,8 @@
     <ClCompile Include="..\SilkroadOnline\Client\client\World\CWorldMapGuideData.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\World\CWorldMapGuideDataManager.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\Environment\CWRain.cpp" />
-    <ClCompile Include="..\SilkroadOnline\Client\client\Audio\CWRainWave.cpp" />
-    <ClCompile Include="..\SilkroadOnline\Client\client\Audio\CWRainWaveSplash.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\client\Environment\CWRainWave.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\client\Environment\CWRainWaveSplash.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\Environment\CWSnow.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\Environment\CWSnow2.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\Renderer\D3DAdapterInfo.cpp" />
@@ -1772,8 +1772,8 @@
     <ClInclude Include="..\SilkroadOnline\Client\client\World\CWorldMapGuideData.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\World\CWorldMapGuideDataManager.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\Environment\CWRain.h" />
-    <ClInclude Include="..\SilkroadOnline\Client\client\Audio\CWRainWave.h" />
-    <ClInclude Include="..\SilkroadOnline\Client\client\Audio\CWRainWaveSplash.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\client\Environment\CWRainWave.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\client\Environment\CWRainWaveSplash.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\Environment\CWSnow.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\Environment\CWSnow2.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\Renderer\D3DAdapterInfo.h" />
