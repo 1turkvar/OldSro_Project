@@ -2451,6 +2451,7 @@ CLIENT = files(r"""
     Common\Framework\PeerTable.cpp
     SilkroadOnline\Client\client\Audio\COggStreamDecoder.cpp
     SilkroadOnline\Client\client\Audio\CStreamingMusicPlayer.cpp
+    SilkroadOnline\Client\client\Audio\CModernAudioStream.cpp
     JMX_Library\BSLib\CrashReport.cpp           # not in the original (crash reporting)
 """)
 

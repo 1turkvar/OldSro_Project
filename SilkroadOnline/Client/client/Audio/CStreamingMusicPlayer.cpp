@@ -1,4 +1,5 @@
 #include "CStreamingMusicPlayer.h"
+#include "CModernAudioStream.h"
 #include "COggStreamDecoder.h"
 #include "GFXFileManager/FileManager.h"  // IFileManager::OpenArchive
 #include <string.h>                      // memset, strlen
@@ -15,7 +16,7 @@ CStreamingMusicPlayer::CStreamingMusicPlayer(HWND hWnd, IDirectSound8* pDirectSo
     m_nNextQuarter = -1;
     m_hThread = NULL;
     m_dwQuarterBytes = 0;
-    m_dwReserved13EC = 0;
+    m_dwReserved13EC = reinterpret_cast<DWORD>(new CModernAudioStream());
     m_hNotifyEvent = NULL;
     m_pNotify = NULL;
     m_pBuffer = NULL;
@@ -34,6 +35,11 @@ CStreamingMusicPlayer::~CStreamingMusicPlayer()
     StopWorker();
     ResetPlayback();
     DestroyDecoder();
+    if ( m_dwReserved13EC )
+    {
+        delete reinterpret_cast<CModernAudioStream*>(m_dwReserved13EC);
+        m_dwReserved13EC = 0;
+    }
     m_dwBufferFrames = 0;
     DeleteCriticalSection(&m_csName);
     DeleteCriticalSection(&m_csState);
@@ -128,10 +134,10 @@ DWORD WINAPI CStreamingMusicPlayer::PlaybackThread(LPVOID pParameter)
           !bQuit;
           bPlaying = pPlayer->ProcessPlaybackState(&bQuit, &nEndQuarter, &lAppliedVolume, &lGeneration) )
     {
+        CModernAudioStream* pModern = reinterpret_cast<CModernAudioStream*>(pPlayer->m_dwReserved13EC);
         if ( bPlaying )
         {
-            IDirectSoundBuffer* pBuffer = pPlayer->m_pBuffer;
-            if ( dwWait == WAIT_OBJECT_0 )
+            if ( pModern && pModern->IsOpen() )
             {
                 LONG lVolume = pPlayer->GetVolume();
                 if ( lVolume != lAppliedVolume )
@@ -139,40 +145,71 @@ DWORD WINAPI CStreamingMusicPlayer::PlaybackThread(LPVOID pParameter)
                     pPlayer->ApplyVolume(lVolume);
                     lAppliedVolume = lVolume;
                 }
-                if ( pBuffer )
-                    pBuffer->GetCurrentPosition(&dwPlayCursor, NULL);
-                DWORD dwQuarterBytes = pPlayer->m_dwQuarterBytes;
-                int nQuarter = dwPlayCursor / dwQuarterBytes;
-                if ( nEndQuarter < 0 )
-                {
-                    if ( nQuarter == pPlayer->m_nNextQuarter )
-                    {
-                        if ( ++pPlayer->m_nNextQuarter == NOTIFY_COUNT )
-                            pPlayer->m_nNextQuarter = 0;
-                        int nFillQuarter = nQuarter - 1;
-                        if ( nFillQuarter < 0 )
-                            nFillQuarter = NOTIFY_COUNT - 1;
-                        if ( pBuffer )
-                        {
-                            DWORD dwLeft = pPlayer->m_dwTotalBytes - pPlayer->m_dwDecodedBytes;
-                            if ( dwLeft >= dwQuarterBytes )
-                                dwLeft = dwQuarterBytes;
-                            pPlayer->m_pDecoder->DecodeIntoLockedBuffer(pBuffer, &pPlayer->m_stream,
-                                                                        nFillQuarter * dwQuarterBytes, dwLeft,
-                                                                        dwQuarterBytes, 0, &dwDecodedNow);
-                        }
-                        pPlayer->m_dwDecodedBytes += dwDecodedNow;
-                        if ( pPlayer->m_dwDecodedBytes >= pPlayer->m_dwTotalBytes )
-                            nEndQuarter = nFillQuarter;
-                    }
-                }
-                else if ( nQuarter == nEndQuarter )
+                if ( !pModern->PumpAudio(pPlayer->m_pDecoder, &pPlayer->m_stream,
+                                         &pPlayer->m_dwDecodedBytes, pPlayer->m_dwTotalBytes) )
                 {
                     pPlayer->FinishPlayback(lGeneration);
                 }
             }
+            else
+            {
+                IDirectSoundBuffer* pBuffer = pPlayer->m_pBuffer;
+                if ( dwWait == WAIT_OBJECT_0 )
+                {
+                    LONG lVolume = pPlayer->GetVolume();
+                    if ( lVolume != lAppliedVolume )
+                    {
+                        pPlayer->ApplyVolume(lVolume);
+                        lAppliedVolume = lVolume;
+                    }
+                    if ( pBuffer )
+                        pBuffer->GetCurrentPosition(&dwPlayCursor, NULL);
+                    DWORD dwQuarterBytes = pPlayer->m_dwQuarterBytes;
+                    int nQuarter = dwPlayCursor / dwQuarterBytes;
+                    if ( nEndQuarter < 0 )
+                    {
+                        while ( ((nQuarter - pPlayer->m_nNextQuarter + NOTIFY_COUNT) % NOTIFY_COUNT) < 2 )
+                        {
+                            int nCur = pPlayer->m_nNextQuarter;
+                            if ( ++pPlayer->m_nNextQuarter == NOTIFY_COUNT )
+                                pPlayer->m_nNextQuarter = 0;
+                            int nFillQuarter = nCur - 1;
+                            if ( nFillQuarter < 0 )
+                                nFillQuarter = NOTIFY_COUNT - 1;
+                            dwDecodedNow = 0;
+                            if ( pBuffer )
+                            {
+                                DWORD dwLeft = pPlayer->m_dwTotalBytes - pPlayer->m_dwDecodedBytes;
+                                if ( dwLeft >= dwQuarterBytes )
+                                    dwLeft = dwQuarterBytes;
+                                pPlayer->m_pDecoder->DecodeIntoLockedBuffer(pBuffer, &pPlayer->m_stream,
+                                                                            nFillQuarter * dwQuarterBytes, dwLeft,
+                                                                            dwQuarterBytes, 0, &dwDecodedNow);
+                            }
+                            pPlayer->m_dwDecodedBytes += dwDecodedNow;
+                            if ( pPlayer->m_dwDecodedBytes >= pPlayer->m_dwTotalBytes )
+                            {
+                                nEndQuarter = nFillQuarter;
+                                break;
+                            }
+                        }
+                    }
+                    else if ( nQuarter == nEndQuarter )
+                    {
+                        pPlayer->FinishPlayback(lGeneration);
+                    }
+                }
+            }
         }
-        dwWait = WaitForSingleObject(pPlayer->m_hNotifyEvent, INFINITE);
+        if ( pModern && pModern->IsOpen() && pModern->GetEvent() )
+        {
+            HANDLE aEvents[2] = { pPlayer->m_hNotifyEvent, pModern->GetEvent() };
+            dwWait = WaitForMultipleObjects(2, aEvents, FALSE, INFINITE);
+        }
+        else
+        {
+            dwWait = WaitForSingleObject(pPlayer->m_hNotifyEvent, INFINITE);
+        }
     }
     return bPlaying;
 }
@@ -345,6 +382,15 @@ int CStreamingMusicPlayer::OpenDecoderAndPrimeBuffer(CJArchiveFm* pArchive)
     m_stream.desc.dwBufferBytes = wBlockAlign * m_dwBufferFrames;
     m_dwTotalFrames = dwTotalFrames;
     m_dwTotalFrames1C = dwTotalFrames;
+
+    // Prefer modern WASAPI output; automatically fall back to DirectSound on failure.
+    CModernAudioStream* pModern = reinterpret_cast<CModernAudioStream*>(m_dwReserved13EC);
+    if ( pModern && pModern->Open(&m_stream.wfx) )
+    {
+        pModern->PumpAudio(m_pDecoder, &m_stream, &m_dwDecodedBytes, m_dwTotalBytes);
+        return 4;
+    }
+
     nResult = m_pDecoder->CreateSoundBuffer(&m_pBuffer, &m_stream.desc);
     if ( nResult )
         return nResult;
@@ -378,6 +424,12 @@ HRESULT CStreamingMusicPlayer::InstallQuarterBufferNotifications()
 // 0xBB64F0
 int CStreamingMusicPlayer::StartLoopingPlayback()
 {
+    CModernAudioStream* pModern = reinterpret_cast<CModernAudioStream*>(m_dwReserved13EC);
+    if ( pModern && pModern->IsOpen() )
+    {
+        pModern->Start();
+        return 0;
+    }
     if ( !m_pDecoder->m_pDirectSound )
         return -2;
     m_pBuffer->SetCurrentPosition(0);
@@ -388,6 +440,12 @@ int CStreamingMusicPlayer::StartLoopingPlayback()
 // 0xBB65D0
 int CStreamingMusicPlayer::ApplyVolume(LONG lVolume)
 {
+    CModernAudioStream* pModern = reinterpret_cast<CModernAudioStream*>(m_dwReserved13EC);
+    if ( pModern && pModern->IsOpen() )
+    {
+        pModern->SetAttenuation(lVolume);
+        return 0;
+    }
     if ( !m_pDecoder->m_pDirectSound )
         return -2;
     if ( (DWORD)lVolume < (DWORD)-3000 && lVolume != 0 )
@@ -433,6 +491,9 @@ void CStreamingMusicPlayer::FinishPlayback(LONG lGeneration)
 // 0xBB6580
 int CStreamingMusicPlayer::ResetPlayback()
 {
+    CModernAudioStream* pModern = reinterpret_cast<CModernAudioStream*>(m_dwReserved13EC);
+    if ( pModern )
+        pModern->Close();
     if ( m_pBuffer )
         m_pBuffer->Stop();
     m_pDecoder->CloseStream(&m_stream);

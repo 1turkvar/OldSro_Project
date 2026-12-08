@@ -765,6 +765,7 @@
     <ClCompile Include="..\SilkroadOnline\Client\client\Gameplay\CSOItem.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\Gameplay\CSOPackageItem.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\Audio\CSoundCache.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\client\Audio\CModernAudioStream.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\Audio\CStreamingMusicPlayer.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\Core\CSubPrim.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\Core\CTaga.cpp" />
@@ -1754,6 +1755,7 @@
     <ClInclude Include="..\SilkroadOnline\Client\client\Gameplay\CSOItem.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\Gameplay\CSOPackageItem.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\Audio\CSoundCache.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\client\Audio\CModernAudioStream.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\Audio\CStreamingMusicPlayer.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\Core\CSubPrim.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\Core\CTaga.h" />

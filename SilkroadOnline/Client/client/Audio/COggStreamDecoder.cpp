@@ -7,7 +7,7 @@
 
 // 0x011114B0: the scratch buffer ov_read decodes into before the PCM is copied into the locked buffer
 // (at most 512 bytes per call).
-static char s_abDecodeBuffer[512];
+static char s_abDecodeBuffer[8192];
 
 // 0xBB77F0
 COggStreamDecoder::COggStreamDecoder(HWND hWnd, IDirectSound8* pDirectSound)
@@ -84,7 +84,7 @@ int COggStreamDecoder::Open(CJArchiveFm* pArchive, SOggStream* pStream)
 
     DSBUFFERDESC& desc = pStream->desc;
     desc.dwSize  = sizeof(DSBUFFERDESC);
-    desc.dwFlags = DSBCAPS_GETCURRENTPOSITION2 | DSBCAPS_CTRLVOLUME | DSBCAPS_CTRLPAN | DSBCAPS_CTRLFREQUENCY;
+    desc.dwFlags = DSBCAPS_GETCURRENTPOSITION2 | DSBCAPS_CTRLVOLUME | DSBCAPS_CTRLPAN | DSBCAPS_CTRLFREQUENCY | DSBCAPS_GLOBALFOCUS;
     DWORD dwTotalBytes = wfx.nBlockAlign * (DWORD)ov_pcm_total(&pStream->vf, -1);
     desc.dwBufferBytes   = dwTotalBytes;
     pStream->dwTotalBytes = dwTotalBytes;
@@ -128,52 +128,54 @@ int COggStreamDecoder::DecodeIntoLockedBuffer(IDirectSoundBuffer* pBuffer, SOggS
     if ( !pBuffer )
         return -33;
 
-    if ( pBuffer->Lock(dwOffset, dwLockBytes, &pPart1, &dwBytes1, &pPart2, &dwBytes2, dwLockFlags)
-         == DSERR_BUFFERLOST )
+    HRESULT hr = pBuffer->Lock(dwOffset, dwLockBytes, &pPart1, &dwBytes1, &pPart2, &dwBytes2, dwLockFlags);
+    if ( hr == DSERR_BUFFERLOST )
     {
         pBuffer->Restore();
-        if ( pBuffer->Lock(dwOffset, dwLockBytes, &pPart1, &dwBytes1, &pPart2, &dwBytes2, dwLockFlags)
-             == DSERR_BUFFERLOST )
-            return -12;
+        hr = pBuffer->Lock(dwOffset, dwLockBytes, &pPart1, &dwBytes1, &pPart2, &dwBytes2, dwLockFlags);
     }
-    else if ( pPart1 )
+    if ( FAILED(hr) || !pPart1 )
     {
-        // The two regions of the lock (the second one only when it wraps around).
-        BYTE* pRegion = static_cast<BYTE*>(pPart1);
-        DWORD dwRegionBytes = dwBytes1;
-        for ( ;; )
+        if ( pdwDecoded )
+            *pdwDecoded = 0;
+        return -12;
+    }
+
+    // The two regions of the lock (the second one only when it wraps around).
+    BYTE* pRegion = static_cast<BYTE*>(pPart1);
+    DWORD dwRegionBytes = dwBytes1;
+    for ( ;; )
+    {
+        DWORD dwDone = 0;
+        if ( dwRegionBytes )
         {
-            DWORD dwDone = 0;
-            if ( dwRegionBytes )
+            for ( ;; )
             {
-                for ( ;; )
-                {
-                    DWORD dwLeft = dwRegionBytes - dwDone;
-                    int nChunk = dwLeft >= sizeof(s_abDecodeBuffer) ? (int)sizeof(s_abDecodeBuffer) : (int)dwLeft;
-                    long nRead = ov_read(&pStream->vf, s_abDecodeBuffer, nChunk, 0,
-                                         pStream->wfx.wBitsPerSample >> 3, 1, &pStream->nCurrentSection);
-                    if ( nRead <= 0 )
-                        break;
-                    memcpy(pRegion + dwDone, s_abDecodeBuffer, nRead);
-                    dwDone += nRead;
-                    if ( dwDone >= dwRegionBytes )
-                        break;
-                }
+                DWORD dwLeft = dwRegionBytes - dwDone;
+                int nChunk = dwLeft >= sizeof(s_abDecodeBuffer) ? (int)sizeof(s_abDecodeBuffer) : (int)dwLeft;
+                long nRead = ov_read(&pStream->vf, s_abDecodeBuffer, nChunk, 0,
+                                     pStream->wfx.wBitsPerSample >> 3, 1, &pStream->nCurrentSection);
+                if ( nRead <= 0 )
+                    break;
+                memcpy(pRegion + dwDone, s_abDecodeBuffer, nRead);
+                dwDone += nRead;
+                if ( dwDone >= dwRegionBytes )
+                    break;
             }
-            dwDecoded += dwDone;
-            if ( pRegion != pPart1 )
-                break;
-            dwRegionBytes = dwBytes2;
-            pRegion = static_cast<BYTE*>(pPart2);
-            if ( !pRegion )
-                break;
+            if ( dwDone < dwRegionBytes )
+                memset(pRegion + dwDone, 0, dwRegionBytes - dwDone);
         }
+        dwDecoded += dwDone;
+        if ( pRegion != pPart1 )
+            break;
+        dwRegionBytes = dwBytes2;
+        pRegion = static_cast<BYTE*>(pPart2);
+        if ( !pRegion )
+            break;
     }
 
     if ( pdwDecoded )
         *pdwDecoded = dwDecoded;
-    if ( dwFillBytes != dwDecoded )
-        memset(static_cast<BYTE*>(pPart1) + dwDecoded, 0, dwFillBytes - dwDecoded);
     return pBuffer->Unlock(pPart1, dwBytes1, pPart2, dwBytes2) >= 0 ? 0 : -13;
 }
 

@@ -385,7 +385,7 @@ char CGame::Initialize(int /*nParam*/)
     // the global music stream, the music volume.
     IResourceMgr* pResourceManager = g_GlobalObj.m_pResourceMgr;   // 0xBBDA50
     m_pAudioDevice = static_cast<IDxSound*>(pResourceManager->CreateDxSound());   // slot 11
-    if ( m_pAudioDevice->Create(GetHWnd(), DSSCL_PRIORITY, 22, 16, 1, 10.0f) )
+    if ( m_pAudioDevice->Create(GetHWnd(), DSSCL_PRIORITY, 44, 16, 2, 10.0f) )
         g_GlobalObj.m_pAudioDevice = m_pAudioDevice;                              // 0xBBDB40
     m_pAudioDevice->SetDistanceRange(100.0f, 300.0f);
     CreateGlobalAudioStream(GetHWnd(), m_pAudioDevice->GetDirectSound(), m_pMusicFM, PostMusicFinishedMessage);
