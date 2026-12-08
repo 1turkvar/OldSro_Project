@@ -1,0 +1,83 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!-- The Solution Explorer folders of Launcher.vcxproj: the source tree, one folder per
+     directory. Written by tools\gen_ide_projects.py. -->
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\Agreement.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\ArticleManager.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\ArticleWindow.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\BitmapCheckButton.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\BSClientApp.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\BSClientDlg.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\ClientNet.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\ClientNetData.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\ClientProcess.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\ConfigWindow.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\DialogUtil.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\DIB.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\DivisionInfoButton.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\DivisionManager.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\DivisionWindow.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\DlgHoverButton.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\DlgSelectHomePage.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\DownloadMgr.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\DownloadWindow.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\DXVersion.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\FStream.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\HTMLDrawer.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\ImageResource.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\ImgComboBox.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\ImgScrollBar.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\ImgStaticWnd.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\LauncherConfig.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\MemDC.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\MStream.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\Progress.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\TextParser.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\TextStringManager.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\ToolBarButton.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\Launcher\ToolBarManager.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\Agreement.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\ArticleManager.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\ArticleWindow.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\BitmapCheckButton.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\BSClientApp.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\BSClientDlg.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\ClientNet.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\ClientNetData.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\ClientProcess.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\ConfigWindow.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\DialogUtil.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\DIB.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\DivisionInfo.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\DivisionInfoButton.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\DivisionManager.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\DivisionStatus.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\DivisionWindow.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\DlgHoverButton.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\DlgSelectHomePage.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\DownloadMgr.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\DownloadWindow.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\DXVersion.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\FStream.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\HTMLDrawer.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\ImageResource.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\ImgComboBox.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\ImgScrollBar.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\ImgStaticWnd.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\LauncherConfig.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\MemDC.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\MStream.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\Progress.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\resource.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\StdAfx.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\TextParser.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\TextStringManager.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\ToolBarButton.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\Launcher\ToolBarManager.h" />
+  </ItemGroup>
+</Project>
