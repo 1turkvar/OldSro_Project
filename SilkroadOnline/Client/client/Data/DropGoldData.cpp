@@ -1,4 +1,4 @@
-#include "client/Data/DropGoldData.h"
+#include "Data/DropGoldData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
 

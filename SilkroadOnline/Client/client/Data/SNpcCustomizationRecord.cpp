@@ -1,4 +1,4 @@
-#include "client/Data/SNpcCustomizationRecord.h"
+#include "Data/SNpcCustomizationRecord.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
 

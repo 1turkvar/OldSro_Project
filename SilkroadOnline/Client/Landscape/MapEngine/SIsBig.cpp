@@ -1,7 +1,7 @@
 #include "Landscape/MapEngine/SIsBig.h"
 #include "Landscape/MapEngine/SWorld.h"         // g_World: the model loader and its counter
 #include "Landscape/MapEngine/SModelNameEntry.h"
-#include "client/CCompoundObj.h"
+#include "CCompoundObj.h"
 
 namespace
 {

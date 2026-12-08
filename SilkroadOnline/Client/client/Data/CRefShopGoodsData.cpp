@@ -1,11 +1,11 @@
-#include "client/Data/CRefShopGoodsData.h"
+#include "Data/CRefShopGoodsData.h"
 
 #include "EngineCommon/MemPoolManager.h"        // MemCacheAlloc
 #include "gfx/gfxmainframe/StringProcessW.h"    // CStringProcessW
-#include "client/Data/RefShopLookups.h"         // g_GlobalDataManager (the shop finders)
-#include "client/Data/CRefShopTabData.h"        // SRefShopTabData
-#include "client/Data/CRefPackageItemData.h"
-#include "client/CSOPackageItem.h"
+#include "Data/RefShopLookups.h"         // g_GlobalDataManager (the shop finders)
+#include "Data/CRefShopTabData.h"        // SRefShopTabData
+#include "Data/CRefPackageItemData.h"
+#include "CSOPackageItem.h"
 #include <new>                                  // placement new
 
 namespace

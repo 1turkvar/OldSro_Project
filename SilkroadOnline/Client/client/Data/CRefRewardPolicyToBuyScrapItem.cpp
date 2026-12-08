@@ -1,8 +1,8 @@
-#include "client/Data/CRefRewardPolicyToBuyScrapItem.h"
+#include "Data/CRefRewardPolicyToBuyScrapItem.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
-#include "client/RefDataString.h"
-#include "client/Data/RefShopLookups.h"
+#include "RefDataString.h"
+#include "Data/RefShopLookups.h"
 
 // 0x981EE0
 CRefRewardPolicyToBuyScrapItem::CRefRewardPolicyToBuyScrapItem()

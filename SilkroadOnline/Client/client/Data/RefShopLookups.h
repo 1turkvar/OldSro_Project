@@ -16,11 +16,11 @@ struct STypeID;                     // TypeID.h
 struct SEventZoneRecord;            // SEventZoneRecord.h
 struct SStructNameRecord;           // SStructNameRecord.h
 
-#include "client/CGlobalDataManager.h"
-#include "client/Data/SObjectDefinition.h"      // FindObjectRecordByCodeName / FindObjectRecordById results
-#include "client/Data/CItemData.h"              // SItemRecord (GetItemData results)
-#include "client/Data/CRefShopdata.h"           // FindShopByName
-#include "client/Data/CRefPackageItemData.h"    // FindPackageByName
-#include "client/Data/CRefShopGroupData.h"      // FindShopGroupByName / FindShopGroupByNpcId
-#include "client/Data/CRefShopTabGroupData.h"   // FindShopTabGroupByName
-#include "client/Data/CRefShopTabData.h"        // FindShopTabByName (SRefShopTabData)
+#include "CGlobalDataManager.h"
+#include "Data/SObjectDefinition.h"      // FindObjectRecordByCodeName / FindObjectRecordById results
+#include "Data/CItemData.h"              // SItemRecord (GetItemData results)
+#include "Data/CRefShopdata.h"           // FindShopByName
+#include "Data/CRefPackageItemData.h"    // FindPackageByName
+#include "Data/CRefShopGroupData.h"      // FindShopGroupByName / FindShopGroupByNpcId
+#include "Data/CRefShopTabGroupData.h"   // FindShopTabGroupByName
+#include "Data/CRefShopTabData.h"        // FindShopTabByName (SRefShopTabData)

@@ -1,7 +1,7 @@
-#include "client/Data/CRefShopdata.h"
+#include "Data/CRefShopdata.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"    // CStringProcessW
-#include "client/RefDataString.h"               // SetRefDataString
+#include "RefDataString.h"               // SetRefDataString
 
 namespace
 {

@@ -1,4 +1,4 @@
-#include "client/Data/CTeleportBuilding.h"
+#include "Data/CTeleportBuilding.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"    // CStringProcessW, STRING_SEPARATORS_W
 

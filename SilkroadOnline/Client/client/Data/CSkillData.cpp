@@ -1,16 +1,16 @@
-#include "client/Data/CSkillData.h"
+#include "Data/CSkillData.h"
 
 #include <stdarg.h>                             // va_list (FormatEffectLine)
 #include <stdio.h>                              // swprintf_s
 #include <string.h>                             // memset
 
 #include "gfx/gfxmainframe/StringProcessW.h"    // CStringProcessW, STRING_SEPARATORS_W
-#include "client/RefDataString.h"               // SetRefDataString
-#include "client/StringConvert.h"               // WideToLString
-#include "client/CGlobalDataManager.h"          // g_GlobalDataManager (FindSkillDataOnDemand, FindMasteryData)
-#include "client/CTextStringManager.h"          // g_TextStringManager (the tooltip texts)
-#include "client/Data/MasteryData.h"            // CMasteryData, SMasteryRecord
-#include "client/Data/SSkillTooltipInfo.h"      // SSkillTooltipInfo, SSkillTooltipRow
+#include "RefDataString.h"               // SetRefDataString
+#include "StringConvert.h"               // WideToLString
+#include "CGlobalDataManager.h"          // g_GlobalDataManager (FindSkillDataOnDemand, FindMasteryData)
+#include "CTextStringManager.h"          // g_TextStringManager (the tooltip texts)
+#include "Data/MasteryData.h"            // CMasteryData, SMasteryRecord
+#include "Data/SSkillTooltipInfo.h"      // SSkillTooltipInfo, SSkillTooltipRow
 
 // 0x9609E0. The record's other members are written by ParseRecord.
 CSkillData::CSkillData()

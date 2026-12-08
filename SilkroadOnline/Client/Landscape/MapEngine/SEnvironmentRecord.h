@@ -12,8 +12,8 @@
 #include <stddef.h>
 
 #include "BSLib/PoolStl.h"              // LString
-#include "client/SCameraVecTrack.h"
-#include "client/SCameraScalarTrack.h"
+#include "SCameraVecTrack.h"
+#include "SCameraScalarTrack.h"
 
 class CJArchiveFm;
 

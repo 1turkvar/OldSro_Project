@@ -1,6 +1,6 @@
-#include "client/Data/SpecialItemSet.h"
+#include "Data/SpecialItemSet.h"
 
-#include "client/TypeID.h"      // STypeID
+#include "TypeID.h"      // STypeID
 
 SpecialItemIdSet& GetSpecialItemSet()
 {

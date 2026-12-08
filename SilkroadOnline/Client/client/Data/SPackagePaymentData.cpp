@@ -1,4 +1,4 @@
-#include "client/Data/SPackagePaymentData.h"
+#include "Data/SPackagePaymentData.h"
 
 // 0x667120. The original fills the table on the first call (guard bit 0xEE9B64).
 const DWORD* GetPaymentDeviceKinds()

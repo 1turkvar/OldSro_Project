@@ -1,7 +1,7 @@
-#include "client/Data/NPCChatData.h"
+#include "Data/NPCChatData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
-#include "client/RefDataString.h"
+#include "RefDataString.h"
 
 // 0x97B7F0
 CNPCChatData::CNPCChatData()

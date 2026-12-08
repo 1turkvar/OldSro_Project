@@ -1,7 +1,7 @@
-#include "client/Data/TeleportData.h"
+#include "Data/TeleportData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
-#include "client/RefDataString.h"
+#include "RefDataString.h"
 
 // 0x976B90
 CTeleportData::CTeleportData()

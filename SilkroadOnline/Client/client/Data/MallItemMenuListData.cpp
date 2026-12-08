@@ -1,8 +1,8 @@
-#include "client/Data/MallItemMenuListData.h"
+#include "Data/MallItemMenuListData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
-#include "client/RefDataString.h"
-#include "client/StringConvert.h"
+#include "RefDataString.h"
+#include "StringConvert.h"
 
 // 0x97FD80
 CMallItemMenuListData::CMallItemMenuListData()

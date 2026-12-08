@@ -4,11 +4,11 @@
 #include <stdlib.h>                             // rand
 #include <string.h>                             // memset, strlen
 #include "Landscape/MapEngine/SWorld.h"         // g_World: the sky vertex declaration
-#include "client/CRStateMgr.h"                  // g_RStateMgr: the render-state cache and the device
-#include "client/CGlobalObj.h"                  // g_GlobalObj: the resource manager
-#include "client/ResourceMgr.h"                 // CResourceMgr: the static buffers
-#include "client/IVBStatic.h"
-#include "client/IIBStaticW.h"
+#include "CRStateMgr.h"                  // g_RStateMgr: the render-state cache and the device
+#include "CGlobalObj.h"                  // g_GlobalObj: the resource manager
+#include "ResourceMgr.h"                 // CResourceMgr: the static buffers
+#include "IVBStatic.h"
+#include "IIBStaticW.h"
 
 // SAtmosphere (Landscape\MapEngine, with SWorld's Map.cpp code; the functions are anonymous).
 

@@ -1,4 +1,4 @@
-#include "client/Data/GameWorldConfigData.h"
+#include "Data/GameWorldConfigData.h"
 
 #include "BSLib/BSDebug.h"                  // BSAssertDialog
 #include "gfx/gfxmainframe/StringProcessW.h"

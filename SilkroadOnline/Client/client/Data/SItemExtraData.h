@@ -4,7 +4,7 @@
 #include <stddef.h>
 
 #include "BSLib/PoolStl.h"          // LMap, LString
-#include "client/sDataStream.h"
+#include "sDataStream.h"
 
 // SItemExtraData (heap 0x24; no RTTI; name ours): the data streams of a 3/3/13/14 or 3/3/13/15 item
 // (the client twin of the server RefObjItemLinkTables). Three name -> stream maps: the streams of

@@ -1,21 +1,21 @@
-#include "client/Data/CItemData.h"
+#include "Data/CItemData.h"
 
 #include <stdio.h>                          // swprintf_s
 #include <stdlib.h>                         // free, wcstol
 #include <string.h>                         // memset
 
 #include "gfx/gfxmainframe/StringProcessW.h"    // CStringProcessW, STRING_SEPARATORS_W
-#include "client/RefDataString.h"               // SetRefDataString, REFDATA_FOLDER_*
-#include "client/StringConvert.h"               // WideToLString
-#include "client/CDataManager.h"                // g_charVisualChangeData (0xEE73C0)
-#include "client/TypeID.h"                      // STypeID::IsArmor (0x56FA30)
-#include "client/CICUser.h"                     // GetEquipSlotFromTypeId (0x9DB5E0)
-#include "client/Data/SpecialItemSet.h"         // GetSpecialItemSet / RegisterSpecialItem
-#include "client/Data/CSkillData.h"
-#include "client/CGlobalDataManager.h"          // g_GlobalDataManager.GetItemData (0x93F5F0)
+#include "RefDataString.h"               // SetRefDataString, REFDATA_FOLDER_*
+#include "StringConvert.h"               // WideToLString
+#include "CDataManager.h"                // g_charVisualChangeData (0xEE73C0)
+#include "TypeID.h"                      // STypeID::IsArmor (0x56FA30)
+#include "CICUser.h"                     // GetEquipSlotFromTypeId (0x9DB5E0)
+#include "Data/SpecialItemSet.h"         // GetSpecialItemSet / RegisterSpecialItem
+#include "Data/CSkillData.h"
+#include "CGlobalDataManager.h"          // g_GlobalDataManager.GetItemData (0x93F5F0)
 
-#include "client/SRefSetItemGroup.h"             // SRefSetItemGroup::PackArmorSetKey (0x666470)
-#include "client/SSetItemList.h"
+#include "SRefSetItemGroup.h"             // SRefSetItemGroup::PackArmorSetKey (0x666470)
+#include "SSetItemList.h"
 
 // --- globals ---
 

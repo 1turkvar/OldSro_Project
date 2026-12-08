@@ -9,7 +9,7 @@
 #include <windows.h>                // C_ASSERT, FIELD_OFFSET
 
 #include "BSLib/PoolStl.h"          // LString, LWString, LVector<T>::Type
-#include "client/Data/SPackagePaymentData.h"
+#include "Data/SPackagePaymentData.h"
 
 class CRefScrapOfPackageItemData;   // Data/CRefScrapOfPackageItemData.h (owned by the manager map)
 class CRefPricePolicyOfItem;        // Data/CRefPricePolicyOfItem.h

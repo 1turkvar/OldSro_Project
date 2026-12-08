@@ -1,4 +1,4 @@
-#include "client/Data/LevelGoldData.h"
+#include "Data/LevelGoldData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
 

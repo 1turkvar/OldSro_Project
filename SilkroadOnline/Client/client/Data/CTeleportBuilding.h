@@ -7,7 +7,7 @@
 
 #include <windows.h>
 
-#include "client/Data/SObjectDefinition.h"
+#include "Data/SObjectDefinition.h"
 
 class CStringProcessW;
 struct STRING_SEPARATORS_W;

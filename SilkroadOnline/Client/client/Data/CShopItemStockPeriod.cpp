@@ -1,10 +1,10 @@
-#include "client/Data/CShopItemStockPeriod.h"
+#include "Data/CShopItemStockPeriod.h"
 
 #include <string.h>                 // memset
 
 #include "gfx/gfxmainframe/StringProcessW.h"
 #include "BSLib/PoolStl.h"          // LWString
-#include "client/Data/RefShopLookups.h"
+#include "Data/RefShopLookups.h"
 
 // Parses one "year-month-day hour:min:sec" token into outTm. Every field is read and every
 // separator is skipped unconditionally (no short-circuit), matching the original. outTm is only

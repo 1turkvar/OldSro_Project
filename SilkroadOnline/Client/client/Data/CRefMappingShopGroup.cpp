@@ -1,9 +1,9 @@
-#include "client/Data/CRefMappingShopGroup.h"
+#include "Data/CRefMappingShopGroup.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"    // CStringProcessW
-#include "client/Data/RefShopLookups.h"         // g_GlobalDataManager (the shop finders)
-#include "client/Data/CRefShopGroupData.h"
-#include "client/Data/CRefShopdata.h"
+#include "Data/RefShopLookups.h"         // g_GlobalDataManager (the shop finders)
+#include "Data/CRefShopGroupData.h"
+#include "Data/CRefShopdata.h"
 
 // 0x980730. BUG(CL-1603): an unknown group or shop code name is dereferenced.
 WORD CRefMappingShopGroup::ParseRecord(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)

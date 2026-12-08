@@ -1,12 +1,12 @@
-#include "client/Data/SObjectDefinition.h"
+#include "Data/SObjectDefinition.h"
 
 #include <wchar.h>                  // _wcslwr_s
 
 #include "gfx/gfxmainframe/StringProcessW.h"    // CStringProcessW, STRING_SEPARATORS_W
-#include "client/RefDataString.h"               // SetRefDataString, REFDATA_FOLDER_*
-#include "client/StringConvert.h"               // WideToLString
-#include "client/CGlobalDataManager.h"          // g_GlobalDataManager: the siege fortress records
-#include "client/SSiegeFortressRecord.h"
+#include "RefDataString.h"               // SetRefDataString, REFDATA_FOLDER_*
+#include "StringConvert.h"               // WideToLString
+#include "CGlobalDataManager.h"          // g_GlobalDataManager: the siege fortress records
+#include "SSiegeFortressRecord.h"
 
 
 // 0x4FCDB0: split src on any of pszDelims starting at *pPos, skipping empty tokens. Source passed

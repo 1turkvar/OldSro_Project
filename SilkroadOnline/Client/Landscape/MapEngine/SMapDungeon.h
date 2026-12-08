@@ -11,7 +11,7 @@
 #include <windows.h>
 #include <d3dx9math.h>   // D3DXVECTOR3
 
-#include "client/SOrientedBox.h"
+#include "SOrientedBox.h"
 #include "SMapObjectRecord.h"
 #include "SMapObjectFade.h"
 

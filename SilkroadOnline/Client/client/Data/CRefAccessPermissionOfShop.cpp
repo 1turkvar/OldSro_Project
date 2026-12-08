@@ -1,8 +1,8 @@
-#include "client/Data/CRefAccessPermissionOfShop.h"
+#include "Data/CRefAccessPermissionOfShop.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
-#include "client/RefDataString.h"
-#include "client/Data/RefShopLookups.h"
+#include "RefDataString.h"
+#include "Data/RefShopLookups.h"
 
 // 0x97FFE0: vftable only; the four astrParamDesc default-construct. Scalar fields are left
 // uninitialised, matching the original ctor.

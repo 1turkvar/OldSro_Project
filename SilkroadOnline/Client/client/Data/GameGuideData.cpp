@@ -1,4 +1,4 @@
-#include "client/Data/GameGuideData.h"
+#include "Data/GameGuideData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
 

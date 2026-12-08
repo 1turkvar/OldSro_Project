@@ -1,7 +1,7 @@
-#include "client/Data/ShopGroupData.h"
+#include "Data/ShopGroupData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
-#include "client/RefDataString.h"
+#include "RefDataString.h"
 
 // 0x95EDF0
 CShopGroupData::CShopGroupData()

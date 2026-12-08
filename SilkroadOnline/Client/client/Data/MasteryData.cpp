@@ -1,7 +1,7 @@
-#include "client/Data/MasteryData.h"
+#include "Data/MasteryData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
-#include "client/StringConvert.h"
+#include "StringConvert.h"
 
 // 0x95F250
 CMasteryData::CMasteryData()

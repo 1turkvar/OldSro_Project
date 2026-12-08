@@ -1,9 +1,9 @@
 #include "Landscape/MapEngine/SMapDungeon.h"
 #include "Landscape/MapEngine/SWorld.h"         // g_World: m_mapObjExtInfo (objext.ifo)
 #include "Landscape/MapEngine/SModelNameEntry.h"
-#include "client/CGlobalObj.h"                  // g_GlobalObj: the resource manager
-#include "client/ResourceMgr.h"
-#include "client/CDungeonObj.h"                 // IDungeonObj / CRTDunBlock
+#include "CGlobalObj.h"                  // g_GlobalObj: the resource manager
+#include "ResourceMgr.h"
+#include "CDungeonObj.h"                 // IDungeonObj / CRTDunBlock
 
 namespace
 {

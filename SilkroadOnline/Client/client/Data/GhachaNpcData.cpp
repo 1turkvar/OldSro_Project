@@ -1,4 +1,4 @@
-#include "client/Data/GhachaNpcData.h"
+#include "Data/GhachaNpcData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
 

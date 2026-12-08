@@ -4,8 +4,8 @@
 #include "GFXFileManager/FileManager.h"         // IFileManager
 #include "Landscape/MapEngine/SWorld.h"         // g_World: the map file manager
 #include "Landscape/MapEngine/SIsBig.h"
-#include "client/CD3DApplication.h"             // g_pd3dDevice
-#include "client/DDJTexture.h"                  // CreateDirect3DTexture
+#include "CD3DApplication.h"             // g_pd3dDevice
+#include "DDJTexture.h"                  // CreateDirect3DTexture
 
 namespace
 {

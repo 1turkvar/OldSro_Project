@@ -1,9 +1,9 @@
-#include "client/Data/CRefShopGroupData.h"
+#include "Data/CRefShopGroupData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"    // CStringProcessW
-#include "client/RefDataString.h"               // SetRefDataString
-#include "client/Data/RefShopLookups.h"         // g_GlobalDataManager.FindCharacterDataByCodeName
-#include "client/Data/CCharacterData.h"
+#include "RefDataString.h"               // SetRefDataString
+#include "Data/RefShopLookups.h"         // g_GlobalDataManager.FindCharacterDataByCodeName
+#include "Data/CCharacterData.h"
 
 namespace
 {

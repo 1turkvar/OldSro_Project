@@ -13,7 +13,7 @@
 #include <d3dx9math.h>   // D3DXVECTOR3
 
 #include "BSLib/PoolStl.h"                  // LHashMap
-#include "client/CTextureRuntime.h"
+#include "CTextureRuntime.h"
 #include "SRegionCell.h"
 
 struct SIsBig;

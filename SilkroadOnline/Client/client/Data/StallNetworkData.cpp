@@ -1,4 +1,4 @@
-#include "client/Data/StallNetworkData.h"
+#include "Data/StallNetworkData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
 

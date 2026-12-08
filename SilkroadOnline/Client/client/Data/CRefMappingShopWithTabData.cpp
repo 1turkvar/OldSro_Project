@@ -1,9 +1,9 @@
-#include "client/Data/CRefMappingShopWithTabData.h"
+#include "Data/CRefMappingShopWithTabData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
 #include "BSLib/PoolStl.h"          // LWString
-#include "client/Data/RefShopLookups.h"
-#include "client/Data/CRefShopTabGroupData.h"    // FindShopTabGroupByName
+#include "Data/RefShopLookups.h"
+#include "Data/CRefShopTabGroupData.h"    // FindShopTabGroupByName
 
 // 0x980840
 CRefMappingShopWithTabData::CRefMappingShopWithTabData()

@@ -1,8 +1,8 @@
-#include "client/Data/CRefRewardPolicyToSellPackageItem.h"
+#include "Data/CRefRewardPolicyToSellPackageItem.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
-#include "client/RefDataString.h"
-#include "client/Data/RefShopLookups.h"
+#include "RefDataString.h"
+#include "Data/RefShopLookups.h"
 
 // 0x9820F0
 CRefRewardPolicyToSellPackageItem::CRefRewardPolicyToSellPackageItem()

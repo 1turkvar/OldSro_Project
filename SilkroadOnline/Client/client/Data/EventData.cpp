@@ -1,4 +1,4 @@
-#include "client/Data/EventData.h"
+#include "Data/EventData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
 

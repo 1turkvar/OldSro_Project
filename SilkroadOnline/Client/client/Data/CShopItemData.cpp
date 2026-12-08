@@ -1,9 +1,9 @@
-#include "client/Data/CShopItemData.h"
+#include "Data/CShopItemData.h"
 
 #include "EngineCommon/MemPoolManager.h"        // MemCacheAlloc
 #include "gfx/gfxmainframe/StringProcessW.h"    // CStringProcessW
-#include "client/CSOItem.h"
-#include "client/Data/RefShopLookups.h"         // g_GlobalDataManager.GetItemData
+#include "CSOItem.h"
+#include "Data/RefShopLookups.h"         // g_GlobalDataManager.GetItemData
 #include <new>                                  // placement new
 
 namespace

@@ -1,11 +1,11 @@
-#include "client/Data/CRefShopTabData.h"
+#include "Data/CRefShopTabData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
-#include "client/RefDataString.h"
-#include "client/Data/RefShopLookups.h"
+#include "RefDataString.h"
+#include "Data/RefShopLookups.h"
 #include "EngineCommon/MemPoolManager.h"    // MemCacheAlloc / MemCacheFree
 #include <new>                              // placement new
-#include "client/CSOPackageItem.h"
+#include "CSOPackageItem.h"
 
 // 0x985960: vftable; both code-name strings default-construct empty; the goods vector is sized to
 // 240 NULL slots (the original follows resize with a redundant explicit zero-fill, dropped here).

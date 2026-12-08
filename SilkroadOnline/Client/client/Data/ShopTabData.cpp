@@ -1,7 +1,7 @@
-#include "client/Data/ShopTabData.h"
+#include "Data/ShopTabData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
-#include "client/RefDataString.h"
+#include "RefDataString.h"
 
 // 0x95F1E0
 CShopTabData::CShopTabData()

@@ -10,8 +10,8 @@
 #include <windows.h>
 
 #include "BSLib/PoolStl.h"                   // LString, LWString, LVector
-#include "client/Data/SObjectDefinition.h"
-#include "client/Data/SItemExtraData.h"
+#include "Data/SObjectDefinition.h"
+#include "Data/SItemExtraData.h"
 
 class CStringProcessW;
 struct STRING_SEPARATORS_W;

@@ -1,11 +1,11 @@
-#include "client/Data/CRefPackageItemData.h"
+#include "Data/CRefPackageItemData.h"
 
 #include <wchar.h>                              // _wcslwr_s
 
 #include "gfx/gfxmainframe/StringProcessW.h"    // CStringProcessW
-#include "client/RefDataString.h"               // SetRefDataString
-#include "client/StringConvert.h"               // WideToLString
-#include "client/Data/CRefPricePolicyOfItem.h"
+#include "RefDataString.h"               // SetRefDataString
+#include "StringConvert.h"               // WideToLString
+#include "Data/CRefPricePolicyOfItem.h"
 
 namespace
 {

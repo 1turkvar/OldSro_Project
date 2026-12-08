@@ -4,7 +4,7 @@
 #include <stddef.h>                 // offsetof
 
 #include "BSLib/PoolStl.h"          // LWString, LVector, LList
-#include "client/Data/SSkillTooltipRow.h"
+#include "Data/SSkillTooltipRow.h"
 
 // SSkillTooltipInfo (0x74): the text blocks of a skill tooltip, filled by
 // CSkillData::BuildSkillTooltip 0x96E480 and read by the slot / skill window tooltips. No RTTI;

@@ -1,7 +1,7 @@
-#include "client/Data/CRefShopTabGroupData.h"
+#include "Data/CRefShopTabGroupData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
-#include "client/RefDataString.h"
+#include "RefDataString.h"
 
 // 0x986580: install the vftable; both code-name strings default-construct empty (size 0, capacity 7)
 // and the tab vector constructs empty.

@@ -27,7 +27,7 @@
 #include "EngineCommon/InstPool.h"              // CInstPool
 #include "EngineCommon/MemPool.h"               // CMemPool
 #include "gfx/gfxmainframe/ETime.h"             // CETime
-#include "client/SGFXCamera.h"
+#include "SGFXCamera.h"
 #include "Landscape/MapEngine/IMAP.h"
 #include "Landscape/MapEngine/SRefCache.h"
 #include "Landscape/MapEngine/SRefCacheEx.h"

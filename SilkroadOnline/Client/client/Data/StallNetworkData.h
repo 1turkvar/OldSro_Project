@@ -12,8 +12,8 @@
 #include <windows.h>
 
 #include "BSLib/PoolStl.h"                  // LWString
-#include "client/FmnCategoryTreeRecord.h"
-#include "client/FmnTidGroupMapRecord.h"
+#include "FmnCategoryTreeRecord.h"
+#include "FmnTidGroupMapRecord.h"
 
 class CStringProcessW;
 struct STRING_SEPARATORS_W;

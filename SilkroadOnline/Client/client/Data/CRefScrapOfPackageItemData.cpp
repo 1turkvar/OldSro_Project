@@ -1,9 +1,9 @@
-#include "client/Data/CRefScrapOfPackageItemData.h"
+#include "Data/CRefScrapOfPackageItemData.h"
 
 #include <string.h>                 // memset
 
 #include "gfx/gfxmainframe/StringProcessW.h"
-#include "client/Data/RefShopLookups.h"
+#include "Data/RefShopLookups.h"
 
 // 0x982410: vftable, strText default-constructs empty, the 12-entry __int64 array is zeroed. Every
 // other scalar is left uninitialised, matching the original ctor.

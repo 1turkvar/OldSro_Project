@@ -1,8 +1,8 @@
-#include "client/Data/CRefPricePolicyOfItem.h"
+#include "Data/CRefPricePolicyOfItem.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
 #include "BSLib/PoolStl.h"          // LWString
-#include "client/Data/RefShopLookups.h"
+#include "Data/RefShopLookups.h"
 
 // 0x981B40: vftable, then zero the id, package id, payment device and both cost fields. The +0C
 // alignment gap is left untouched (quirk).

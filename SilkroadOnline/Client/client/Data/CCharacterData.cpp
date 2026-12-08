@@ -1,4 +1,4 @@
-#include "client/Data/CCharacterData.h"
+#include "Data/CCharacterData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"    // CStringProcessW, STRING_SEPARATORS_W
 

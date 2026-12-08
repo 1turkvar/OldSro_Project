@@ -7,29 +7,29 @@
 #include <new>                                  // operator new
 #include "BSLib/BSDebug.h"                      // BSAssertDialog
 #include "EngineCommon/EngineMath.h"            // Matrix44_RotationY (the shadow map's view)
-#include "client/SSegmentHit.h"                 // the segment tests' result (IntersectVisibleWorld)
+#include "SSegmentHit.h"                 // the segment tests' result (IntersectVisibleWorld)
 #include "GFXFileManager/JArchiveFm.h"          // CJArchiveFm, IFileManager::OpenArchive
-#include "client/CRStateMgr.h"                  // g_RStateMgr (0x01112428): the render-state cache and the device
-#include "client/CGlobalObj.h"                  // g_GlobalObj (0x01112FB0): the resource manager, the texture LOD
-#include "client/ResourceMgr.h"                 // CResourceMgr (the device buffers of OnDeviceDeleted)
-#include "client/CD3DApplication.h"             // g_pd3dDevice, g_d3dCaps, g_fBackBufferWidth / Height
-#include "client/CGFXVideo3d.h"                 // g_pCamera (0x0110F7EC): the video object (its gamma ramp)
-#include "client/CGFXMainFrame.h"               // g_pMainFrame (0x0110F7D0): the option notification
-#include "client/CMsgHandler.h"
-#include "client/CICharactor.h"                 // the CICharactor list (SetOption 14)
-#include "client/CEntityManager.h"              // g_pEntityManager (the shadows' objects)
-#include "client/IObjRenderer.h"          // the object renderer (the shadow map)
-#include "client/ICompoundObj.h"
+#include "CRStateMgr.h"                  // g_RStateMgr (0x01112428): the render-state cache and the device
+#include "CGlobalObj.h"                  // g_GlobalObj (0x01112FB0): the resource manager, the texture LOD
+#include "ResourceMgr.h"                 // CResourceMgr (the device buffers of OnDeviceDeleted)
+#include "CD3DApplication.h"             // g_pd3dDevice, g_d3dCaps, g_fBackBufferWidth / Height
+#include "CGFXVideo3d.h"                 // g_pCamera (0x0110F7EC): the video object (its gamma ramp)
+#include "CGFXMainFrame.h"               // g_pMainFrame (0x0110F7D0): the option notification
+#include "CMsgHandler.h"
+#include "CICharactor.h"                 // the CICharactor list (SetOption 14)
+#include "CEntityManager.h"              // g_pEntityManager (the shadows' objects)
+#include "IObjRenderer.h"          // the object renderer (the shadow map)
+#include "ICompoundObj.h"
 #include "Landscape/MapEngine/SDecalProjector.h"
 #include <d3dx9tex.h>                           // D3DXLoadSurfaceFromSurface
-#include "client/CCObjAnimation.h"              // CCObjAnimation::SetAnimationBlendTime
-#include "client/CDungeonObj.h"                 // IDungeonObj (the placed dungeons' objects)
-#include "client/CFrustum.h"                    // the view frustums (FindRegion)
-#include "client/CCompoundObj.h"                // the objects' models (OnRegionShift)
-#include "client/IResObject.h"                 // LoadObjectModel's resources
-#include "client/IVBStatic.h"                  // the blocks' vertex buffers (CollectVisibleWorldBlocks)
-#include "client/IIBStaticW.h"                 // the terrain index buffers (RenderTerrainPasses)
-#include "client/DDJTexture.h"                  // LoadJmxDdjTextureFromFileSystem
+#include "CCObjAnimation.h"              // CCObjAnimation::SetAnimationBlendTime
+#include "CDungeonObj.h"                 // IDungeonObj (the placed dungeons' objects)
+#include "CFrustum.h"                    // the view frustums (FindRegion)
+#include "CCompoundObj.h"                // the objects' models (OnRegionShift)
+#include "IResObject.h"                 // LoadObjectModel's resources
+#include "IVBStatic.h"                  // the blocks' vertex buffers (CollectVisibleWorldBlocks)
+#include "IIBStaticW.h"                 // the terrain index buffers (RenderTerrainPasses)
+#include "DDJTexture.h"                  // LoadJmxDdjTextureFromFileSystem
 #include "BSLib/Util/StringCheck.h"             // CStringLineReader, CStringProcess, STRING_SEPARATORS (the .ifo text files)
 #include "Landscape/MapEngine/STile2DInfo.h"
 #include "Landscape/MapEngine/SEnvironmentRecord.h"
@@ -40,15 +40,15 @@
 #include "Landscape/MapEngine/STerrainQuad.h"
 #include "NavMesh_new/MapLoader.h"              // SDungeonEnterPos (UpdateWorld's dungeon blocks)
 #include "gfx/gfxmainframe/FrameTime.h"         // g_dwElapsedTime / g_fElapsedTime
-#include "client/SInterp.h"                     // SInterpFloat (the sun flare fade)
-#include "client/IVisibleChecker.h"             // the renderer's point tester (DrawSunFlare)
-#include "client/CEntityManager.h"              // g_pEntityManager (the characters of the scene)
-#include "client/CIObject.h"
-#include "client/CICUser.h"                     // CICUser::s_nRenderCount
-#include "client/SNavCellView.h"                // a character's nav cell (DrawDungeonWorld)
-#include "client/FogParameter.h"
-#include "client/DebugDraw.h"                   // SetEmissiveMaterialColor (0xBBB6F0; the debug overlays)
-#include "client/SRenderItem.h"                 // the object queues' items
+#include "SInterp.h"                     // SInterpFloat (the sun flare fade)
+#include "IVisibleChecker.h"             // the renderer's point tester (DrawSunFlare)
+#include "CEntityManager.h"              // g_pEntityManager (the characters of the scene)
+#include "CIObject.h"
+#include "CICUser.h"                     // CICUser::s_nRenderCount
+#include "SNavCellView.h"                // a character's nav cell (DrawDungeonWorld)
+#include "FogParameter.h"
+#include "DebugDraw.h"                   // SetEmissiveMaterialColor (0xBBB6F0; the debug overlays)
+#include "SRenderItem.h"                 // the object queues' items
 
 // SWorld (Landscape\MapEngine\Map.cpp, MapCallBack.cpp). F1: the layout, the constructor / destructor
 // and the slots the login path calls; F2: the caches' callbacks, the region coordinates, the region

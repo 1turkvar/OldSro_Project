@@ -1,4 +1,4 @@
-#include "client/Data/NPCPosData.h"
+#include "Data/NPCPosData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
 

@@ -1,7 +1,7 @@
-#include "client/Data/MagicOptionData.h"
+#include "Data/MagicOptionData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
-#include "client/RefDataString.h"
+#include "RefDataString.h"
 
 // 0x97B380
 CMagicOptionData::CMagicOptionData()

@@ -1,8 +1,8 @@
-#include "client/Data/MessageTipData.h"
+#include "Data/MessageTipData.h"
 
 #include "BSLib/Util/StringCheck.h"         // CStringProcess (SRO_CLIENT)
-#include "client/RefDataString.h"
-#include "client/StringConvert.h"
+#include "RefDataString.h"
+#include "StringConvert.h"
 
 // 0x97B5B0
 CMessageTipData::CMessageTipData()

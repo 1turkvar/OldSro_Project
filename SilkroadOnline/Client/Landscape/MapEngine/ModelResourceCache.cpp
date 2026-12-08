@@ -1,9 +1,9 @@
 #include "Landscape/MapEngine/SWorld.h"          // g_World: m_resourceCache (first: winsock2.h)
 #include "Landscape/MapEngine/ModelResourceCache.h"
-#include "client/ICompoundObj.h"
-#include "client/CCompoundObj.h"
-#include "client/CGlobalObj.h"                   // g_GlobalObj: the resource manager (accessor 0xBBDA50)
-#include "client/ResourceMgr.h"                  // CResourceMgr (DestroyCompoundObject)
+#include "ICompoundObj.h"
+#include "CCompoundObj.h"
+#include "CGlobalObj.h"                   // g_GlobalObj: the resource manager (accessor 0xBBDA50)
+#include "ResourceMgr.h"                  // CResourceMgr (DestroyCompoundObject)
 
 // 0x9EF2F0
 ICompoundObj* AnimInstance_Acquire(LString* pPath, DWORD dwOption, int bPrepare)

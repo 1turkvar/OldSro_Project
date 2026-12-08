@@ -1,8 +1,8 @@
-#include "client/Data/CRefConditionToSellScrapItem.h"
+#include "Data/CRefConditionToSellScrapItem.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
-#include "client/RefDataString.h"
-#include "client/Data/RefShopLookups.h"
+#include "RefDataString.h"
+#include "Data/RefShopLookups.h"
 
 // 0x9806B0
 CRefConditionToSellScrapItem::CRefConditionToSellScrapItem()

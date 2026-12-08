@@ -1,8 +1,8 @@
-#include "client/Data/CRefRewardPolicyToSellScrapItem.h"
+#include "Data/CRefRewardPolicyToSellScrapItem.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
-#include "client/RefDataString.h"
-#include "client/Data/RefShopLookups.h"
+#include "RefDataString.h"
+#include "Data/RefShopLookups.h"
 
 // 0x982300
 CRefRewardPolicyToSellScrapItem::CRefRewardPolicyToSellScrapItem()

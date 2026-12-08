@@ -1,8 +1,8 @@
-#include "client/Data/CShopItemStockQuantity.h"
+#include "Data/CShopItemStockQuantity.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
 #include "BSLib/PoolStl.h"          // LWString
-#include "client/Data/RefShopLookups.h"
+#include "Data/RefShopLookups.h"
 
 // 0x986DD0
 CShopItemStockQuantity::CShopItemStockQuantity()

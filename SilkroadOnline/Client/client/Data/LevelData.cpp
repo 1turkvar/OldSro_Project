@@ -1,4 +1,4 @@
-#include "client/Data/LevelData.h"
+#include "Data/LevelData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
 

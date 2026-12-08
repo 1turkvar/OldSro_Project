@@ -16,7 +16,7 @@
 #include <d3dx9math.h>   // D3DXVECTOR3
 
 #include "BSLib/PoolStl.h"                  // LString
-#include "client/SOrientedBox.h"
+#include "SOrientedBox.h"
 #include "SMapObjectRecord.h"
 #include "SMapObjectFade.h"
 

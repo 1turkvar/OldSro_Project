@@ -1,8 +1,8 @@
-#include "client/Data/CRefConditionToSellPackageItem.h"
+#include "Data/CRefConditionToSellPackageItem.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
-#include "client/RefDataString.h"
-#include "client/Data/RefShopLookups.h"
+#include "RefDataString.h"
+#include "Data/RefShopLookups.h"
 
 // 0x980460: vftable only; the four astrParamDesc default-construct, scalars stay uninitialised.
 CRefConditionToSellPackageItem::CRefConditionToSellPackageItem()

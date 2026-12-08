@@ -1,7 +1,7 @@
-#include "client/Data/ActionWndData.h"
+#include "Data/ActionWndData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
-#include "client/StringConvert.h"
+#include "StringConvert.h"
 
 // 0x976E10
 CActionWndData::CActionWndData()

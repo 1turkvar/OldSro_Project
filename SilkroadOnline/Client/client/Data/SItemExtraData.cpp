@@ -1,13 +1,13 @@
-#include "client/Data/SItemExtraData.h"
+#include "Data/SItemExtraData.h"
 
-#include "client/UIU.h"
-#include "client/USU.h"
-#include "client/PSU.h"
-#include "client/UIL.h"
-#include "client/USL.h"
-#include "client/UQL.h"
-#include "client/BUFF_ITEM.h"
-#include "client/BUF_CHARACTER_STATUS.h"
+#include "UIU.h"
+#include "USU.h"
+#include "PSU.h"
+#include "UIL.h"
+#include "USL.h"
+#include "UQL.h"
+#include "BUFF_ITEM.h"
+#include "BUF_CHARACTER_STATUS.h"
 
 // 0x975850: the three maps construct themselves.
 SItemExtraData::SItemExtraData()

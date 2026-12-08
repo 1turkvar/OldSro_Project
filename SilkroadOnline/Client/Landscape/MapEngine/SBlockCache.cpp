@@ -3,20 +3,20 @@
 #include "Landscape/MapEngine/SRegionCell.h"
 #include "Landscape/MapEngine/SMapDungeon.h"
 #include "Landscape/MapEngine/SIsBig.h"
-#include "client/CGlobalObj.h"                  // g_GlobalObj (0x01112FB0): the resource manager
-#include "client/CCompoundObj.h"
-#include "client/CDungeonObj.h"                 // CRTDunBlock
+#include "CGlobalObj.h"                  // g_GlobalObj (0x01112FB0): the resource manager
+#include "CCompoundObj.h"
+#include "CDungeonObj.h"                 // CRTDunBlock
 #include <float.h>                              // FLT_MAX
 #include <math.h>                               // sin, cos
 #include <stdlib.h>                             // rand
 #include <string.h>                             // memset
 #include "BSLib/BSDebug.h"                      // BSAssertDialog, BSDebugOutput
-#include "client/CRStateMgr.h"                  // g_RStateMgr (0x01112428): the device
-#include "client/CD3DApplication.h"             // g_pd3dDevice, g_d3dCaps
-#include "client/ResourceMgr.h"                 // CResourceMgr: the vertex / index buffers
-#include "client/IVBStatic.h"
-#include "client/IIBStaticW.h"
-#include "client/DDJTexture.h"                  // GetScratchBuffer, LoadJmxDdjTextureFromFileSystem
+#include "CRStateMgr.h"                  // g_RStateMgr (0x01112428): the device
+#include "CD3DApplication.h"             // g_pd3dDevice, g_d3dCaps
+#include "ResourceMgr.h"                 // CResourceMgr: the vertex / index buffers
+#include "IVBStatic.h"
+#include "IIBStaticW.h"
+#include "DDJTexture.h"                  // GetScratchBuffer, LoadJmxDdjTextureFromFileSystem
 #include "Landscape/MapEngine/SLOD.h"
 #include "Landscape/MapEngine/SRegionCache.h"
 #include "Landscape/MapEngine/STile2DInfo.h"

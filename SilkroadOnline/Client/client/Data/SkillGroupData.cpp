@@ -1,8 +1,8 @@
-#include "client/Data/SkillGroupData.h"
+#include "Data/SkillGroupData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
-#include "client/RefDataString.h"
-#include "client/StringConvert.h"
+#include "RefDataString.h"
+#include "StringConvert.h"
 
 // 0x96F060
 CSkillGroupData::CSkillGroupData()
