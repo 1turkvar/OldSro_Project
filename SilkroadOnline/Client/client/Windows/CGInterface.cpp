@@ -6086,7 +6086,7 @@ namespace
     const int   CAMERA_MODE_COUNT          = 3;
     const int   CAMERA_MODE_PREVIOUS       = -2;
     const int   CAMERA_MODE_NEXT           = -1;
-    const int   KEY_CONSOLE                = '~';   // the debug console
+    const int   KEY_CONSOLE                = 'G';   // the debug console (Ctrl + Alt + G)
     const int   HOTKEY_PARTY_SELF          = '1';   // SelectPartyMemberByHotkey: '1' the player, '2'.. the members
     const BYTE  ENTRY_MODE_TITLE           = 0;     // CPSOuterInterface::m_nEntryMode of the title after a relog
 
@@ -6739,9 +6739,6 @@ int CGInterface::OnChar(int nChar, int nRepCnt, DWORD dwFlags)
         return 1;
     if ( m_nTargetingMode )
         return HandleTargetingKeyUp(nChar, nRepCnt, dwFlags);
-    CIFConsole* pConsole = static_cast<CIFConsole*>(g_Game.m_pConsole);
-    if ( nChar == KEY_CONSOLE )
-        pConsole->ToggleConsole(1);
     if ( TranslateHotkeyToCommand(&nChar, &dwFlags) == -1 )
     {
         if ( nChar == VK_RETURN )
@@ -7719,6 +7716,15 @@ int CGInterface::OnKeyDown(int nChar, int nRepCnt, DWORD dwFlags)
         break;
     case VK_F12:
         ToggleAllWindows();
+        break;
+    case KEY_CONSOLE:
+        if ( !(dwFlags & 0x4000) && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_LMENU) & 0x8000) )
+        {
+            CIFConsole* pConsole = static_cast<CIFConsole*>(g_Game.m_pConsole);
+            if ( pConsole )
+                pConsole->ToggleConsole(1);
+            return 1;
+        }
         break;
     default:
         break;
