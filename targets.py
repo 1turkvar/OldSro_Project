@@ -2059,6 +2059,7 @@ CLIENT = files(r"""
     SilkroadOnline\Client\client\Windows\CIFEquipSkillSlotWnd.cpp
     SilkroadOnline\Client\client\Windows\CIFEquipment.cpp
     SilkroadOnline\Client\client\Windows\CIFMainPopup.cpp
+    SilkroadOnline\Client\client\Windows\CUIWindowSwitch.cpp
     SilkroadOnline\Client\client\Font\CGFontTexture.cpp
     SilkroadOnline\Client\client\Font\CGFontCharManager.cpp
     SilkroadOnline\Client\client\Font\SGFontChar.cpp
