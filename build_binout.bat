@@ -20,6 +20,7 @@ goto parse_args
 
 set "SERVER_OUT=%~dp0BinOut\Server_Bin"
 set "CLIENT_OUT=%~dp0BinOut\Client_Bin"
+set "SMC_OUT=%~dp0BinOut\SMC_Bin"
 
 if not exist "toolchain\msvc8sp1\VC\bin\cl.exe" (
     echo [HATA] VC++ 2005 SP1 toolchain bulunamadi.
@@ -31,7 +32,7 @@ if not exist "toolchain\msvc8sp1\VC\bin\cl.exe" (
 echo ============================================================================
 echo Derleme baslatiliyor (%FAST_OPT% %CLEAN_OPT%)...
 echo ============================================================================
-cmd /c build.cmd %FAST_OPT% %CLEAN_OPT% servers gameserver gfxfilemanager launcher client
+cmd /c build.cmd %FAST_OPT% %CLEAN_OPT% servers gameserver gfxfilemanager launcher client smc_all
 if errorlevel 1 (
     echo [HATA] Derleme basarisiz oldu!
     exit /b 1
@@ -59,6 +60,7 @@ if not errorlevel 1 (
 
 if not exist "%SERVER_OUT%" mkdir "%SERVER_OUT%"
 if not exist "%CLIENT_OUT%" mkdir "%CLIENT_OUT%"
+if not exist "%SMC_OUT%\SMPlugins" mkdir "%SMC_OUT%\SMPlugins"
 
 echo.
 echo Server dosyalari kopyalaniyor: %SERVER_OUT%
@@ -87,7 +89,25 @@ for %%F in (sro_client.exe sro_client.pdb Silkroad.exe Silkroad.pdb GFXFileManag
 )
 
 echo.
+echo SMC dosyalari kopyalaniyor: %SMC_OUT%
+for %%F in (smc.exe smc.pdb CommonGuiControl.dll CommonGuiControl.pdb) do (
+    if exist "%BIN_SRC%\%%F" (
+        copy /Y "%BIN_SRC%\%%F" "%SMC_OUT%\%%F" >nul
+        echo   [OK] %%F
+    ) else (
+        echo   [EKSIK] %BIN_SRC%\%%F
+    )
+)
+if exist "%BIN_SRC%\SMPlugins" (
+    for %%F in ("%BIN_SRC%\SMPlugins\*.dll" "%BIN_SRC%\SMPlugins\*.pdb") do (
+        copy /Y "%%~fF" "%SMC_OUT%\SMPlugins\%%~nxF" >nul
+    )
+    echo   [OK] SMPlugins\*.dll / *.pdb
+)
+
+echo.
 echo Tamamlandi!
 echo   Server: %SERVER_OUT%
 echo   Client: %CLIENT_OUT%
+echo   SMC:    %SMC_OUT%
 exit /b 0

@@ -453,6 +453,8 @@
     <ClCompile Include="..\SilkroadOnline\Client\client\Windows\CIFStorageRoom.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\Windows\CIFStore.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\ResInfo\CIFStoreForPackage.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\client\Core\CSysInfo.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\client\Network\SNetSnmpExtension.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\Windows\CIFStretchWnd.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\Windows\CIFSubFrame.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\Windows\CIFSupporterChatWnd.cpp" />
@@ -2321,7 +2323,6 @@
     <ClInclude Include="..\SilkroadOnline\Client\client\Data\TeleportData.h" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="..\SilkroadOnline\Client\client\Resources\client_min.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

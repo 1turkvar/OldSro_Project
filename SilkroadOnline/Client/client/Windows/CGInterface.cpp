@@ -870,11 +870,11 @@ void CGInterface::RemoveFortressGuild(DWORD dwFortressId)
 }
 
 // 0x789300
-CFTPRuntimeTexture* CGInterface::GetGuildEmblem(int nSide, WORD wGuildId)
+CFTPRuntimeTexture* CGInterface::GetGuildEmblem(int nSide, DWORD dwGuildId)
 {
-    if ( !wGuildId )
+    if ( !dwGuildId )
         return NULL;
-    LMap<DWORD, SGuildRecord*>::Type::iterator it = m_mapGuilds.find(wGuildId);
+    LMap<DWORD, SGuildRecord*>::Type::iterator it = m_mapGuilds.find(dwGuildId);
     if ( it == m_mapGuilds.end() )
         return NULL;
     if ( nSide == 0 )
@@ -3765,7 +3765,7 @@ void CGInterface::SendChatMessage(BYTE byChatType, const LWString& strMessage, c
     if ( chat.strMessage.size() > kMaxChatLength )
     {
         chat.strMessage.erase(kMaxChatLength);
-        chat.strMessage[kMaxChatLength - 1] = L' ';   // the 100th character is cleared, the size stays 100
+        chat.strMessage[kMaxChatLength - 1] = L'\0';   // the 100th character is cleared, the size stays 100
     }
 
     switch ( byChatType )

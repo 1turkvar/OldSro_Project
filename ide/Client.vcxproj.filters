@@ -1252,6 +1252,12 @@
     <ClCompile Include="..\SilkroadOnline\Client\client\ResInfo\CIFStoreForPackage.cpp">
       <Filter>ResInfo</Filter>
     </ClCompile>
+    <ClCompile Include="..\SilkroadOnline\Client\client\Core\CSysInfo.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="..\SilkroadOnline\Client\client\Network\SNetSnmpExtension.cpp">
+      <Filter>Network</Filter>
+    </ClCompile>
     <ClCompile Include="..\SilkroadOnline\Client\client\Windows\CIFStretchWnd.cpp">
       <Filter>Windows</Filter>
     </ClCompile>
@@ -6848,8 +6854,5 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <None Include="..\SilkroadOnline\Client\client\Resources\client_min.rc">
-      <Filter>Resources</Filter>
-    </None>
   </ItemGroup>
 </Project>

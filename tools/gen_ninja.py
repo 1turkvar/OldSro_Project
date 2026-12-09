@@ -270,25 +270,38 @@ CLIENT_BINS = (
     'Silkroad.exe', 'Silkroad.pdb',
     'GFXFileManager.dll', 'GFXFileManager.pdb',
 )
+SMC_BINS = (
+    'smc.exe', 'smc.pdb',
+    'CommonGuiControl.dll', 'CommonGuiControl.pdb',
+)
+
+
+def _copy_if_newer(src, dst):
+    if not os.path.isfile(src):
+        return
+    if os.path.isfile(dst):
+        s_st, d_st = os.stat(src), os.stat(dst)
+        if s_st.st_size == d_st.st_size and int(s_st.st_mtime) == int(d_st.st_mtime):
+            return
+    shutil.copy2(src, dst)
 
 
 def sync_binout(out_dir):
     src_bin = os.path.join(ROOT, out_dir, 'bin')
     if not os.path.isdir(src_bin):
         return
-    for folder, names in (('Server_Bin', SERVER_BINS), ('Client_Bin', CLIENT_BINS)):
+    for folder, names in (('Server_Bin', SERVER_BINS), ('Client_Bin', CLIENT_BINS), ('SMC_Bin', SMC_BINS)):
         dst_dir = os.path.join(ROOT, 'BinOut', folder)
         os.makedirs(dst_dir, exist_ok=True)
         for name in names:
-            src = os.path.join(src_bin, name)
-            if not os.path.isfile(src):
-                continue
-            dst = os.path.join(dst_dir, name)
-            if os.path.isfile(dst):
-                s_st, d_st = os.stat(src), os.stat(dst)
-                if s_st.st_size == d_st.st_size and int(s_st.st_mtime) == int(d_st.st_mtime):
-                    continue
-            shutil.copy2(src, dst)
+            _copy_if_newer(os.path.join(src_bin, name), os.path.join(dst_dir, name))
+    src_plugins = os.path.join(src_bin, 'SMPlugins')
+    if os.path.isdir(src_plugins):
+        dst_plugins = os.path.join(ROOT, 'BinOut', 'SMC_Bin', 'SMPlugins')
+        os.makedirs(dst_plugins, exist_ok=True)
+        for name in os.listdir(src_plugins):
+            if name.lower().endswith(('.dll', '.pdb')):
+                _copy_if_newer(os.path.join(src_plugins, name), os.path.join(dst_plugins, name))
 
 
 def build(args):
