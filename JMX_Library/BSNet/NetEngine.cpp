@@ -66,7 +66,18 @@ CNetEngineDatagram::CNetEngineDatagram()
 // j_MsgObj_CallVfn16_PushQueue_wrap (0x4961f0).
 CNetEngineDatagram::~CNetEngineDatagram()
 {
-    Sock_ReleaseToDatagramPoolAndClear(&pSocket);
+    ReleaseSocket();
+}
+
+// Sock_ReleaseToPool528AndClear (0x4962f0)
+void NETENGINE_DATAGRAM::ReleaseSocket()
+{
+    if (pSocket)
+    {
+        if (g_pNetEngine)
+            pSocket->ReleaseToPool(g_pNetEngine);
+        pSocket = NULL;
+    }
 }
 
 BOOL CNetEngineDatagram::RegisterPeerProcessClass(DWORD dwTaskIDArg)
@@ -144,9 +155,8 @@ int CNetEngine::Shutdown()
 
 BOOL CNetEngine::Initialize(BSNET_INIT_PARAM param)
 {
-    // BUG(NET-001): the Winsock version comes from the engine's current block, not from param.
-    if (!CSystem::GetInstance()->m_pSockSystem->Initialize(m_Config.bWinsockLow,
-                                                           m_Config.bWinsockHigh))
+    if (!CSystem::GetInstance()->m_pSockSystem->Initialize(param.bWinsockLow,
+                                                           param.bWinsockHigh))
     {
         return FALSE;
     }
@@ -222,7 +232,7 @@ DWORD CNetEngine::ConnectSockAddr(const sockaddr* pTo, const sockaddr* pBind, DW
     {
         if (!pSock->Connect(pBind, pTo))
         {
-            Sock_ReleaseToConnectPool(pSock, this);
+            pSock->ReleaseToConnectPool(this);
             dwSessionID = 0;
         }
         else
@@ -402,13 +412,15 @@ void CNetEngine::GetStatistics(DWORD dwFlags, NETENGINE_STATISTICS* pStats)
     }
     if (dwFlags & BSNET_STAT_SOCKET_POOL)
     {
-        // BUG(NET-002): the connecting socket pool is read into the same variables and then
-        // overwritten by the accepted socket pool.
+        // Both pools: the connecting and the accepted sockets.
         SockPool_GetCounters(&m_ConnectPool, &dwTotal, &dwUsed, &dwFree);
-        SockPool_GetCounters(&m_AcceptPool, &dwTotal, &dwUsed, &dwFree);
         pStats->dwSocketTotal = dwTotal;
         pStats->dwSocketUsed = dwUsed;
         pStats->dwSocketFree = dwFree;
+        SockPool_GetCounters(&m_AcceptPool, &dwTotal, &dwUsed, &dwFree);
+        pStats->dwSocketTotal += dwTotal;
+        pStats->dwSocketUsed += dwUsed;
+        pStats->dwSocketFree += dwFree;
     }
     if (dwFlags & BSNET_STAT_SESSIONS)
     {
@@ -687,8 +699,8 @@ BOOL CNetEngine::GetSessionLocalMacAddress(DWORD dwSessionID, BYTE* pMac)
     ULONG ulSize = 0;
     if (GetAdaptersInfo(NULL, &ulSize) == ERROR_BUFFER_OVERFLOW)
     {
-        // BUG(NET-004): allocates ulSize adapter records although ulSize is a byte count.
-        pAdapters = new IP_ADAPTER_INFO[ulSize];
+        // ulSize is a byte count.
+        pAdapters = (IP_ADAPTER_INFO*)new BYTE[ulSize];
         if (!pAdapters)
             return FALSE;
         GetAdaptersInfo(pAdapters, &ulSize);
@@ -703,12 +715,12 @@ BOOL CNetEngine::GetSessionLocalMacAddress(DWORD dwSessionID, BYTE* pMac)
             if (strcmp(strLocalIP.c_str(), pIP->IpAddress.String) == 0)
             {
                 memcpy(pMac, p->Address, 6);
-                delete[] pAdapters;
+                delete[] (BYTE*)pAdapters;
                 return TRUE;
             }
         }
     }
-    delete[] pAdapters;
+    delete[] (BYTE*)pAdapters;
     return FALSE;
 }
 
@@ -757,7 +769,7 @@ BOOL CSockListener::PostOneAccept(IBSNet* pEngine)
         return FALSE;
     if (!pSock->PrepareAccept(NetEngine_GetListener(pEngine)->m_hSocket))
     {
-        Sock_ReleaseToAcceptPool(pSock, g_pNetEngine);
+        pSock->ReleaseToAcceptPool(g_pNetEngine);
         return FALSE;
     }
     return TRUE;

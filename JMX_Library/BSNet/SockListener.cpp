@@ -110,7 +110,7 @@ int CSockListener::OnIOCompletion(DWORD, LPOVERLAPPED pOverlapped)
         CSockStream* pSock = NetEngine_GetAcceptPool(g_pNetEngine)->Alloc();
         if (!pSock->PrepareAccept(m_hSocket))
         {
-            Sock_ReleaseToAcceptPool(pSock, g_pNetEngine);
+            pSock->ReleaseToAcceptPool(g_pNetEngine);
             return SOCK_ERR_ACCEPT;
         }
         nResult = CreateSessionForAccepted(pSock);
@@ -158,9 +158,9 @@ BOOL CSockListener::AttachToProactor(CServiceObjectSock* pProactor, HANDLE hHand
     return pProactor->AssociateHandle(hHandle, this);
 }
 
-int Listener_ForwardHandlerClosed(CSockListener* pListener, CBaseSocket* pSock, DWORD dwReason)
+int CSockListener::ForwardHandlerClosed(CBaseSocket* pSock, DWORD dwReason)
 {
-    CSingleLockBS lock(&pListener->m_cs, TRUE);
+    CSingleLockBS lock(&m_cs, TRUE);
     if (pSock->m_nKind == SOCK_KIND_LISTENER)
         return 1;
     return NetEngine_CloseSession(static_cast<CSockStream*>(pSock)->GetOwnerSessionID(),

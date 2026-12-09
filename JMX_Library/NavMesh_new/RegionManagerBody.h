@@ -189,11 +189,9 @@ public:
     int Release(const WORD* pwRegionID);
     // sub_98E000 (cache in edi): unloads every unused mesh, oldest first.
     void FlushUnused();
-    // sub_98DD20 (cache in eax): FlushUnused, then unloads every mesh. eax: the map head; the
-    // only caller ignores it.
+    // sub_98DD20 (cache in eax): FlushUnused, then unloads every mesh.
     void Clear();
-    // sub_98DCB0 (cache in ebx): calls pfn of the owner for every loaded mesh. eax: the
-    // address of the map (CRegionManagerBody::VisitMeshes passes it on; its caller ignores it).
+    // sub_98DCB0 (cache in ebx): calls pfn of the owner for every loaded mesh.
     void ForEach(PFN_MESH pfn);
 
 public:
@@ -297,8 +295,7 @@ public:
     // reads it).
     virtual void Clear();                                                       // 2
     // CRegionManagerBody::vf03 (0x98AB70): two visits of the loaded meshes with empty
-    // callbacks. eax: the address of the cache's map; the only caller (CMap::Initialize)
-    // ignores it.
+    // callbacks.
     virtual void VisitMeshes();                                                 // 3
     // CRegionManagerBody::vf04 (0x98AAB0): unloads the unused meshes (no mesh may be in use,
     // assert 198), then every mesh; clears the region names and the region infos; TRUE.
@@ -342,7 +339,7 @@ public:
     virtual BOOL FindNearestHit(const NavPlace* pPlace, const Vector3* pFrom,
                                 const Vector3* pTo, NavPlace* pOut, float* pfDist); // 15
     // CRegionManagerBody::vf16 (0x98B9B0): x and z into 0 .. 1920 by moving the region (field
-    // regions only). eax is not set; no caller reads it.
+    // regions only).
     virtual void NormalizePlace(NavPlace* pPlace);                            // 16
     // CRegionManagerBody::vf17 (0x98BA80, __stdcall-like retn 8; this is not used): the
     // dungeon mesh of the name from the map loader (AcquireDungeonMesh without bInit) as its
@@ -411,14 +408,12 @@ protected:
     // sub_98BB40 (name in edx, type in cl, manager in esi): sets (or adds) the region info.
     void SetRegionInfo(const std::string* pstrName, BYTE byType, WORD wRegionID, int nIndexName);
     // sub_98BD90 (manager in ecx, rect in eax): adds an area to the region info (a missing info
-    // is added with type 0 and no name index first). eax: from the list insert; the only
-    // caller ignores it.
+    // is added with type 0 and no name index first).
     void AddRegionArea(const int* pnRect, WORD wRegionID, BYTE byType, int nIndexName,
                        const std::string* pstrName);
 
     // The mesh callbacks of VisitMeshes (IDA's NoOp_17 / NoOp_16, retn 4; not empty): a terrain
-    // mesh (m_nType 1) gets RemoveNonInternalCellEdges / LinkEdges(0) (the global edges). eax
-    // (OnVisitMeshA: the result or the mesh) is not read by the cache.
+    // mesh (m_nType 1) gets RemoveNonInternalCellEdges / LinkEdges(0) (the global edges).
     void OnVisitMeshA(CRTNavMesh* pMesh);       // 0x98AA70
     void OnVisitMeshB(CRTNavMesh* pMesh);       // 0x98AA50
     // sub_98D2B0 (__stdcall): slot 4 of the mesh.
@@ -429,8 +424,7 @@ protected:
     bool LoadMesh(const WORD* pwRegionID, CRTNavMesh** ppMesh);
     // sub_98AA10 (__stdcall-like, this unused): the unload callback of the cache: a terrain
     // mesh (type 1) or an object mesh (type 2) goes back to its instance pool, a dungeon mesh
-    // (type 3) is released in the object mesh cache of CMapLoader::GetInstance(). eax: the
-    // callee's result or the type - 3 (the cache ignores it).
+    // (type 3) is released in the object mesh cache of CMapLoader::GetInstance().
     void UnloadMesh(CRTNavMesh* pMesh);
 
 public:
@@ -451,8 +445,7 @@ public:
     // area centre through the instance matrix, NormalizePlace on the terrain's region, and the
     // copies of the area's border edges; else the instance position), the rotation (instance
     // + info - pi / 2) and the instance; it is registered by name and as the object value of
-    // the key, then the callback +D4 (ActivateMeshes) gets it. eax: that callback's result or
-    // a leftover (no caller reads it).
+    // the key, then the callback +D4 (ActivateMeshes) gets it.
     static void RegisterInstanceZone(CRTNavMeshTerrain* pTerrain, SNavMeshInst* pInst,
                                      SNavCallBack2* pInfo, SNavEventArea* pArea);
 

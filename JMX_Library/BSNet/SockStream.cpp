@@ -106,6 +106,7 @@ void CSockStream::ResetState()
     m_nPendingSends = 0;
     m_dwCloseState = 0;
     m_bHandshaked = FALSE;
+    m_bHandshakeState = 0;
     m_Security.bOptions = 0;
     m_Security.bCountAdd = 0;
     m_Security.bCountMul = 0;
@@ -138,13 +139,13 @@ BYTE CSockStream::DisconnectReuse(DWORD dwReason)
         return bResult;
     }
 
-    // BUG(NET-013): a socket that is already disconnecting (close state set) gets the new
-    // reason and a second TransmitFile unless the reason is 2.
+    // A disconnect already in progress keeps its reason (and no second TransmitFile).
+    if (bResult == 2)
+        return bResult;
+
     m_dwCloseState = dwReason;
-    // BUG(SOCK-004): TransmitFile returns a BOOL; the check for -1 never sees a failure, so a
-    // failed disconnect leaves the socket open.
-    if (g_pfnTransmitFile(m_hSocket, NULL, 0, 0, &m_ovDisconnect.ov, NULL,
-                          TF_DISCONNECT | TF_REUSE_SOCKET) == -1
+    if (!g_pfnTransmitFile(m_hSocket, NULL, 0, 0, &m_ovDisconnect.ov, NULL,
+                           TF_DISCONNECT | TF_REUSE_SOCKET)
         && WSAGetLastError() != WSA_IO_PENDING)
     {
         CBaseSocket::Close();
@@ -257,7 +258,7 @@ DWORD CSockStream::GetOwnerSessionID()
     CSingleLockBS lock(&m_cs, TRUE);
     if (!m_pSession)
         return 0;
-    return Session_GetID(m_pSession);
+    return m_pSession->m_dwID;
 }
 
 BOOL CSockStream::Connect(const sockaddr* pBindAddr, const sockaddr* pAddr)
@@ -401,7 +402,7 @@ BOOL CSockStream::SendHandshakeRequest(SECURITY_HANDSHAKE_PARAM* pParam)
 // the original.
 int CSockStream::EncodeOutgoingPacket(CMsg** ppMsg)
 {
-    if (Session_GetDword14(m_pSession) == 1)
+    if (m_pSession->m_bTrusted == 1)
         return 0;
 
     CMsg* pMsg = *ppMsg;
@@ -479,7 +480,7 @@ int CSockStream::DecodeRecvPacket(WORD* pwSize)
     CMsg* pMsg = m_pRecvMsg;
     WORD wSizeField = *pMsg->m_pSize;
     *pwSize = wSizeField & MSG_SIZE_MASK;
-    if (Session_GetDword14(m_pSession) == 1)
+    if (m_pSession->m_bTrusted == 1)
         return 0;
 
     WORD wEncrypted = wSizeField >> 15;
@@ -568,8 +569,8 @@ int CSockStream::SendQueuedWithLimit(CMsg* pMsg)
         LONG nLimit = pConfig->nSendQueueLimit;
         if ((DWORD)m_pSendQueue->GetSize() > (DWORD)nLimit)
         {
-            // BUG(SOCK-003): the reference taken by PrepareOutgoingMsg (or the encrypted copy)
-            // is never released, so the message never returns to the pool.
+            // The reference taken by PrepareOutgoingMsg (or the encrypted copy) is dropped.
+            g_pNetEngine->ReleaseMsg(pMsg);
 #ifdef JMX_FRAMEWORK_2011
             // AgentServer 0x464ef0
             NetEngineLog(0x2000001, "NERR_PEER_DOESNT_RESPONSE - %d:%d", m_nRole, nLimit);
@@ -750,7 +751,7 @@ int CSockStream::OnFileSent(LPOVERLAPPED pOverlapped, DWORD dwBytes)
         return SOCK_ERR_NULL;
     }
 
-    IFile* pFile = Session_GetWorkingFile(pSession);
+    IFile* pFile = pSession->m_pFile;
     if (!pFile)
     {
         // "... the session's WorkingFile is NULL"
@@ -760,9 +761,9 @@ int CSockStream::OnFileSent(LPOVERLAPPED pOverlapped, DWORD dwBytes)
     }
 
     DWORD dwData = dwBytes ? dwBytes - MSG_HEADER_SIZE : 0;
-    if (FileTransfer_AccumulateSent(pSession, dwData) == TRUE)
+    if (pSession->AddSent(dwData) == TRUE)
     {
-        FileTransfer_Finish(pSession, 1);
+        pSession->FinishTransfer(1);
         return 0;
     }
 

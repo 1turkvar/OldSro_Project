@@ -62,7 +62,7 @@ void CSession::CloseInternal(DWORD dwReason)
         NetEngine_Cast(g_pNetEngine)->ClearKeepAliveSession(m_dwID);
     if (m_pSocket)
     {
-        SockPool_CloseSocket(m_pSocket, g_pNetEngine);
+        m_pSocket->CloseAndRelease(g_pNetEngine);
         m_pSocket = NULL;
     }
     CloseTransferFile();
@@ -90,8 +90,9 @@ void CSession::PostEvent(WORD wEvent, DWORD dwID, DWORD dwParam)
     pMsg->WriteBytes(&dwParam, 4);
     if (pMsg->m_nCapacity >= MSG_HEADER_SIZE)
         pMsg->m_wReadPos = MSG_HEADER_SIZE;
-    // BUG(NET-006): the result is ignored; a stopped queue leaks the event message.
-    pTask->m_pQueue->Push(pMsg);
+    // A stopped queue refuses the event.
+    if (!pTask->m_pQueue->Push(pMsg))
+        g_pNetEngine->ReleaseMsg(pMsg);
 }
 
 // Session_BindAndPostConnect (0x4923b0).
