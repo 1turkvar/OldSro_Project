@@ -3490,6 +3490,19 @@ void CGInterface::HandleEscape()
         g_NInterfaceResource.GetInterface(NIF_QUEST_RE)->CloseWindow();
         return;
     }
+    if ( CIFWnd* pWnd = m_windows.FindValueByKey(WND_HONOR_RANK, true) )
+    {
+        pWnd->CloseWindow();
+        return;
+    }
+    if ( CIFWnd* pWnd = m_windows.FindValueByKey(CONTROL_QUEST_INFO, true) )
+    {
+        if ( pWnd->IsVisible() )
+        {
+            pWnd->CloseWindow();
+            return;
+        }
+    }
     SetBaseValue(CURSOR_SYSTEM_MENU);
     m_windows.FindValueByKey(WND_SYSTEM_MENU, true)->SetVisible(1);
     OnWndToggled(m_windows.FindValueByKey(WND_SYSTEM_MENU, true));
@@ -6086,7 +6099,7 @@ namespace
     const int   CAMERA_MODE_COUNT          = 3;
     const int   CAMERA_MODE_PREVIOUS       = -2;
     const int   CAMERA_MODE_NEXT           = -1;
-    const int   KEY_CONSOLE                = 'G';   // the debug console (Ctrl + Alt + G)
+    const int   KEY_CONSOLE                = 'G';   // the debug console (Shift + G)
     const int   HOTKEY_PARTY_SELF          = '1';   // SelectPartyMemberByHotkey: '1' the player, '2'.. the members
     const BYTE  ENTRY_MODE_TITLE           = 0;     // CPSOuterInterface::m_nEntryMode of the title after a relog
 
@@ -7718,7 +7731,7 @@ int CGInterface::OnKeyDown(int nChar, int nRepCnt, DWORD dwFlags)
         ToggleAllWindows();
         break;
     case KEY_CONSOLE:
-        if ( !(dwFlags & 0x4000) && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_LMENU) & 0x8000) )
+        if ( !(dwFlags & 0x4000) && (GetAsyncKeyState(VK_SHIFT) & 0x8000) )
         {
             CIFConsole* pConsole = static_cast<CIFConsole*>(g_Game.m_pConsole);
             if ( pConsole )
