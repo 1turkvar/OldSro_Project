@@ -13,7 +13,10 @@ CUIWindowSwitch::CUIWindowSwitch()
       bDisableTargetMenu(true),
       bOldCombatLog(true),
       bOldExchange(true),
-      bOldTooltip(true)
+      bOldTooltip(true),
+      bOldSkillName(true),
+      bOldTarget(true),
+      bOldLogin(true)
 {
 }
 
