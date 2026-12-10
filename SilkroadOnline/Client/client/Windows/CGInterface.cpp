@@ -5840,11 +5840,13 @@ void CGInterface::HandleLeftClick(const MSG* pMsg)
         // resume the world map's suspended auto move
         if ( !CUIWindowSwitch::Instance().bOldWorldMap )
         {
-            CNIFWorldMap* pWorldMap = static_cast<CNIFWorldMap*>(GetWorldMapWnd());
-            if ( !pWorldMap->IsDestinationMode() && pWorldMap->IsAutoMoveSuspended() && !pWorldMap->IsAutoMovePending() )
+            if ( CNIFWorldMap* pWorldMap = static_cast<CNIFWorldMap*>(GetWorldMapWnd()) )
             {
-                pWorldMap->SetAutoMoveSuspended(0);
-                pWorldMap->SetAutoMovePending(1);
+                if ( !pWorldMap->IsDestinationMode() && pWorldMap->IsAutoMoveSuspended() && !pWorldMap->IsAutoMovePending() )
+                {
+                    pWorldMap->SetAutoMoveSuspended(0);
+                    pWorldMap->SetAutoMovePending(1);
+                }
             }
         }
         return;
