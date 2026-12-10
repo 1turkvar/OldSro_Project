@@ -37,8 +37,8 @@
     <NMakeOutput>$(RepoRoot)build\bin\smc.exe</NMakeOutput>
     <NMakePreprocessorDefinitions>$(OpenVsroDefines);$(NMakePreprocessorDefinitions)</NMakePreprocessorDefinitions>
     <NMakeIncludeSearchPath>$(OpenVsroIncludes)</NMakeIncludeSearchPath>
-    <LocalDebuggerCommand>$(RepoRoot)BinOut\SMC_Bin\smc.exe</LocalDebuggerCommand>
-    <LocalDebuggerWorkingDirectory>$(RepoRoot)BinOut\SMC_Bin</LocalDebuggerWorkingDirectory>
+    <LocalDebuggerCommand>$(RepoRoot)BinOut\Server_Bin\smc.exe</LocalDebuggerCommand>
+    <LocalDebuggerWorkingDirectory>$(RepoRoot)BinOut\Server_Bin</LocalDebuggerWorkingDirectory>
     <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
@@ -50,8 +50,8 @@
     <NMakeOutput>$(RepoRoot)build\fast\bin\smc.exe</NMakeOutput>
     <NMakePreprocessorDefinitions>$(OpenVsroDefines);$(NMakePreprocessorDefinitions)</NMakePreprocessorDefinitions>
     <NMakeIncludeSearchPath>$(OpenVsroIncludes)</NMakeIncludeSearchPath>
-    <LocalDebuggerCommand>$(RepoRoot)BinOut\SMC_Bin\smc.exe</LocalDebuggerCommand>
-    <LocalDebuggerWorkingDirectory>$(RepoRoot)BinOut\SMC_Bin</LocalDebuggerWorkingDirectory>
+    <LocalDebuggerCommand>$(RepoRoot)BinOut\Server_Bin\smc.exe</LocalDebuggerCommand>
+    <LocalDebuggerWorkingDirectory>$(RepoRoot)BinOut\Server_Bin</LocalDebuggerWorkingDirectory>
     <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
   </PropertyGroup>
   <ItemGroup>
