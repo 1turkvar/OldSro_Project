@@ -2,6 +2,7 @@
 #include <mmsystem.h>                           // timeGetTime
 #include <dbghelp.h>                            // MINIDUMP_EXCEPTION_INFORMATION (before BSDebug.h)
 #include "BSLib/BSDebug.h"                      // BSDebugSet*, BSDebugOutput, BSDebugLoadDbgHelp, g_pfnMiniDumpWriteDump
+#include "ClientLog.h"
 #include "BSLib/CrashReport.h"                  // not in the original: CrashReport_Configure / _SubmitCrashDump
 #include "BSLib/PoolStl.h"                      // LString
 #include "EngineCommon/MemPoolManager.h"        // g_MemPoolManager
@@ -86,6 +87,7 @@ static void EnqueueLogMessage(const char* pszText)
     pEntry->dwTime  = g_dwFrameTime;
     pEntry->strText = pszText;
     s_logQueue.Push(pEntry);
+    ClientLog_Write(CLOG_INFO, "BSDBG", "%s", pszText);
 }
 
 // --- start-up -------------------------------------------------------------------------------------------
@@ -196,6 +198,7 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
         BSDebugSetFlags(0x512, 0x52A);
     else
         BSDebugSetFlags(0x512, 0x501);
+    ClientLog_Init(NULL);
     BSDebugSetOutputCallback(EnqueueLogMessage);
     InitFrameTime();
     BSDebugOutput("Start Program");
@@ -271,6 +274,7 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
     while ( s_logQueue.GetCount() != 0 )
         delete s_logQueue.Pop();
     MsgHooker_Shutdown();
+    ClientLog_Shutdown();
     return (int)msg.wParam;
 }
 
@@ -331,6 +335,7 @@ static void ConfigureCrashReport()
 LONG WINAPI TopLevelExceptionFilter(EXCEPTION_POINTERS* pExceptionInfo)
 {
     BSDebugOutput("Terminate Program");
+    ClientLog_LogException(pExceptionInfo);
 
     if ( !s_bDumpWritten )
     {
@@ -429,5 +434,6 @@ LONG WINAPI TopLevelExceptionFilter(EXCEPTION_POINTERS* pExceptionInfo)
     sprintf_s(szCmdLine, 512, "\"%s\" /\"dmp.sro.joymax.com\" \"%s\" \"%d\" \"%d\" \"%d\"",
               szSender, szFileName, g_Game.m_settings.dwValue118, g_Game.m_settings.dwLanguage, 1);
     WinExec(szCmdLine, SW_SHOW);
+    ClientLog_Shutdown();
     return EXCEPTION_EXECUTE_HANDLER;
 }

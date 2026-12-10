@@ -19,6 +19,7 @@
 #include "CRTModDriver.h"
 #include "CVBDynamic.h"          // m_pObjectVB: the object vertex stream of the dynamic batches
 #include "CVBStatic.h"           // the resources' vertex buffers
+#include "ClientLog.h"
 #include <strsafe.h>             // StringCchPrintfA (last: it deprecates the unsafe CRT names)
 
 class IFileManager;
@@ -200,6 +201,43 @@ namespace
     {
         g_RStateMgr.DrawIndexedPrimitive(D3DPT_TRIANGLELIST, range.baseVertex, 0, range.vertexCount,
                                          range.firstIndex, range.indexCount / 3);
+    }
+
+    void LogMaterialRenderStatesIfNeeded(const CPrimMtrl* pMaterial, DWORD dwFlags,
+                                           DWORD dwModifierFlags, DWORD dwRenderPasses,
+                                           const char* pszPass)
+    {
+        if (!pMaterial || !ClientLog_IsCategoryEnabled(CLOG_RENDER))
+            return;
+        if (!(dwFlags & CObjRendererVS::MTRL_ALPHA_TEST) && !(dwFlags & CObjRendererVS::MTRL_KEEP_STATES))
+            return;
+        DWORD dwAlphaTest = 0, dwAlphaRef = 0, dwAlphaFunc = 0;
+        DWORD dwAlphaBlend = 0, dwZWrite = 0, dwCull = 0;
+        g_RStateMgr.GetRenderState(D3DRS_ALPHATESTENABLE, &dwAlphaTest);
+        g_RStateMgr.GetRenderState(D3DRS_ALPHAREF, &dwAlphaRef);
+        g_RStateMgr.GetRenderState(D3DRS_ALPHAFUNC, &dwAlphaFunc);
+        g_RStateMgr.GetRenderState(D3DRS_ALPHABLENDENABLE, &dwAlphaBlend);
+        g_RStateMgr.GetRenderState(D3DRS_ZWRITEENABLE, &dwZWrite);
+        g_RStateMgr.GetRenderState(D3DRS_CULLMODE, &dwCull);
+        ClientLog_WriteOnceKey(
+            CLOG_RENDER,
+            pMaterial,
+            "MTRL",
+            "%s mat=%s tex=%s mtrlFlags=0x%X modFlags=0x%X effFlags=0x%X passes=0x%X AT=%u AREF=%u AFUNC=%u AB=%u ZW=%u CULL=%u",
+            pszPass,
+            pMaterial->m_data.name.c_str(),
+            pMaterial->m_data.texture.path.c_str(),
+            (unsigned)pMaterial->m_data.dwFlags,
+            (unsigned)dwModifierFlags,
+            (unsigned)dwFlags,
+            (unsigned)dwRenderPasses,
+            (unsigned)dwAlphaTest,
+            (unsigned)dwAlphaRef,
+            (unsigned)dwAlphaFunc,
+            (unsigned)dwAlphaBlend,
+            (unsigned)dwZWrite,
+            (unsigned)dwCull
+        );
     }
 
     // Set a render state on the device at once: the pending change is dropped and the cache updated.
@@ -1063,6 +1101,8 @@ void CObjRendererVS::RenderStaticMeshes()
             SetMaterialColorConstants(pMaterial->m_data.material.Diffuse);
         }
         SetMaterialTexture(dwFlags, m_pCurrentGeometry->GetMaterialTexture(nMaterial));
+        LogMaterialRenderStatesIfNeeded(pMaterial, dwFlags, m_dwModifierFlags,
+                                        m_pCurrentGeometryResource->m_dwRenderPasses, "STATIC");
 
         const D3DCOLOR dwBlendColor = GetBlendColor();
         ApplyColorBlend(dwBlendColor, dwFlags);
@@ -1173,6 +1213,8 @@ void CObjRendererVS::RenderLightmappedMeshes()
         }
         if (!m_pCurrentGeometry->GetMaterialTexture(nMaterial))
             SetUntexturedLightmapStages();
+        LogMaterialRenderStatesIfNeeded(pMaterial, dwFlags, m_dwModifierFlags,
+                                        m_pCurrentGeometryResource->m_dwRenderPasses, "LIGHTMAP");
 
         const D3DCOLOR dwBlendColor = GetBlendColor();
         ApplyColorBlend(dwBlendColor, dwFlags);
@@ -1359,6 +1401,8 @@ void CObjRendererVS::RenderSkinnedMeshes()
             SetMaterialColorConstants(pMaterial->m_data.material.Diffuse);
         }
         SetMaterialTexture(dwFlags, m_pCurrentGeometry->GetMaterialTexture(nMaterial));
+        LogMaterialRenderStatesIfNeeded(pMaterial, dwFlags, m_dwModifierFlags,
+                                        m_pCurrentGeometryResource->m_dwRenderPasses, "STATIC");
 
         const D3DCOLOR dwBlendColor = GetBlendColor();
         ApplyColorBlend(dwBlendColor, dwFlags);
@@ -1474,6 +1518,8 @@ void CObjRendererVS::RenderLightmappedMeshesFixedFunction()
         }
         if (!m_pCurrentGeometry->GetMaterialTexture(nMaterial))
             SetUntexturedLightmapStages();
+        LogMaterialRenderStatesIfNeeded(pMaterial, dwFlags, m_dwModifierFlags,
+                                        m_pCurrentGeometryResource->m_dwRenderPasses, "LIGHTMAP");
 
         const D3DCOLOR dwBlendColor = GetBlendColor();
         ApplyColorBlend(dwBlendColor, dwFlags);

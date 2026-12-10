@@ -510,18 +510,22 @@ void CIFUnderBar::NextQuickSlotPage()
 // 0x68CB10
 bool CIFUnderBar::CanUseQuickSlotItem(int nIndex)
 {
+    if ( nIndex < 0 || nIndex >= QUICKSLOT_COUNT )
+        return false;
     CIFInventory* pInventory = GetInventoryWnd();
     CIFSlotWithHelp* pSlot = m_apSlots[nIndex];
     if ( !pSlot || pSlot->m_primaryTextureName.empty() || pSlot->GetSubKind() != CIFSlotWithHelp::SLOT_KIND_REUSE_ITEM
       || !pSlot->GetSlotObject() )
         return false;
     CSOItem* pItem = pInventory->GetItemAt(pSlot->GetSourceSlot());
-    return STypeID(pItem->GetRefObjData()->wTypeBits).IsTypeId_3_3_1or2();
+    return pItem && pItem->IsValid() && STypeID(pItem->GetRefObjData()->wTypeBits).IsTypeId_3_3_1or2();
 }
 
 // 0x68CB90
 void CIFUnderBar::ActivateQuickSlot(int nIndex)
 {
+    if ( nIndex < 0 || nIndex >= QUICKSLOT_COUNT )
+        return;
     CIFInventory* pInventory = GetInventoryWnd();
     CIFEquipment* pEquipment = GetEquipmentWnd();
     CIFSlotWithHelp* pSlot = m_apSlots[nIndex];

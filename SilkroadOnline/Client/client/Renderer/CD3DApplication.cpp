@@ -2,6 +2,7 @@
 #include "CD3DSettingsDialog.h"
 #include "CMsgHandler.h"
 #include "DXUtil.h"                 // DXUtil_Timer, D3DUtil_SetDeviceCursor, D3DUtil_D3DFormatToString
+#include "ClientLog.h"
 #include "gfx/gfxmainframe/ArrayList.h"
 #include <stdio.h>                  // _snprintf_s
 #include <string.h>                 // strcpy_s, strcat_s, strncat_s
@@ -864,6 +865,20 @@ HRESULT CD3DApplication::Initialize3DEnvironment()
     hr = m_pD3D->CreateDevice(m_d3dSettings.AdapterOrdinal(), pDeviceInfo->DeviceType, m_hWndFocus,
                               behaviorFlags, &m_d3dpp, &m_pd3dDevice);
     g_pd3dDevice = m_pd3dDevice;
+    ClientLog_Write(
+        SUCCEEDED(hr) ? CLOG_RENDER : CLOG_ERR,
+        "D3D9",
+        "CreateDevice hr=0x%08X win=%d size=%ux%u bbFmt=%d dsFmt=%d ms=%d(%u) vp=0x%X",
+        (unsigned)hr,
+        (int)m_d3dpp.Windowed,
+        (unsigned)m_d3dpp.BackBufferWidth,
+        (unsigned)m_d3dpp.BackBufferHeight,
+        (int)m_d3dpp.BackBufferFormat,
+        (int)m_d3dpp.AutoDepthStencilFormat,
+        (int)m_d3dpp.MultiSampleType,
+        (unsigned)m_d3dpp.MultiSampleQuality,
+        (unsigned)behaviorFlags
+    );
 
     if (SUCCEEDED(hr))
     {

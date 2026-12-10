@@ -2,6 +2,7 @@
 // handlers that mostly drive interface windows.
 #include "ClientNet.h"            // g_pClientNet: the server notice (winsock2.h before windows.h)
 #include "CIFConsole.h"   // ConsolePrintf (0x541DB0)
+#include "ClientLog.h"
 #include "CIFGuildMasterElection.h"
 #include "CNetProcessIn.h"
 #include "MsgStreamBuffer.h"
@@ -1661,6 +1662,8 @@ namespace
         case FORTRESS_STRUCT_DESTROYED:
             if ( SStructNameRecord* pStruct = g_GlobalDataManager.FindStructure((BYTE)info.dwFieldB8) )
                 pStruct->adwValue00[3] = 0;
+            else
+                ClientLog_Write(CLOG_WARN, "NET", "FORTRESS_STRUCT_DESTROYED unknown struct id=%u", (unsigned)(BYTE)info.dwFieldB8);
             if ( CGWnd* pWorldMapWnd = g_pCGInterface->GetWorldMapWnd() ) { if ( CUIWindowSwitch::Instance().bOldWorldMap ) static_cast<CIFWorldMap*>(pWorldMapWnd)->OnRegionChanged(); else static_cast<CNIFWorldMap*>(pWorldMapWnd)->OnRegionChanged(); }
             break;
         case FORTRESS_INTRODUCTION_CHANGED:

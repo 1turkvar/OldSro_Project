@@ -2,6 +2,7 @@
 #include "CModernAudioStream.h"
 #include "COggStreamDecoder.h"
 #include "GFXFileManager/FileManager.h"  // IFileManager::OpenArchive
+#include "ClientLog.h"
 #include <string.h>                      // memset, strlen
 
 CStreamingMusicPlayer* g_pStreamingMusicPlayer = NULL;   // 0x011114A8
@@ -344,9 +345,14 @@ BOOL CStreamingMusicPlayer::OpenPendingPlayback(LONG* plGeneration, LONG* plAppl
     ResetPlayback();
     std::string strName = TakePendingName(plGeneration);
     if ( !m_pFileManager->OpenArchive(&m_archive, strName.c_str(), GENERIC_READ, 0) )
+    {
+        ClientLog_Write(CLOG_WARN, "AUDIO", "OpenArchive failed: %s", strName.c_str());
         return FALSE;
+    }
     ResetStreamingCounters();
-    OpenDecoderAndPrimeBuffer(&m_archive);
+    int nPrime = OpenDecoderAndPrimeBuffer(&m_archive);
+    if ( nPrime < 0 )
+        ClientLog_Write(CLOG_WARN, "AUDIO", "OpenDecoderAndPrimeBuffer failed (%d): %s", nPrime, strName.c_str());
     LONG lVolume = GetVolume();
     *plAppliedVolume = lVolume;
     ApplyVolume(lVolume);
@@ -433,7 +439,10 @@ int CStreamingMusicPlayer::StartLoopingPlayback()
     if ( !m_pDecoder || !m_pDecoder->m_pDirectSound )
         return -2;
     if ( !m_pBuffer )
+    {
+        ClientLog_Write(CLOG_WARN, "AUDIO", "StartLoopingPlayback skipped: m_pBuffer is NULL");
         return -19;
+    }
     m_pBuffer->SetCurrentPosition(0);
     m_pBuffer->Play(0, 0, DSBPLAY_LOOPING);
     return 0;

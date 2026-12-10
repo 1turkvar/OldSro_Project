@@ -10,6 +10,7 @@
 #include "CIGIDObject.h"
 #include "CIEventRuntimeObj.h"          // SetVisualState (packet 0x351E)
 #include "BSLib/BSDebug.h"              // BSDebugOutput
+#include "ClientLog.h"
 #include "CICPlayer.h"                  // g_pLocalPlayer
 #include "CCOSDataMgr.h"
 #include "CIFInventory.h"
@@ -454,6 +455,8 @@ void CNetProcessThird::OnStockQuantityUpdate(CMsgStreamBuffer* pMsg)
     }
     if ( g_pCGInterface->GetNewItemMallWnd() )
         g_pCGInterface->ToggleNewItemMallWnd(1);
+    else
+        ClientLog_Write(CLOG_NET, "NET", "0xB121 OnStockQuantityUpdate skipped refresh (ItemMall closed)");
 }
 
 // 0x898F80 [0x3209], 0x898FF0 [0x320A] (two copies)

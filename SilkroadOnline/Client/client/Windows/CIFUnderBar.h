@@ -102,6 +102,9 @@ public:
     // 0x68CE70: the hotkey of quick-bar entry nIndex (1 .. 10 on the current page; other values
     // direct): flash the slot, then use it.
     void ActivatePageQuickSlot(int nIndex);
+    // 0x68CB90: use quick-bar slot nIndex by its kind (equipment skill, item, skill, action, COS
+    // command).
+    void ActivateQuickSlot(int nIndex);
     // 0x68D200: skill dwSkillId was learned (bLevelUp: its previous level is replaced) or removed: the
     // skill slots follow.
     void UpdateSkillQuickSlots(DWORD dwSkillId, char bLevelUp);
@@ -120,9 +123,6 @@ public:
 private:
     // 0x68C870: flash the activation effect over the shown slot nPageSlot (0 .. 9).
     void ShowQuickSlotHighlight(int nPageSlot);
-    // 0x68CB90: use quick-bar slot nIndex by its kind (equipment skill, item, skill, action, COS
-    // command).
-    void ActivateQuickSlot(int nIndex);
 
     enum
     {

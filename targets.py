@@ -1517,6 +1517,7 @@ GFX = files(r"""
 """)
 
 CLIENT = files(r"""
+    SilkroadOnline\Client\client\Core\ClientLog.cpp
     SilkroadOnline\Client\client\World\CDungeonObj.cpp
     SilkroadOnline\Client\client\Core\CRTDunBlock.cpp
     SilkroadOnline\Client\client\Effects\CEFRenderSystem.cpp

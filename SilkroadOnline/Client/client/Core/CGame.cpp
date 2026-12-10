@@ -23,6 +23,8 @@
 #include "EngineCommon/MemPoolManager.h"        // MemCacheAlloc / MemCacheFree
 #include "gfx/gfxmainframe/FrameTime.h"         // g_dwElapsedTime, g_dwFrameTime
 #include "SGWndRuntimeClass.h"
+#include "ClientLog.h"
+#include "CUIWindowSwitch.h"
 #include "CD3DApplication.h"                    // g_nBackBuffer* / g_fBackBuffer* / g_fScreenScale*, g_d3dCaps
 #include "CGFXVideo3d.h"                        // g_pCamera, g_pd3dDevice
 #include "D3DAdapterInfo.h"                     // the adapters' display modes / driver name
@@ -400,6 +402,28 @@ char CGame::Initialize(int /*nParam*/)
     g_pCamera->m_bManageDisplayMode = 1;
     g_pCamera->InitializeDisplay(GetHWnd(), static_cast<CMsgHandler*>(this), 0);   // slot 17
     ReadGraphicDriverDate();
+
+    {
+        const CUIWindowSwitch& sw = CUIWindowSwitch::Instance();
+        ClientLog_Write(
+            CLOG_INFO,
+            "INIT",
+            "Switches underbar=%d mall=%d map=%d enchant=%d target=%d combat=%d exch=%d tip=%d skill=%d login=%d swSkin=%d detail=%d bump=%d",
+            (int)sw.bOldUnderBar,
+            (int)sw.bOldItemMall,
+            (int)sw.bOldWorldMap,
+            (int)sw.bOldEnchant,
+            (int)sw.bOldTarget,
+            (int)sw.bOldCombatLog,
+            (int)sw.bOldExchange,
+            (int)sw.bOldTooltip,
+            (int)sw.bOldSkillName,
+            (int)sw.bOldLogin,
+            (int)g_GlobalObj.IsSoftwareSkinning(),
+            g_GlobalObj.GetDetailLevel(),
+            (int)g_GlobalObj.IsBumpMappingEnabled()
+        );
+    }
 
     // Warn about a graphics driver older than 2004.
     if ( m_settings.bCheckGraphicDriver )

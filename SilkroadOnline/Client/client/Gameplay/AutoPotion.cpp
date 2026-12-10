@@ -5,6 +5,9 @@
 #include "CGInterface.h"             // g_pCGInterface (the potion timers)
 #include "CNInterfaceResource.h"     // g_NInterfaceResource
 #include "CNIFUnderMenuBar.h"        // the shortcut slots
+#include "CIFUnderBar.h"             // the old under-bar shortcut slots
+#include "CUIWindowSwitch.h"         // bOldUnderBar
+#include "ClientLog.h"
 #include "MsgStreamBuffer.h"         // CMsgStreamBuffer
 #include "CGame.h"                   // BeginNetRequest / SendNetMessage
 
@@ -116,6 +119,19 @@ void CAutoPotion::UseConfiguredPotion(BYTE byType)
     SAutoPotionAction& action = m_aConfig[byType].action;
     if (action.byMode != AUTO_POTION_ACTION_USE_SHORTCUT)
         return;
+    if (CUIWindowSwitch::Instance().bOldUnderBar)
+    {
+        if (g_pCGInterface)
+        {
+            CIFUnderBar* pOldBar = static_cast<CIFUnderBar*>(g_pCGInterface->GetChildById(12));
+            if (pOldBar && pOldBar->CanUseQuickSlotItem((int)action.dwSlot))
+            {
+                ClientLog_Write(CLOG_UI, "AUTOPOT", "Use old bar type=%u slot=%u", (unsigned)byType, (unsigned)action.dwSlot);
+                pOldBar->ActivateQuickSlot((int)action.dwSlot);
+            }
+        }
+        return;
+    }
     CNIFUnderMenuBar* pBar = static_cast<CNIFUnderMenuBar*>(g_NInterfaceResource.GetInterface(NIF_UNDER_MENU_BAR));
     if (pBar && pBar->CanUseItemShortcut(action.dwSlot))
         pBar->UseShortcutSlot(action.dwSlot);
