@@ -47,6 +47,7 @@ int CFarmManagerMainProcess::SignalStop()
 void CFarmManagerMainProcess::InitMsgHandlers()
 {
     CServerProcessMain::InitMsgHandlers();
+    RegisterHandler(FARM_MSG_MODULE_VERSION_ACK, &CFarmManagerMainProcess::OnMsg_A306);
 }
 
 void CFarmManagerMainProcess::OnCordEstablished(SERVER_CORD* pCord, SERVER_BODY* pPeer)
@@ -58,4 +59,8 @@ void CFarmManagerMainProcess::OnCordEstablished(SERVER_CORD* pCord, SERVER_BODY*
     pMsg->SetOpcode(FARM_MSG_PATCH_RESET);
     g_pBSNet->SendMsg(pCord->dwSessionID, pMsg);
     g_pBSNet->ReleaseMsg(pMsg);
+}
+
+void CFarmManagerMainProcess::OnMsg_A306(CMsg*, DWORD, DWORD, CMassiveMsg*)
+{
 }

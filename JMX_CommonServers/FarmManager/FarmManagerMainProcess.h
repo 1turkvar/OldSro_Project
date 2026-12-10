@@ -5,7 +5,8 @@
 
 enum
 {
-    FARM_MSG_PATCH_RESET = 0x6306,  // to the GlobalManager when the cord is up
+    FARM_MSG_PATCH_RESET        = 0x6306,   // to the GlobalManager when the cord is up
+    FARM_MSG_MODULE_VERSION_ACK = 0xA306,   // massive ack from GlobalManager for 0x6306
 };
 
 // Main process of FarmManager (task SERVER_TASK_MAIN): the framework packets and the UDP ping
@@ -34,6 +35,10 @@ public:
     // file data is dropped and 0x6306 asks the GlobalManager for it again. Slot 40 of the 2007
     // framework (JMX_FRAMEWORK_2007, SERVER_MAIN_PROCESS_631D 0).
     virtual void OnCordEstablished(SERVER_CORD* pCord, SERVER_BODY* pPeer);    // 40
+
+    // Empty handler for GlobalManager's 0xA306 massive reply to 0x6306.
+    void OnMsg_A306(CMsg* pMsg, DWORD dwRelayID, DWORD dwContext,
+                    ServerFramework::CMassiveMsg* pMassive);
 
 public:
     CUdpPingServer  m_UdpPing;      // +400C8
