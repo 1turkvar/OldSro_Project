@@ -382,9 +382,10 @@ BOOL CMapLoader::Clear()
     for (DungeonInfoMap::iterator it = m_sDungeonInfo.begin(); it != m_sDungeonInfo.end(); ++it)
         delete it->second;
     m_sDungeonInfo.clear();
-    // BUG(GS-2450): m_sDungeonInfoH keeps the deleted dungeon infos, and the object / objext /
-    // tile tables stay filled; the next Initialize asserts for every dungeon name (217) and
-    // appends the tables a second time.
+    // The name map is emptied with them (the binary keeps the deleted infos in it, and the next
+    // Initialize asserts for every dungeon name, 217). The object / objext / tile tables stay
+    // filled as in the binary; a second Initialize appends them behind the indexed entries.
+    m_sDungeonInfoH.clear();
     memset(m_abRegionBit, 0, sizeof(m_abRegionBit));
     if (m_bOwnFileManager && m_AutoFileManager.m_hDll && m_pFileManager)
     {
@@ -816,19 +817,21 @@ CRTNavMesh* CMapLoader::LoadResourceMesh(const std::string* pstrName)
             SetFileAttributesA(szFileName, dwAttributes & ~FILE_ATTRIBUTE_READONLY);
         std::string strDir = szFileName;
         strDir = strDir.substr(0, strDir.rfind('\\') + 1);
-        // BUG(GS-3651): the two failures below return NULL for a mesh that was loaded; the mesh
-        // is neither cached nor given back to its pool.
+        // The two failures below return NULL for a mesh that was loaded; the mesh goes back to
+        // its pool (the binary leaks it).
         if (!MakeDirectoryPath(std::string(strDir.c_str())))
         {
             // "Folder creation failed"
             MessageBoxA(NULL, strDir.c_str(), "\xC6\xFA\xB4\xF5 \xBB\xFD\xBC\xBA \xBD\xC7\xC6\xD0",
                         0);
+            g_poolNavMeshObj.Free(static_cast<CRTNavMeshObj*>(pMesh));
             return NULL;
         }
         if (!CopyFileA(szExisting, szFileName, FALSE))
         {
             // "Copy failed"
             MessageBoxA(NULL, strMeshName.c_str(), "\xBA\xB9\xBB\xE7 \xBD\xC7\xC6\xD0", 0);
+            g_poolNavMeshObj.Free(static_cast<CRTNavMeshObj*>(pMesh));
             return NULL;
         }
         dwAttributes = GetFileAttributesA(szFileName);

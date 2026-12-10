@@ -252,7 +252,7 @@ public:
     // dungeon\dungeoninfo.txt; TRUE.
     BOOL Initialize(IFileManager* pFileManager, const char* pszPath);
     // sub_9A9C50 (loader in ecx; CRegionManagerBody::Clear, Initialize): the unused object
-    // meshes, the dungeon infos (deleted; see BUG(GS-2450)), the region bits, the own file
+    // meshes, the dungeon infos (deleted, both maps emptied), the region bits, the own file
     // manager and the DLL ("Ref != 0" message box while managers are alive), the list +28C8;
     // TRUE.
     BOOL Clear();
@@ -313,7 +313,8 @@ public:
     // sub_9AAED0 (__stdcall loader, name): a "JMXVRES 0109" file: the object mesh named at the
     // header's offset (LoadBmsMesh). A missing file is listed in m_list28C8 when m_dw28C4 is 1,
     // else asserts (1475). With m_by2088 every new mesh name (m_set208C) is simplified
-    // (CRTNavMeshObj::Simplify) and saved under "data_simple_mesh\\" (see BUG(GS-3651)).
+    // (CRTNavMeshObj::Simplify) and saved under "data_simple_mesh\\"; NULL (the mesh back to
+    // the pool) when the folder or the copy fails.
     CRTNavMesh* LoadResourceMesh(const std::string* pstrName);
     // sub_9AB5D0 (__thiscall, retn 4): a "JMXVBMS 0110" object mesh from the pool, loaded behind
     // the header's dwKeepSize with its flags (CRTNavMeshObj::Load); NULL (the mesh back to the

@@ -534,7 +534,8 @@ CGInterface::~CGInterface()
         MemCacheFree(m_pTargetingObject);
         m_pTargetingObject = NULL;
     }
-    // BUG(CL-1911): the auto-potion settings (+0x6FC, operator new 0x3C) are never deleted.
+    delete m_pAutoPotion;
+    m_pAutoPotion = NULL;
 
     for ( LList<CSOItem*>::Type::iterator it = m_listTransientItems.begin();
           it != m_listTransientItems.end(); ++it )
@@ -1726,8 +1727,8 @@ char CGInterface::OnCreate(int nParam)
     m_wPlaySeconds = 0;
     ArrangeWindows();
 
-    // BUG(CL-1913): the start-up text is passed as the format string (a '%' in it is expanded).
-    PrintFormattedChat(0xFF, STARTING_MSG_COLOR, 1, g_TextStringManager.GetText(L"UIIT_STT_STARTING_MSG")->c_str());
+    // The start-up text through a %s format (the original passes it as the format string).
+    PrintFormattedChat(0xFF, STARTING_MSG_COLOR, 1, L"%s", g_TextStringManager.GetText(L"UIIT_STT_STARTING_MSG")->c_str());
     SetCursor(-1);
     SetVisible(0);
     RefreshCameraAndWorldMap(1, 1);
@@ -2962,8 +2963,12 @@ void CGInterface::ToggleApprenticeShipHonorRankWnd(BYTE bOpen)
         g_pCGInterface->OnWndToggled(pWnd);
         return;
     }
-    // BUG(CL-1914): closing without the window open dereferences NULL (as the other three below).
-    m_windows.FindValueByKey(WND_HONOR_RANK, true)->SetVisible(0);
+    // Closing a window that is not open does nothing (the original dereferences NULL here and in
+    // the three toggles below).
+    CIFWnd* pOpen = m_windows.FindValueByKey(WND_HONOR_RANK, true);
+    if ( !pOpen )
+        return;
+    pOpen->SetVisible(0);
     PlayCloseSound();
     DestroySection(this, "ApprenticeShipHonorRankWnd");
 }
@@ -2981,7 +2986,10 @@ void CGInterface::ShowApprenticeshipJudge(BYTE bOpen)
         OnWndToggled(m_windows.FindValueByKey(WND_APPRENTICESHIP_JUDGE, true));
         return;
     }
-    m_windows.FindValueByKey(WND_APPRENTICESHIP_JUDGE, true)->SetVisible(0);   // BUG(CL-1914)
+    CIFWnd* pOpen = m_windows.FindValueByKey(WND_APPRENTICESHIP_JUDGE, true);
+    if ( !pOpen )
+        return;
+    pOpen->SetVisible(0);
     PlayCloseSound();
     DestroySection(this, "ApprenticeShipJudge");
 }
@@ -3000,7 +3008,10 @@ void CGInterface::ToggleCompositeItemWnd(BYTE bOpen, int nArg)
         g_pCGInterface->OnWndToggled(m_windows.FindValueByKey(WND_COMPOSITE_ITEM, true));
         return;
     }
-    m_windows.FindValueByKey(WND_COMPOSITE_ITEM, true)->SetVisible(0);   // BUG(CL-1914)
+    CIFWnd* pOpen = m_windows.FindValueByKey(WND_COMPOSITE_ITEM, true);
+    if ( !pOpen )
+        return;
+    pOpen->SetVisible(0);
     PlayCloseSound();
     DestroySection(this, "CompositeItem");
 }
@@ -3018,7 +3029,10 @@ void CGInterface::ToggleGrantMagicAttributeWnd(BYTE bOpen)
         g_pCGInterface->OnWndToggled(m_windows.FindValueByKey(WND_GRANT_MAGIC_ATTRIBUTE, true));
         return;
     }
-    m_windows.FindValueByKey(WND_GRANT_MAGIC_ATTRIBUTE, true)->SetVisible(0);   // BUG(CL-1914)
+    CIFWnd* pOpen = m_windows.FindValueByKey(WND_GRANT_MAGIC_ATTRIBUTE, true);
+    if ( !pOpen )
+        return;
+    pOpen->SetVisible(0);
     PlayCloseSound();
     DestroySection(this, "GrantMagicAttribute");
 }
@@ -3303,9 +3317,7 @@ void CGInterface::ToggleCOSWnd(BYTE bOpen, DWORD dwCosId, int nArg)
             pWnd->SetVisible(1);
             OnWndToggled(pWnd);
         }
-        // BUG(CL-1915): the window is centred again on every open, so the saved position just restored
-        // (and any later one) is overwritten.
-        CenterWndAndSavePosition(WND_COS, NULL);
+        // (The original centres the window again here on every open, over the saved position.)
         return;
     }
     if ( !pWnd )
@@ -5731,7 +5743,8 @@ namespace
 
     // The parameters "1" .. "dwCount" of the open message box of type nMsgType into adwParams (the rest
     // stay -1).
-    // BUG(CL-1916): the original writes all dwCount parameters into its fixed stack array.
+    // At most dwCapacity parameters are read (the original writes all dwCount of them into its fixed
+    // stack array).
     void ReadMessageBoxParams(CGInterface* pInterface, int nMsgType, DWORD dwCount, DWORD* adwParams,
                               DWORD dwCapacity)
     {
@@ -6997,14 +7010,14 @@ LList<CSOItem*>::Type CGInterface::GetTransientItemList()
 // 0x78D900
 void CGInterface::AddTransientEffect(BYTE byIndex, const CSOItem* pItem, WORD wQuantity)
 {
+    // With byIndex 0xFF no buy-back copy is kept (the original made one and leaked it).
+    if ( byIndex == kTransientNoList )
+        return;
     SBuybackItem* pEntry = new SBuybackItem;   // operator new(0x1E0) + the CSOItem constructor 0x8BEF90
     *static_cast<CSOItem*>(pEntry) = *pItem;   // 0x579DA0
     pEntry->wQuantity = wQuantity;
     pEntry->dwParam1 = 0;
     pEntry->dwParam2 = 0;
-    // BUG(CL-1978): with byIndex 0xFF the copy is kept nowhere (leaked).
-    if ( byIndex == kTransientNoList )
-        return;
     if ( m_listTransientItems.size() >= TRANSIENT_ITEM_MAX )
     {
         delete m_listTransientItems.front();   // ~CSOItem + free
@@ -9337,8 +9350,8 @@ void CGInterface::OnTimer(DWORD dwTimerId)
             --m_dwCountdownValue;
         if ( !m_dwCountdownValue )
             KillTimer(TIMER_FORTRESS_REVIVE);
-        // BUG(CL-1979): the notice tests the logout countdown (+0x3A0), not the revive count.
-        if ( (int)m_dwCountdownDeadline > 0 )
+        // The original tests the logout countdown (+0x3A0) here.
+        if ( (int)m_dwCountdownValue > 0 )
         {
             swprintf_s(szText, 256, g_TextStringManager.GetText(L"UIIT_MSG_FORT_REVIVE_COUNT")->c_str(),
                        m_dwCountdownValue);

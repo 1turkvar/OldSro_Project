@@ -588,8 +588,6 @@ int CPSCharacterSelect::DispatchEnabledPhases()
 // slot 11 (0x85B100)
 char CPSCharacterSelect::OnDestroy()
 {
-    // BUG(CL-2037): only the characters of the sorted list are released; one SortCharacters dropped
-    // (same level and experience as another) leaks.
     for ( int i = 0; i < m_byCharacterCount; ++i )
     {
         if ( m_vecSorted[i] )
@@ -967,8 +965,8 @@ void CPSCharacterSelect::UpdateChildrenAndOrder()
             FindControl(CONTROL_PREV_PAGE)->GetSize(&sizeArrow);
             const SDisplayConfig* pConfig = GetCurrentDisplayConfig();
             FindControl(CONTROL_PAGE_TEXT)->MoveTo((pConfig->nScreenWidth - sizeArrow.cx) >> 1, sizeArrow.cy + 29);
-            // BUG(CL-2038): the arrows are centred vertically with the screen width, not the height.
-            int y = (GetCurrentDisplayConfig()->nScreenWidth - sizeArrow.cy) >> 1;
+            // Centred vertically (the original takes the screen width).
+            int y = (GetCurrentDisplayConfig()->nScreenHeight - sizeArrow.cy) >> 1;
             FindControl(CONTROL_PREV_PAGE)->MoveTo(10, y);
             FindControl(CONTROL_NEXT_PAGE)->MoveTo(GetCurrentDisplayConfig()->nScreenWidth - sizeArrow.cx - 10, y);
             m_nState = STATE_LAYOUT;
@@ -978,8 +976,8 @@ void CPSCharacterSelect::UpdateChildrenAndOrder()
     case STATE_LAYOUT:
     case STATE_RELAYOUT:
     {
-        // BUG(CL-2039): a full last page (a multiple of four characters) gets no marker placed.
-        int nCount = m_byPage + 1 >= m_byPageCount ? (m_byCharacterCount & 3) : CHARACTERS_PER_PAGE;
+        // As Render counts (the original takes count & 3, 0 for a full last page).
+        int nCount = GetPageCharacterCount();
         ProjectLabelPositions(g_pCamera);
         PlaceRenameMarkers(nCount);
         UpdatePageControls();
@@ -1272,7 +1270,7 @@ void CPSCharacterSelect::SortCharacters()
         m_mapSortKeys.insert(LMultiMap<LString, SCharacterInfo*>::Type::value_type(LString(szKey), pInfo));
     }
     m_vecSorted.clear();
-     for ( LMultiMap<LString, SCharacterInfo*>::Type::reverse_iterator it = m_mapSortKeys.rbegin();
+    for ( LMultiMap<LString, SCharacterInfo*>::Type::reverse_iterator it = m_mapSortKeys.rbegin();
           it != m_mapSortKeys.rend(); ++it )
     {
         m_vecSorted.push_back(it->second);   // (a no-op debug print "%s Lev:%d" follows in the original)

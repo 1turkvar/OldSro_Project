@@ -12,9 +12,17 @@ CPeerTable::~CPeerTable()
     Clear();
 }
 
-// BUG(LD-003): the entries still in the slots are not returned to the pool.
 void CPeerTable::Clear()
 {
+    for (PeerSlotVector::iterator it = m_vecSlots.begin(); it != m_vecSlots.end(); ++it)
+    {
+        PEER_ENTRY* pEntry = *it;
+        if (!pEntry)
+            continue;
+        pEntry->Reset();
+        m_Pool.m_FreeQue.Push(pEntry);
+        --m_Pool.m_nInUse;
+    }
     m_nSlots = 0;
     m_w14 = 0;
     m_nUsed = 0;
@@ -52,10 +60,13 @@ BOOL CPeerTable::Remove(BYTE bySlot)
     if (m_vecSlots.size() <= bySlot)
         return FALSE;
 
-    // BUG(LD-002): the test is inverted: a taken slot is left alone and an empty one resets
-    // and frees the NULL entry (access violation).
+    // BUG(LD-002): the test is inverted: a taken slot is left alone. An empty slot returns FALSE
+    // as well (the original resets and frees the NULL entry, an access violation), so the
+    // release below is not reached until the test is turned round.
     PEER_ENTRY* pEntry = m_vecSlots[bySlot];
     if (pEntry)
+        return FALSE;
+    if (!pEntry)
         return FALSE;
 
     pEntry->Reset();

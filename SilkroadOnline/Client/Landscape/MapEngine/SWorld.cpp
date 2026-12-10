@@ -232,7 +232,8 @@ static IDirect3DTexture9* InitializeWaterBumpTexture(D3DFORMAT /*format*/)
     if ( g_RStateMgr.m_pDevice->CreateTexture(desc.Width, desc.Height, 1, 0, D3DFMT_V8U8, D3DPOOL_MANAGED,
                                               &pBumpTexture, NULL) < 0 )
     {
-        return NULL;    // BUG(CL-1700): the loaded source texture is not released
+        pSource->Release();
+        return NULL;
     }
 
     D3DLOCKED_RECT sourceRect;
@@ -2761,9 +2762,9 @@ void SWorld::RenderVisibleObjects()
                     Vector3 vPlace = { pDungeon->vWorldPosition.x, pDungeon->vWorldPosition.y, pDungeon->vWorldPosition.z };
                     pDungeonBlock->SetPosition(&vPlace);
                     pDungeonBlock->QueueRenderObjects();
-                    // BUG(CL-1075): the fog the dungeon model keeps is this loop's stack copy; the
-                    // renderer draws the model after the loop.
-                    FogParameter fog;
+                    // The fog the dungeon model keeps lives on: the renderer draws the model after the
+                    // loop (the original hands it this loop's stack copy).
+                    static FogParameter fog;
                     fog.dwColor = m_dwFogColor;
                     fog.fNear = m_fFogStart;
                     fog.fFar = m_fFogEnd;
@@ -3582,9 +3583,11 @@ void SWorld::GatherTerrainTriangles(D3DXVECTOR3 vCenter, float fRadius, SDecalOb
                 DWORD dwCellKey = MakeBlockKey(nX / 16, nZ / 16);
                 SBlockCacheHandle cellHandle = { 0, NULL };
                 SBlockCache* pBlock = cellHandle.Acquire((dwCellKey >> 8) & 0xFFF, dwCellKey >> 20);
-                if ( pBlock )
+                // A cell that does not fit the mesh's 256 vertices / 768 indices is left out (the
+                // original writes past them).
+                if ( pBlock && pMesh->nVertexCount + 4 <= SDecalObj2::kMaxVertices
+                     && 3 * (pMesh->nTriangleCount + 2) <= SDecalObj2::kMaxIndices )
                 {
-                    // BUG(CL-1702): no check against the mesh's 256 vertices / 768 indices.
                     const UINT nFirst = pMesh->nVertexCount;
                     pMesh->nVertexCount += 4;
                     const UINT nTriangle = pMesh->nTriangleCount;
@@ -3636,9 +3639,11 @@ void SWorld::GatherShadowSlotTriangles(float fX, float fY, float fZ, float fRadi
                 DWORD dwCellKey = MakeBlockKey(nX / 16, nZ / 16);
                 SBlockCacheHandle cellHandle = { 0, NULL };
                 SBlockCache* pBlock = cellHandle.Acquire((dwCellKey >> 8) & 0xFFF, dwCellKey >> 20);
-                if ( pBlock )
+                // The cells of a block the batch list has no room for are left out.
+                SShadowTriangleBatch* pBatch =
+                    pBlock ? s_shadowBatches.FindOrAppend(dwCellKey, &pBlock->vPosition) : NULL;
+                if ( pBatch )
                 {
-                    SShadowTriangleBatch* pBatch = s_shadowBatches.FindOrAppend(dwCellKey, &pBlock->vPosition);
                     SDecalVertex aQuad[4];
                     GetTerrainCellQuad(pBlock, nCellX, nCellZ, aQuad);
 
@@ -3702,9 +3707,11 @@ void SWorld::GatherProjectedTriangles(float fX, float fY, float fZ, float fSize,
                 DWORD dwCellKey = MakeBlockKey(nX / 16, nZ / 16);
                 SBlockCacheHandle cellHandle = { 0, NULL };
                 SBlockCache* pBlock = cellHandle.Acquire((dwCellKey >> 8) & 0xFFF, dwCellKey >> 20);
-                if ( pBlock )
+                // The cells of a block the batch list has no room for are left out.
+                SShadowTriangleBatch* pBatch =
+                    pBlock ? s_shadowBatches.FindOrAppend(dwCellKey, &pBlock->vPosition) : NULL;
+                if ( pBatch )
                 {
-                    SShadowTriangleBatch* pBatch = s_shadowBatches.FindOrAppend(dwCellKey, &pBlock->vPosition);
                     SDecalVertex aQuad[4];
                     GetTerrainCellQuad(pBlock, nCellX, nCellZ, aQuad);
                     for ( int i = 0; i < 4; ++i )
@@ -5565,7 +5572,6 @@ int SWorld::LoadEnvironmentAndObjectInfo()
 {
     for ( int i = 0; i < kFrustumCount; ++i )
         m_apFrustum[i] = static_cast<CFrustum*>(g_GlobalObj.GetResourceManager()->CreateFrustum());
-    // BUG(CL-1068): the arenas of the previous load are not freed.
     s_setVisibleCells.Create(10000);
     s_mapBlocksByDistance.Create(10000);
     s_setSortedRegions.Create(1000);
@@ -6361,9 +6367,9 @@ void SWorld::CollectVisibleWorldBlocks(float fX, float fY, float fZ)
 
         IDirect3DVertexBuffer9* pVertexBuffer = pBlock->pVertexBuffer->GetVertexBuffer();
         SBlockGridVertex* pVertices;
-        // BUG(CL-1067): only the first 1536 bytes (64 vertices) are locked; the edges written reach
-        // the whole 289-vertex grid.
-        pVertexBuffer->Lock(0, 1536, reinterpret_cast<void**>(&pVertices), D3DLOCK_NOSYSLOCK);
+        // The whole buffer is locked: the edges written reach the whole 289-vertex grid (the
+        // original locks the first 1536 bytes, 64 vertices).
+        pVertexBuffer->Lock(0, 0, reinterpret_cast<void**>(&pVertices), D3DLOCK_NOSYSLOCK);
         int nStep = 1 << pBlock->byLayer;
         const SBlockMapData& mapData = pBlock->mapData;
         if ( byStitchMask & 1 )     // x - 1: column 0

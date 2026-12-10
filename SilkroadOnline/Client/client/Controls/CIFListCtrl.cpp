@@ -587,6 +587,7 @@ int CIFListCtrl::MeasureItemWidths()
         if ( nWidth > nWidest )
             nWidest = nWidth;
     }
+    // The original returns the last row's width.
     return nWidest;
 }
 
