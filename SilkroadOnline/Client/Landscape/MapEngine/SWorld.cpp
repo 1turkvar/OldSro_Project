@@ -28,6 +28,7 @@
 #include "CCompoundObj.h"                // the objects' models (OnRegionShift)
 #include "IResObject.h"                 // LoadObjectModel's resources
 #include "IVBStatic.h"                  // the blocks' vertex buffers (CollectVisibleWorldBlocks)
+#include "ClientLog.h"
 #include "IIBStaticW.h"                 // the terrain index buffers (RenderTerrainPasses)
 #include "DDJTexture.h"                  // LoadJmxDdjTextureFromFileSystem
 #include "BSLib/Util/StringCheck.h"             // CStringLineReader, CStringProcess, STRING_SEPARATORS (the .ifo text files)
@@ -1480,7 +1481,7 @@ void SWorld::DrawWaterSurfaces()
         g_RStateMgr.SetTextureStageState(0, D3DTSS_BUMPENVMAT11, FloatBits(m_matTextureRotation._22));
         g_RStateMgr.SetTextureStageState(0, D3DTSS_BUMPENVLSCALE, FloatBits(1.0f));
         g_RStateMgr.SetTextureStageState(0, D3DTSS_BUMPENVLOFFSET, FloatBits(0.0f));
-        g_RStateMgr.SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_BUMPENVMAPLUMINANCE);
+        g_RStateMgr.SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_BUMPENVMAP);
         g_RStateMgr.SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
         g_RStateMgr.SetTextureStageState(0, D3DTSS_COLORARG2, D3DTA_CURRENT);
         g_RStateMgr.SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_MODULATE);
@@ -2989,14 +2990,19 @@ void SWorld::DrawReflectionTexture(float fWaterHeight)
     pDevice->GetRenderTarget(0, &pOldTarget);
     IDirect3DSurface9* pOldDepth;
     pDevice->GetDepthStencilSurface(&pOldDepth);
-    pDevice->SetRenderTarget(0, pReflectionSurface);
-    pDevice->SetDepthStencilSurface(m_pReflectionDepth);
+    HRESULT hrRT = pDevice->SetRenderTarget(0, pReflectionSurface);
+    HRESULT hrDS = pDevice->SetDepthStencilSurface(m_pReflectionDepth);
+    if ( FAILED(hrRT) || FAILED(hrDS) )
+    {
+        ClientLog_WriteOnceKey(CLOG_WARN, this, "WATER",
+            "DrawReflectionTexture RT/DS failed hrRT=0x%08X hrDS=0x%08X", (unsigned)hrRT, (unsigned)hrDS);
+    }
     m_bReflectionPass = 1;
     m_adwOption[OPTION_REFLECTION_PASS] = 1;
     BOOL bParticles = g_GlobalObj.IsParticleRenderEnabled();   // 0xBBDF90
     if ( bParticles )
         g_GlobalObj.SetParticleRenderEnabled(FALSE);           // 0xBBDAF0
-    pDevice->Clear(0, NULL, D3DCLEAR_ZBUFFER, 0, 1.0f, 0);
+    pDevice->Clear(0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, m_dwFogColorSqrt, 1.0f, 0);
 
     SGFXCamera savedCamera = m_camera2;     // 0x6D8000
     D3DXVECTOR3 vRight(1.0f, fWaterHeight, 0.0f);
@@ -3007,11 +3013,11 @@ void SWorld::DrawReflectionTexture(float fWaterHeight)
     {
         m_camera2.fPitch = -m_camera2.fPitch;
         m_camera2.vLookAt.y = fWaterHeight - m_camera2.vLookAt.y + fWaterHeight;
-        D3DXPlaneFromPoints(&plane, &vRight, &vFront, &vLeft);   // 0x45E0D0 PlaneFromTriangle
+        D3DXPlaneFromPoints(&plane, &vLeft, &vFront, &vRight);   // +Y normal: keep y >= fWaterHeight
     }
     else
     {
-        D3DXPlaneFromPoints(&plane, &vLeft, &vFront, &vRight);
+        D3DXPlaneFromPoints(&plane, &vRight, &vFront, &vLeft);   // -Y normal: keep y <= fWaterHeight
     }
     pDevice->SetClipPlane(0, plane);
     g_RStateMgr.SetRenderState(D3DRS_CLIPPLANEENABLE, 1);
@@ -4846,7 +4852,7 @@ int SWorld::SetOption(UINT nOption, int nValue)
                     g_RStateMgr.m_pDevice->CreateTexture(512, 512, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
                                                          D3DPOOL_DEFAULT, &m_pReflectionTexture, NULL);
                 if ( !m_pReflectionDepth )
-                    g_RStateMgr.m_pDevice->CreateDepthStencilSurface(512, 512, D3DFMT_D16, m_multiSampleType, 1,
+                    g_RStateMgr.m_pDevice->CreateDepthStencilSurface(512, 512, D3DFMT_D16, D3DMULTISAMPLE_NONE, 0,
                                                                      FALSE, &m_pReflectionDepth, NULL);
             }
             else

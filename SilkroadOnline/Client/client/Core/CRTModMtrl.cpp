@@ -2,6 +2,7 @@
 #include "CRStateMgr.h"   // g_RStateMgr (0x01112428): the render-state cache and the D3D9 device
 #include "CCompoundObj.h" // the context model: its runtime geometries (slot 68 GetGeometryStorage)
 #include "CRTGeometry.h"  // a runtime geometry's material batches
+#include "ClientLog.h"
 #include <string.h>
 
 // The context object m_context08 points to (the CCompoundObj the modifier animates). Reserved04 reads a
@@ -315,13 +316,32 @@ int CRTModMtrl::Reserved04(int id, int param2, int* pStateFlags)
         return result;
 
 
+    // Some .bsr assets (e.g. samarkand_potion_etc01.bsr) carry uninitialized/corrupt
+    // ModDataMtrl render states (SRCBLEND/DESTBLEND >= 14, ALPHAFUNC=4) that turn
+    // alpha-tested DXT3 edges into black 4x4 blocks.
+    const bool bCorruptMtrlState = (mesh->state19 >= 14 || mesh->state20 >= 14);
+    if (bCorruptMtrlState)
+    {
+        ClientLog_WriteOnceKey(
+            CLOG_WARN,
+            mesh,
+            "MTRL",
+            "Skipping corrupt CRTModMtrl state id=%d src=%u dst=%u aref=%u afunc=%u",
+            id,
+            (unsigned)mesh->state19,
+            (unsigned)mesh->state20,
+            (unsigned)mesh->state24,
+            (unsigned)mesh->state25
+        );
+    }
+
     if (mesh->lightingEnable)
     {
         g_RStateMgr.SetRenderState(D3DRS_ALPHATESTENABLE, 1);
         g_RStateMgr.SetRenderState(D3DRS_ALPHAREF, mesh->state24);
-        g_RStateMgr.SetRenderState(D3DRS_ALPHAFUNC, mesh->state25);
+        g_RStateMgr.SetRenderState(D3DRS_ALPHAFUNC, bCorruptMtrlState ? D3DCMP_GREATEREQUAL : mesh->state25);
     }
-    if (mesh->fogBlock)
+    if (mesh->fogBlock && !bCorruptMtrlState)
     {
         g_RStateMgr.SetRenderState(D3DRS_ALPHABLENDENABLE, 1);
         g_RStateMgr.SetRenderState(D3DRS_SRCBLEND, mesh->state19);
