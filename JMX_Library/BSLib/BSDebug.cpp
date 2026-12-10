@@ -156,7 +156,7 @@ bool BSDebugLoadDbgHelp()
     return false;
 }
 
-// Writes <exe dir>\<exe name>_[YYYY-MM-DD hh-mm-ss]_N.dmp. Used as an exception filter.
+// Writes <exe dir>\Dump\<exe name>_[YYYY-MM-DD hh-mm-ss]_N.dmp. Used as an exception filter.
 LONG BSDebugWriteMiniDump(EXCEPTION_POINTERS* pExceptionInfo)
 {
     char szModule[260];
@@ -172,6 +172,16 @@ LONG BSDebugWriteMiniDump(EXCEPTION_POINTERS* pExceptionInfo)
 
     GetModuleFileNameA(NULL, szModule, 260);
     _splitpath_s(szModule, szDrive, 260, szDir, 260, szName, 260, NULL, 0);
+    if (StringCchCatA(szDir, 260, "Dump"))
+        return EXCEPTION_CONTINUE_SEARCH;
+    {
+        char szDumpDir[260];
+        if (StringCchPrintfA(szDumpDir, 260, "%s%s", szDrive, szDir))
+            return EXCEPTION_CONTINUE_SEARCH;
+        CreateDirectoryA(szDumpDir, NULL);
+    }
+    if (StringCchCatA(szDir, 260, "\\"))
+        return EXCEPTION_CONTINUE_SEARCH;
     GetLocalTime(&st);
     // A running number (1, 2, ...), as AgentServer 0x462240 does.
     static int s_nDumpCount = 0;

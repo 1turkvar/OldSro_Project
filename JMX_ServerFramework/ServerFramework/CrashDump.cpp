@@ -116,6 +116,8 @@ DWORD WINAPI CrashDump_WriteDump(LPVOID pParam)
         if (pfnWriteDump)
         {
             CopyLogged(szFile, g_ServerGlobals.szModuleDir, 0);
+            CatLogged(szFile, "\\Dump", 1);
+            CreateDirectoryA(szFile, NULL);
             CatLogged(szFile, "\\", 1);
             CatLogged(szFile, g_ServerGlobals.szServiceName, 2);
             CatLogged(szFile, szTime, 3);
@@ -251,6 +253,8 @@ LONG WINAPI CrashDump_TopLevelExceptionFilter(EXCEPTION_POINTERS* pExceptionInfo
         if (pfnWriteDump)
         {
             CopyChecked(szFile, g_ServerGlobals.szModuleDir);
+            CatChecked(szFile, "\\Dump");
+            CreateDirectoryA(szFile, NULL);
             CatChecked(szFile, "\\");
             CatChecked(szFile, g_ServerGlobals.szServiceName);
             CatChecked(szFile, szTime);

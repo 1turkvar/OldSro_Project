@@ -72,3 +72,6 @@ int XTrap_IsStepDue(sUser* pUser);
 
 // sub_404590: sends a challenge (0x2113 {1, 1, step 1 data}) to every user whose step is due.
 void XTrap_BroadcastStep1();
+
+// Writes a timestamped line to <exe dir>\AgentLog\XTrap_YYYY-MM-DD.log.
+void XTrap_WriteAdminLog(const char* pszFormat, ...);

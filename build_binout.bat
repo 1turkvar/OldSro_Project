@@ -32,7 +32,7 @@ if not exist "toolchain\msvc8sp1\VC\bin\cl.exe" (
 echo ============================================================================
 echo Derleme baslatiliyor (%FAST_OPT% %CLEAN_OPT%)...
 echo ============================================================================
-cmd /c build.cmd %FAST_OPT% %CLEAN_OPT% servers gameserver gfxfilemanager launcher client smc_all
+cmd /c build.cmd %FAST_OPT% %CLEAN_OPT% AGENT_XTRAP_DETECTION_OFF=1 servers gameserver gfxfilemanager launcher client smc_all
 if errorlevel 1 (
     echo [HATA] Derleme basarisiz oldu!
     exit /b 1

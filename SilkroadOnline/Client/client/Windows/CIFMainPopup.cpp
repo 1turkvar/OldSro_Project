@@ -284,7 +284,7 @@ void CIFMainPopup::SetPanel(int nPanel)
 
     POINT ptPos;
     GetPosition(&ptPos);
-    if ( bRightSide )
+    if ( CUIWindowSwitch::Instance().bOldMainPopupTabs || bRightSide )
     {
         SIZE size;
         GetSize(&size);

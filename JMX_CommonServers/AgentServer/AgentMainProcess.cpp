@@ -607,8 +607,9 @@ void CAgentMainProcess::OnMsg_6103(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
         pUser->byLoginResult = 0;
         pUser->wMacHigh = mac.wHigh;
         pUser->ResetTrafficCounter();
-        if (!g_pfnXTrap_S_SessionInit(XTRAP_TIMEOUT, XTRAP_MAP_COUNT, g_abXTrapMap,
-                                      pUser->abXTrapSession))
+        DWORD dwXTrapInit = g_pfnXTrap_S_SessionInit(XTRAP_TIMEOUT, XTRAP_MAP_COUNT, g_abXTrapMap,
+                                                     pUser->abXTrapSession);
+        if (!dwXTrapInit)
         {
             pUser->dwXTrapTick = GetTickCount();
         }
@@ -619,6 +620,9 @@ void CAgentMainProcess::OnMsg_6103(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
                       pUser->strID.c_str());
             LogPrintf(0x2000001, "[For Xtrap] SessionInit \xbd\xc7\xc6\xd0 \xc0\xaf\xc0\xfa : %s ",
                       pUser->strID.c_str());
+            XTrap_WriteAdminLog("[SessionInitFailed] UserID=%s JID=%lu SessionID=%lu Result=0x%08X(%lu)",
+                                pUser->strID.c_str(), pUser->dwJID, pUser->dwSessionID,
+                                dwXTrapInit, dwXTrapInit);
         }
         if (!g_UserManager.Register(pUser))
         {
@@ -1078,9 +1082,20 @@ void CAgentMainProcess::OnMsg_2113(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
         // "[For Xtrap] wrong packet sent!!" (Korean, code page 949)
         LogPrintf(0x2000000, "[For Xtrap] \xc0\xdf\xb8\xf8\xb5\xc8 \xc6\xd0\xc5\xb6 "
                              "\xc0\xfc\xbc\xdb!!");
+        XTrap_WriteAdminLog("[WrongPacket] UserID=%s JID=%lu SessionID=%lu Type=%u",
+                            pUser->strID.c_str(), pUser->dwJID, pUser->dwSessionID,
+                            (unsigned int)byType);
         return;
     }
     *pMsg >> answer;
     if (answer.abData[0] == 2)
-        g_pfnXTrap_CS_Step3(pUser->abXTrapSession, answer.abData + 1);
+    {
+        DWORD dwStep3 = g_pfnXTrap_CS_Step3(pUser->abXTrapSession, answer.abData + 1);
+        if (dwStep3)
+        {
+            XTrap_WriteAdminLog("[Step3Error] UserID=%s JID=%lu SessionID=%lu Step3Result=0x%08X(%lu)",
+                                pUser->strID.c_str(), pUser->dwJID, pUser->dwSessionID,
+                                dwStep3, dwStep3);
+        }
+    }
 }
