@@ -4,6 +4,7 @@
 #include "CNIFCheckBox.h"
 #include "CNIFMiniQuestWnd.h"
 #include "CNIFWorldMap.h"                       // ValidateMapDestination / ShowTargetLocations
+#include "CUIWindowSwitch.h"
 #include "CNInterfaceResource.h"                // g_NInterfaceResource
 #include "CGInterface.h"                        // g_pCGInterface
 #include "CICPlayer.h"                          // g_pLocalPlayer
@@ -313,15 +314,22 @@ int CNIFQuestSlot::OnBindControls(const int* /*pInfo*/, const void* /*pArgument*
 void CNIFQuestSlot::OnSelect()
 {
     const DWORD dwQuestId = m_pQuest->m_questId;
-    if ( static_cast<CNIFWorldMap*>(g_pCGInterface->GetWorldMapWnd())->ValidateMapDestination(dwQuestId) )
+    if ( !CUIWindowSwitch::Instance().bOldWorldMap )
     {
-        if ( g_pCGInterface->GetWorldMapWnd() && g_pCGInterface->GetWorldMapWnd()->IsVisible() )
-            g_pCGInterface->GetWorldMapWnd()->RequestTailReorder();   // slot 20: to the front
-        else
-            g_pCGInterface->ToggleWorldMapGuide();
-        static_cast<CNIFWorldMap*>(g_pCGInterface->GetWorldMapWnd())->ShowTargetLocations(m_pQuest->m_questId);
+        if ( CGWnd* pMapWnd = g_pCGInterface->GetWorldMapWnd() )
+        {
+            if ( static_cast<CNIFWorldMap*>(pMapWnd)->ValidateMapDestination(dwQuestId) )
+            {
+                if ( pMapWnd->IsVisible() )
+                    pMapWnd->RequestTailReorder();   // slot 20: to the front
+                else
+                    g_pCGInterface->ToggleWorldMapGuide();
+                if ( CGWnd* pGuideMap = g_pCGInterface->GetWorldMapWnd() )
+                    static_cast<CNIFWorldMap*>(pGuideMap)->ShowTargetLocations(dwQuestId);
+            }
+        }
     }
-    CNIFQuest::s_dwSelectedQuestId = m_pQuest->m_questId;
+    CNIFQuest::s_dwSelectedQuestId = dwQuestId;
 }
 
 // 0x6E5290

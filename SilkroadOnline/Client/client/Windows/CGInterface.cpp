@@ -3524,6 +3524,11 @@ void CGInterface::HandleEscape()
     const bool bEnchantOpen = CUIWindowSwitch::Instance().bOldEnchant
         ? (GetChildById(37) != NULL && GetChildById(37)->IsVisible())
         : (g_NInterfaceResource.GetInterface(NIF_ENCHANT) != NULL);
+    if ( bEnchantOpen )
+    {
+        ToggleEnchantWnd(0);
+        return;
+    }
 
     if ( CGWnd* pQuestReward = GetChildById(WND_QUEST_REWARD) )
     {

@@ -587,8 +587,7 @@ int CIFListCtrl::MeasureItemWidths()
         if ( nWidth > nWidest )
             nWidest = nWidth;
     }
-    // BUG(CL-1303): the widest width is tracked but never returned; the caller gets the last row's.
-    return nWidth;
+    return nWidest;
 }
 
 // 0x638BE0

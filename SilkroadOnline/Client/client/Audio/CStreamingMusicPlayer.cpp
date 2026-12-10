@@ -430,8 +430,10 @@ int CStreamingMusicPlayer::StartLoopingPlayback()
         pModern->Start();
         return 0;
     }
-    if ( !m_pDecoder->m_pDirectSound )
+    if ( !m_pDecoder || !m_pDecoder->m_pDirectSound )
         return -2;
+    if ( !m_pBuffer )
+        return -19;
     m_pBuffer->SetCurrentPosition(0);
     m_pBuffer->Play(0, 0, DSBPLAY_LOOPING);
     return 0;
