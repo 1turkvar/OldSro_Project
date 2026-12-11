@@ -12,6 +12,7 @@ Bu klasör, `https://github.com/OpenVSRO/OpenVSRO/tree/master/docs` (`master` co
 
 | Klasör / Dosya | Kapsam | Kayıt Sayısı |
 |---|---|---:|
+| [2026-12-11 Proje Hata Raporu](2026-12-11_Proje_Hata_Raporu.md) | Güncel çalışma ağacında istemci, sunucu, dağıtım ve CI bulguları | 8 |
 | [01_Critical_Crash_And_Major_Bugs.md](01_Critical_Crash_And_Major_Bugs.md) | Tüm modüllerdeki `crash`, `major`, `hang`, `medium` hatalar | 20 |
 | [Client/Client_Bugs_CL.md](Client/Client_Bugs_CL.md) | `sro_client` (`CL-*`, `LD-*`) + `HANDOVER_client_port.md` notları | 66 |
 | [GameServer/GameServer_Bugs_GS.md](GameServer/GameServer_Bugs_GS.md) | `SR_GameServer` (`GS-*`) | 183 |

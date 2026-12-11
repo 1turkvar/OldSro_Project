@@ -24,3 +24,5 @@ JMX_Library/BSNet/security/SecurityConstants.inl
 __pycache__/
 /BinOut
 /ShareCode
+/.agents
+/knowledge

@@ -80,3 +80,8 @@ Teslim edilen her kod şu kapıdan eksiksiz geçmelidir:
   - **Derleme durumu** (komut ve sonuç)
   - **İlk kontrol edilecekler** (olası hata noktaları)
   - **Canlı oyunda doğrulanacaklar**
+
+## 8. Proje Becerileri ve Hafıza
+
+- Kısa teknik anlatım istendiğinde `$caveman` becerisini kullan. Bu dosyanın Türkçe yanıt biçimi geçerlidir.
+- Kalıcı proje bilgisi veya oturum devri için `$okf-memory` becerisini kullan ve [hafıza dizininden](knowledge/index.md) başla.
