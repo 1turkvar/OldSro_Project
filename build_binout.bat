@@ -21,6 +21,8 @@ goto parse_args
 set "SERVER_OUT=%~dp0BinOut\Server_Bin"
 set "CLIENT_OUT=%~dp0BinOut\Client_Bin"
 set "SMC_OUT=%~dp0BinOut\SMC_Bin"
+set "CERT_CPP_OUT=%SERVER_OUT%\CertificationCpp"
+set "CERT_RUST_SRC=tools\CertificationServer\target"
 
 if not exist "toolchain\msvc8sp1\VC\bin\cl.exe" (
     echo [HATA] VC++ 2005 SP1 toolchain bulunamadi.
@@ -48,7 +50,7 @@ if not errorlevel 1 (
     if exist "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" (
         call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" >nul
     )
-    cargo build --manifest-path tools\CertificationServer\Cargo.toml --release
+    cargo build --manifest-path tools\CertificationServer\Cargo.toml --release --target-dir "%CERT_RUST_SRC%"
     if errorlevel 1 (
         echo [HATA] CertificationServer derlemesi basarisiz oldu!
         exit /b 1
@@ -58,56 +60,72 @@ if not errorlevel 1 (
     echo [UYARI] cargo bulunamadi, CertificationServer atlandi.
 )
 
-if not exist "%SERVER_OUT%" mkdir "%SERVER_OUT%"
-if not exist "%CLIENT_OUT%" mkdir "%CLIENT_OUT%"
-if not exist "%SMC_OUT%\SMPlugins" mkdir "%SMC_OUT%\SMPlugins"
+if not exist "%SERVER_OUT%\." mkdir "%SERVER_OUT%" || exit /b 1
+if not exist "%CLIENT_OUT%\." mkdir "%CLIENT_OUT%" || exit /b 1
+if not exist "%SMC_OUT%\SMPlugins\." mkdir "%SMC_OUT%\SMPlugins" || exit /b 1
+if not exist "%CERT_CPP_OUT%\." mkdir "%CERT_CPP_OUT%" || exit /b 1
 
 echo.
 echo Server dosyalari kopyalaniyor: %SERVER_OUT%
 for %%F in (GatewayServer.exe GatewayServer.pdb DownloadServer.exe DownloadServer.pdb MachineManager.exe MachineManager.pdb FarmManager.exe FarmManager.pdb AgentServer.exe AgentServer.pdb GlobalManager.exe GlobalManager.pdb SR_ShardManager.exe SR_ShardManager.pdb SR_GameServer.exe SR_GameServer.pdb) do (
-    if exist "%BIN_SRC%\%%F" (
-        copy /Y "%BIN_SRC%\%%F" "%SERVER_OUT%\%%F" >nul
-        echo   [OK] %%F
-    ) else (
-        echo   [EKSIK] %BIN_SRC%\%%F
-    )
+    call :copy_required "%BIN_SRC%" "%SERVER_OUT%" "%%F" || exit /b 1
 )
-if exist "tools\CertificationServer\target\release\CertificationServer.exe" (
-    copy /Y "tools\CertificationServer\target\release\CertificationServer.exe" "%SERVER_OUT%\CertificationServer.exe" >nul
-    echo   [OK] CertificationServer.exe
+if "%CERT_BUILT%"=="1" (
+    call :copy_required "%CERT_RUST_SRC%\release" "%SERVER_OUT%" "CertificationServer.exe" || exit /b 1
+)
+
+echo.
+echo C++ CertificationServer dosyalari kopyalaniyor: %CERT_CPP_OUT%
+for %%F in (CertificationServer.exe ServerFrameworkRes.dll) do (
+    call :copy_required "%BIN_SRC%" "%CERT_CPP_OUT%" "%%F" || exit /b 1
 )
 
 echo.
 echo Client dosyalari kopyalaniyor: %CLIENT_OUT%
 for %%F in (sro_client.exe sro_client.pdb Silkroad.exe Silkroad.pdb GFXFileManager.dll GFXFileManager.pdb) do (
-    if exist "%BIN_SRC%\%%F" (
-        copy /Y "%BIN_SRC%\%%F" "%CLIENT_OUT%\%%F" >nul
-        echo   [OK] %%F
-    ) else (
-        echo   [EKSIK] %BIN_SRC%\%%F
-    )
+    call :copy_required "%BIN_SRC%" "%CLIENT_OUT%" "%%F" || exit /b 1
 )
 
 echo.
 echo SMC dosyalari kopyalaniyor: %SMC_OUT%
 for %%F in (smc.exe smc.pdb CommonGuiControl.dll CommonGuiControl.pdb) do (
-    if exist "%BIN_SRC%\%%F" (
-        copy /Y "%BIN_SRC%\%%F" "%SMC_OUT%\%%F" >nul
-        echo   [OK] %%F
-    ) else (
-        echo   [EKSIK] %BIN_SRC%\%%F
+    call :copy_required "%BIN_SRC%" "%SMC_OUT%" "%%F" || exit /b 1
+)
+for %%P in (CAS ConcurrentUserLog IPBlock ModulePatch Notice SR_Notice SR_Scheduler SR_Statistics SR_UserData SR_UserEdit SR_UserLog SR_UserPunishment Security ServerControl UserControl UserStatistics) do (
+    if not exist "%BIN_SRC%\SMPlugins\%%P.dll" (
+        echo   [EKSIK] "%BIN_SRC%\SMPlugins\%%P.dll"
+        exit /b 1
     )
 )
-if exist "%BIN_SRC%\SMPlugins" (
-    for %%F in ("%BIN_SRC%\SMPlugins\*.dll" "%BIN_SRC%\SMPlugins\*.pdb") do (
-        copy /Y "%%~fF" "%SMC_OUT%\SMPlugins\%%~nxF" >nul
+for %%F in ("%BIN_SRC%\SMPlugins\*.dll" "%BIN_SRC%\SMPlugins\*.pdb") do (
+    if exist "%%~fF" (
+        call :copy_required "%BIN_SRC%\SMPlugins" "%SMC_OUT%\SMPlugins" "%%~nxF" || exit /b 1
     )
-    echo   [OK] SMPlugins\*.dll / *.pdb
 )
 
 echo.
 echo Tamamlandi!
 echo   Server: %SERVER_OUT%
+echo   C++ CertificationServer: %CERT_CPP_OUT%
 echo   Client: %CLIENT_OUT%
 echo   SMC:    %SMC_OUT%
+exit /b 0
+
+:copy_required
+if not exist "%~1\%~3" (
+    echo   [EKSIK] "%~1\%~3"
+    exit /b 1
+)
+set "COPY_DEST_ATTR="
+for %%D in ("%~2\%~3") do set "COPY_DEST_ATTR=%%~aD"
+if /I "%COPY_DEST_ATTR:~0,1%"=="d" (
+    echo   [HATA] "%~2\%~3" bir dizin.
+    exit /b 1
+)
+copy /Y "%~1\%~3" "%~2\%~3" >nul
+if errorlevel 1 (
+    echo   [HATA] "%~1\%~3" kopyalanamadi.
+    exit /b 1
+)
+echo   [OK] %~3
 exit /b 0

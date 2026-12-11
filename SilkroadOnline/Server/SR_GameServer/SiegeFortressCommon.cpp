@@ -1164,11 +1164,20 @@ BOOL CSiegeFortress::BuildQuery(int nKind, __int64 nValue, CGObjPC* pPC, std::st
         DWORD dwGuildID = GetGuildID();
         dwFortressID = GetFortressID();
         // BUG(GS-2091): the cached introduction (the client's text) goes into the statement as
-        // it is; a quote in it ends the string literal.
+        // it is; a quote in it ends the string literal. Fixed by doubling single quotes.
+        std::string strEscaped;
+        strEscaped.reserve(m_str.size());
+        for (size_t i = 0; i < m_str.size(); ++i)
+        {
+            if (m_str[i] == '\'')
+                strEscaped.append("''", 2);
+            else
+                strEscaped.push_back(m_str[i]);
+        }
         hr = StringCchPrintfA(szQuery, SIEGE_QUERY_SIZE,
                               "UPDATE _SiegeFortress SET Introduction = '%s' WHERE FortressID = "
                               "%d AND GuildID = %d",
-                              m_str.c_str(), dwFortressID, dwGuildID);
+                              strEscaped.c_str(), dwFortressID, dwGuildID);
         break;
     }
     case QUERY_SIEGE_6:
