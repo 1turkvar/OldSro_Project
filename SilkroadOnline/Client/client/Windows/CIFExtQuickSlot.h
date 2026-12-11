@@ -60,6 +60,12 @@ public:
     void SetSlotInteractionLocked(BYTE bLocked)         { m_bSlotsLocked = bLocked; }
     void SetWindowMovementLocked(BYTE bLocked)          { m_bWindowLocked = bLocked; }
     void SetTwoRowLayout(BYTE bTwoRows)                 { m_bTwoRows = bTwoRows; }
+    void SetEnableSecondBar(BYTE bEnable);
+    BYTE GetEnableSecondBar() const                     { return m_bEnableSecondBar; }
+    int  GetPage() const                                { return m_nPage; }
+    void SetPage(int nPage);
+    void PrevPage();
+    void NextPage();
 
     // 0x65E9B0: write the options to <program dir>\Setting\SRExtQSOption.dat (version 1).
     void SaveOptions();
@@ -94,15 +100,16 @@ public:
     BYTE                m_bSlotsLocked;     // +0x370 the cells cannot be dragged
     BYTE                m_bWindowLocked;    // +0x371 the bar cannot be moved
     BYTE                m_byLayout;         // +0x372 the built layout (LAYOUT_*, ctor LAYOUT_NONE)
-    BYTE                m_pad373;           // +0x373
+    BYTE                m_bEnableSecondBar; // +0x373 show CIFExtQuickSlotSecond (VSRO274)
     CNIFUnderMenuBar*   m_pUnderMenuBar;    // +0x374 the bar owning the linked quick slots (OnCreate)
+    int                 m_nPage;            // +0x378 current page 0..3 (F5..F8)
 
 private:
     CIFExtQuickSlot(const CIFExtQuickSlot&);            // not defined
     CIFExtQuickSlot& operator=(const CIFExtQuickSlot&); // not defined
 };
 
-C_ASSERT(sizeof(CIFExtQuickSlot) == 0x378);
+C_ASSERT(sizeof(CIFExtQuickSlot) == 0x37C);
 C_ASSERT(offsetof(CIFExtQuickSlot, m_bExpanded) == 0x36C);
 C_ASSERT(offsetof(CIFExtQuickSlot, m_bTwoRows) == 0x36E);
 C_ASSERT(offsetof(CIFExtQuickSlot, m_bWindowLocked) == 0x371);

@@ -1891,6 +1891,7 @@ CLIENT = files(r"""
     SilkroadOnline\Client\client\Windows\CIFExchange.cpp
     SilkroadOnline\Client\client\Windows\CIFExtQuickSlot.cpp
     SilkroadOnline\Client\client\Windows\CIFExtQuickSlotOption.cpp
+    SilkroadOnline\Client\client\Windows\CIFExtQuickSlotSecond.cpp
     SilkroadOnline\Client\client\Windows\CIFExtQuickSlotSlot.cpp
     SilkroadOnline\Client\client\Controls\CIFCheckBox.cpp
     SilkroadOnline\Client\client\Windows\CIFCloseButton.cpp

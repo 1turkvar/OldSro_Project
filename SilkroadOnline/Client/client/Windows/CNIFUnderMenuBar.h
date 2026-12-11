@@ -124,7 +124,7 @@ public:
 
     enum
     {
-        QUICKSLOT_COUNT  = 51,   // N_MAX_QUICKSLOT
+        QUICKSLOT_COUNT  = 121,  // 0 (M) + 1..40 (F1..F4) + 41..80 (F5..F8) + 81..120 (ExtQuickSlot2)
         SLOTS_PER_PAGE   = 10,
         PAGE_COUNT       = 4,
         EXP_GAUGE_COUNT  = 10,
@@ -202,7 +202,7 @@ private:
     CNIFUnderMenuBar& operator=(const CNIFUnderMenuBar&); // not defined
 };
 
-C_ASSERT(sizeof(CNIFUnderMenuBar) == 0x4A8);
+C_ASSERT(sizeof(CNIFUnderMenuBar) == 0x5C0);
 C_ASSERT(offsetof(CNIFUnderMenuBar, m_nPage)             == 0x348);
 C_ASSERT(offsetof(CNIFUnderMenuBar, m_bClearOnDragEnd)   == 0x34C);
 C_ASSERT(offsetof(CNIFUnderMenuBar, m_pSkillExpGauge)    == 0x350);
@@ -211,8 +211,8 @@ C_ASSERT(offsetof(CNIFUnderMenuBar, m_apExpGauge)        == 0x36C);
 C_ASSERT(offsetof(CNIFUnderMenuBar, m_apMenuButton)      == 0x394);
 C_ASSERT(offsetof(CNIFUnderMenuBar, m_pMenu)             == 0x3CC);
 C_ASSERT(offsetof(CNIFUnderMenuBar, m_apSlotHost)        == 0x3D4);
-C_ASSERT(offsetof(CNIFUnderMenuBar, m_pScratchSlot)      == 0x4A0);
-C_ASSERT(offsetof(CNIFUnderMenuBar, m_pActivationEffect) == 0x4A4);
+C_ASSERT(offsetof(CNIFUnderMenuBar, m_pScratchSlot)      == 0x5B8);
+C_ASSERT(offsetof(CNIFUnderMenuBar, m_pActivationEffect) == 0x5BC);
 
 // 0x00EE92D8: the CNIFUnderMenuBar runtime-class record (defined in CNIFUnderMenuBar.cpp).
 extern SGWndRuntimeClass g_CNIFUnderMenuBarRuntimeClass;

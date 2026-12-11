@@ -41,8 +41,8 @@ public:
     // 0x65F760: deleting destructor (slot 2, flags 1) on a non-null object.
     static void DestroyObject(CIFExtQuickSlotOption* pObject);
 
-    // 0x65F800: the four check boxes from the bar's options.
-    void SetOptionChecks(BYTE bTransparent, BYTE bSlotsLocked, BYTE bWindowLocked, BYTE bTwoRows);
+    // 0x65F800: the check boxes from the bar's options.
+    void SetOptionChecks(BYTE bTransparent, BYTE bSlotsLocked, BYTE bWindowLocked, BYTE bTwoRows, BYTE bSecondBar = 0);
 
     // --- message-map handlers ---
     // 0x65F870: the four check boxes to the bar's options, which are applied.

@@ -16,7 +16,8 @@ CUIWindowSwitch::CUIWindowSwitch()
       bOldTooltip(true),
       bOldSkillName(true),
       bOldTarget(true),
-      bOldLogin(true)
+      bOldLogin(true),
+      bNewExtQuickSlot(true)
 {
 }
 

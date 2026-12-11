@@ -99,6 +99,7 @@ public:
     CIFWnd*           GetNewItemMallWnd();                  // 0x7995E0 (id 167)
     CIFItemMall*      GetOldItemMallWnd();                  // old item mall (child 167 or id 50)
     CIFWnd*           GetExtQuickSlotWnd();                 // 0x799840 (id 133, CIFExtQuickSlot)
+    CIFWnd*           GetExtQuickSlotSecondWnd();           // id 134, CIFExtQuickSlotSecond
     CGWnd*            GetAlarmGuideManager();               // 0x799900
     CGWnd*            GetWorldMapWnd();                     // 0x799920
     // 0x7999C0: an item move waits for its answer (the item operation lock 0xEE9B10; timer 10 ends
@@ -442,6 +443,7 @@ public:
     // 0x799330: the fortress war application window is shown (m_by7B7).
     void  SetFortressWarApplyShown(BYTE bShown) { m_by7B7 = bShown; }
 private:
+    void  ToggleExtQuickSlotSecondWnd(BYTE bOpen);                          // (134)
     // The shared body of CreateSimpleMsgBox / CreateSimpleMsgBoxEx (the original has two copies).
     CIFMessageBox* CreateSimpleMsgBoxUnder(CGWnd* pParent, LWString strText, LWString strTitleKey,
                                            BYTE byListButtons, CGWnd* pNotifyTarget, int nAssertLine);

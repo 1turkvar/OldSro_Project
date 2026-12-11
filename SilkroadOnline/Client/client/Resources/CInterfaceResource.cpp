@@ -74,7 +74,12 @@ CIFWnd* CInterfaceResource::ReplaceInterface(int nId, CIFWnd* pNew)
 // 0x8B5580
 char CInterfaceResource::CreateControlsFromLayout(LString strSection, CGWnd* pParent)
 {
-    CIRMResourceList* pControls = m_pGroup->find(strSection)->second;
+    if ( !m_pGroup )
+        return 0;
+    CIRMGroup::iterator itSection = m_pGroup->find(strSection);
+    if ( itSection == m_pGroup->end() )
+        return 0;
+    CIRMResourceList* pControls = itSection->second;
     m_nIdBase = pParent->m_dwCreateParam;
 
     for ( CIRMResourceList::iterator itControl = pControls->begin(); itControl != pControls->end(); ++itControl )

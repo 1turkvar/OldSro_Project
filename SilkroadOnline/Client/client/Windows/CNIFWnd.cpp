@@ -412,9 +412,13 @@ void CNIFWnd::ShowTooltip()
 {
     if ( !s_pTooltipWnd )
     {
+        if ( !m_pLayoutRoot )
+            return;
         RECT rc = { 0, 0, TOOLTIP_INITIAL_SIZE, TOOLTIP_INITIAL_SIZE };   // {x, y, cx, cy}
         s_pTooltipWnd = static_cast<CNIFHelperBubbleWindow*>(CGWnd::CreateWnd(m_pLayoutRoot->GetParent(),
             &g_CNIFHelperBubbleWindowRuntimeClass, &rc, TOOLTIP_CONTROL_ID, 0));
+        if ( !s_pTooltipWnd )
+            return;
     }
     s_pTooltipWnd->SetVisible(1);
     s_pTooltipWnd->m_pTextBox->SetExtentAlias(TOOLTIP_TEXT_WIDTH, 1);

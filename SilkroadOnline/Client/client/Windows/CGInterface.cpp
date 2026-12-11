@@ -180,6 +180,7 @@
 #include "CIFEventGuide.h"                      // ShowGameGuideOrIcon
 #include "CIFExtQuickSlot.h"
 #include <strsafe.h>                            // StringCchPrintfA (last: it deprecates the unsafe CRT names)
+#include "CIFExtQuickSlotSecond.h"
 #include "NavPlaceMath.h"                // the free navigation helpers (0x9EC850 .. 0x9ED850)
 #include "IndexedBitmap.h"                   // BmpToPaletteIndices
 #include "CNIFEventWord.h"                      // NIF 178 (InitializeGameWindows)
@@ -341,6 +342,7 @@ namespace
     const int   WND_GUILD_SUMMON_REQ       = 132;
     const int   WND_EXT_QUICK_SLOT         = 133;
     const int   WND_AUTO_POTION            = 135;
+    const int   WND_EXT_QUICK_SLOT_SECOND  = 134;
     const int   WND_GHACHA                 = 140;
     const int   WND_GUILD_STORAGE          = 145;
     const int   WND_SUMMONED_MOB_TIMER     = 151;
@@ -697,6 +699,14 @@ CIFWnd* CGInterface::GetExtQuickSlotWnd()
 
 // 0x799900
 CGWnd* CGInterface::GetAlarmGuideManager()
+CIFWnd* CGInterface::GetExtQuickSlotSecondWnd()
+{
+    CGWnd* pWnd = GetChildById(WND_EXT_QUICK_SLOT_SECOND);
+    if ( pWnd && pWnd->IsKindOf(&g_CIFExtQuickSlotSecondRuntimeClass) )
+        return static_cast<CIFWnd*>(pWnd);
+    return NULL;
+}
+
 {
     return m_windows.FindValueByKey(CONTROL_ALARM_GUIDE, true);
 }
@@ -3161,9 +3171,15 @@ void CGInterface::UpdateQuestAlarmIcon(BYTE bShow)
             return;
         }
     }
+        if ( CUIWindowSwitch::Instance().bNewExtQuickSlot &&
+             static_cast<CIFExtQuickSlot*>(pWnd)->GetEnableSecondBar() )
+        {
+            ToggleExtQuickSlotSecondWnd(1);
+        }
     static_cast<CAlramGuideMgrWnd*>(pGuideManager)->RemoveGuideWindow(GUIDE_QUEST_ALARM);
 }
 
+        ToggleExtQuickSlotSecondWnd(0);
 // 0x799020
 void CGInterface::ToggleStallNetworkWnd(BYTE bOpen)
 {
@@ -3173,6 +3189,57 @@ void CGInterface::ToggleStallNetworkWnd(BYTE bOpen)
             return;
         // The local player's place (CIObject +0x74 .. +0x8B is a NavPlace).
         NavPlace place;
+void CGInterface::ToggleExtQuickSlotSecondWnd(BYTE bOpen)
+{
+    CIFWnd* pWnd = GetExtQuickSlotSecondWnd();
+    if ( bOpen && CUIWindowSwitch::Instance().bNewExtQuickSlot )
+    {
+        if ( pWnd )
+            return;
+        RECT rc = { 0, 0, 194, 72 };
+        pWnd = static_cast<CIFWnd*>(
+            CGWnd::CreateWnd(this, &g_CIFExtQuickSlotSecondRuntimeClass, &rc, WND_EXT_QUICK_SLOT_SECOND, 0));
+        if ( !pWnd )
+            return;
+        POINT pt;
+        if ( GetSavedWndPosition(WND_EXT_QUICK_SLOT_SECOND, &pt, TRUE) )
+        {
+            pWnd->MoveTo(pt.x, pt.y);
+        }
+        else if ( CIFWnd* pExt1 = GetExtQuickSlotWnd() )
+        {
+            POINT ptExt;
+            SIZE size;
+            pExt1->GetPosition(&ptExt);
+            pWnd->GetSize(&size);
+            int x = ptExt.x - size.cx - 4;
+            if ( x < 0 )
+                x = 0;
+            pWnd->MoveTo(x, ptExt.y);
+        }
+        else
+        {
+            SIZE size;
+            pWnd->GetSize(&size);
+            int x = GetCurrentDisplayConfig()->nScreenWidth - (size.cx * 2) - EXT_QUICK_SLOT_RIGHT - 8;
+            if ( x < 0 )
+                x = 0;
+            pWnd->MoveTo(x, EXT_QUICK_SLOT_Y);
+        }
+        pWnd->SetVisible(1);
+        OnWndToggled(pWnd);
+    }
+    else if ( pWnd )
+    {
+        POINT pt;
+        pWnd->GetPosition(&pt);
+        SaveWndPosition(WND_EXT_QUICK_SLOT_SECOND, pt.x, pt.y);
+        pWnd->SetVisible(0);
+        OnWndToggled(pWnd);
+        CGWnd::DestroyWnd(pWnd);
+    }
+}
+
         place.dw00      = g_pLocalPlayer->m_dwUnknown74;
         place.dw04      = g_pLocalPlayer->m_dwUnknown78;
         place.wRegionID = g_pLocalPlayer->m_wRegionId;
@@ -7585,6 +7652,8 @@ BYTE g_bShowItemNames = 0;
 namespace
 {
     const DWORD TIMER_FR_PVP_FIRST         = 27;    // 27 .. 31: the free-PVP cape timers
+    if ( GetExtQuickSlotSecondWnd() )
+        static_cast<CIFExtQuickSlotSecond*>(GetExtQuickSlotSecondWnd())->ClearLinkedSlotTextures();
     const DWORD TIMER_FR_PVP_LAST          = 31;
     const BYTE  NAME_FLAG_MASK_PVP_CAPE    = 0x08;  // CICUser name effect bit dropped without a cape
     const BYTE  NAME_FLAG_MURDERER         = 0x04;
@@ -8116,6 +8185,16 @@ int CGInterface::OnKeyDown(int nChar, int nRepCnt, DWORD dwFlags)
         break;
     case 'T':
         ToggleAutoPotionWnd(m_windows.FindValueByKey(WND_AUTO_POTION_135, true) ? 0 : 1);
+    case VK_F5:
+    case VK_F6:
+    case VK_F7:
+    case VK_F8:
+        if ( CUIWindowSwitch::Instance().bNewExtQuickSlot )
+        {
+            if ( CIFExtQuickSlot* pExt = static_cast<CIFExtQuickSlot*>(GetExtQuickSlotWnd()) )
+                pExt->SetPage(nChar - VK_F5);
+        }
+        break;
         break;
     case 'U':
         ToggleGuildWindow();
@@ -8183,8 +8262,17 @@ int CGInterface::OnKeyDown(int nChar, int nRepCnt, DWORD dwFlags)
     case COMMAND_NONE:
     {
         // No binding: Ctrl + 1..8 selects a party member, the digits use the quick bar (Space: the
-        // second bar).
-        const int nBase = GetKeyState(VK_SPACE) < 0 ? QUICK_SLOT_PAGE_SPACE : 0;
+        // extra quick bar, paginated F5..F8 when bNewExtQuickSlot is enabled).
+        int nBase = 0;
+        if ( GetKeyState(VK_SPACE) < 0 )
+        {
+            nBase = QUICK_SLOT_PAGE_SPACE;
+            if ( CUIWindowSwitch::Instance().bNewExtQuickSlot )
+            {
+                if ( CIFExtQuickSlot* pExt = static_cast<CIFExtQuickSlot*>(GetExtQuickSlotWnd()) )
+                    nBase += pExt->GetPage() * 10;
+            }
+        }
         if ( GetKeyState(VK_CONTROL) < 0 )
         {
             if ( nChar >= '1' && nChar <= '8' )

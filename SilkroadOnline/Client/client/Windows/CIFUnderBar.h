@@ -33,7 +33,7 @@ class CIFUnderBar : public CIFWnd
 public:
     enum
     {
-        QUICKSLOT_COUNT  = 51,   // MAX_QUICKSLOT
+        QUICKSLOT_COUNT  = 121,  // 0 (M) + 1..40 (F1..F4) + 41..80 (F5..F8) + 81..120 (ExtQuickSlot2)
         SLOTS_PER_PAGE   = 10,
         PAGE_COUNT       = 4,
     };
@@ -159,7 +159,7 @@ private:
     CIFUnderBar& operator=(const CIFUnderBar&); // not defined
 };
 
-C_ASSERT(sizeof(CIFUnderBar) == 0x484);
+C_ASSERT(sizeof(CIFUnderBar) == 0x59C);
 C_ASSERT(offsetof(CIFUnderBar, m_pPageLabel)        == 0x38C);
 C_ASSERT(offsetof(CIFUnderBar, m_pActivationEffect) == 0x3A0);
 C_ASSERT(offsetof(CIFUnderBar, m_nPage)             == 0x3A4);
@@ -167,7 +167,7 @@ C_ASSERT(offsetof(CIFUnderBar, m_byReserved3A8)     == 0x3A8);
 C_ASSERT(offsetof(CIFUnderBar, m_dwReserved3AC)     == 0x3AC);
 C_ASSERT(offsetof(CIFUnderBar, m_bClearOnDragEnd)   == 0x3B1);
 C_ASSERT(offsetof(CIFUnderBar, m_apSlots)           == 0x3B4);
-C_ASSERT(offsetof(CIFUnderBar, m_pScratchSlot)      == 0x480);
+C_ASSERT(offsetof(CIFUnderBar, m_pScratchSlot)      == 0x598);
 
 // 0x00EEA538: the CIFUnderBar runtime-class record (defined in CIFUnderBar.cpp).
 extern SGWndRuntimeClass g_CIFUnderBarRuntimeClass;
