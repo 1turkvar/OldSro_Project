@@ -1,4 +1,5 @@
 #include "SR_GameServer/TriggeredActor.h"
+#include "SR_GameServer/GameLog.h"
 
 #include <deque>
 #include <map>
@@ -1550,9 +1551,11 @@ int CTriggeredWaveSpawner::CTriggerData::Load()
                                                               *m_pStep->FindParam("CodeName"));
     if (!pRefObj)
     {
+        const char* pszCodeName = m_pStep->FindParam("CodeName")->c_str();
         LogPrintf(0x2000000, "CTriggerData(CTriggeredWaveSpawner): Reference data not exists! %s",
-                  m_pStep->FindParam("CodeName")->c_str());
-        BSAssertFail();
+                  pszCodeName);
+        GameLog_WriteOnceKey(GLOG_TRIGGER, m_pStep, "TRIGGER",
+                             "CTriggeredWaveSpawner missing _RefObjCommon CodeName=%s", pszCodeName);
         return 0;
     }
     m_dwRefObjID = *(const DWORD*)(pRefObj + 0x08);
@@ -1628,7 +1631,11 @@ int CTriggeredMsgSender::AddMsgData(TriggeredActorStep* pStep)
     if (!pStep->FindParam("Target") || !pStep->GetMsgPtr(&nMsg))
         return 0;
     CTriggerData* pData = new CTriggerData(this, pStep);
-    pData->Load();
+    if (!pData->Load())
+    {
+        delete pData;
+        return 0;
+    }
     m_queueData.push_back(pData);
     return 1;
 }
@@ -1668,7 +1675,11 @@ int CTriggeredPortalSpawner::AddPortalData(TriggeredActorStep* pStep)
         !pStep->FindParam("DestPos_Y") || !pStep->FindParam("DestPos_Z"))
         return 0;
     CTriggerData* pData = new CTriggerData(this, pStep);
-    pData->Load();
+    if (!pData->Load())
+    {
+        delete pData;
+        return 0;
+    }
     m_queueData.push_back(pData);
     return 1;
 }
@@ -1709,7 +1720,11 @@ int CTriggeredWaveSpawner::AddWaveData(TriggeredActorStep* pStep)
         !pStep->FindParam("Pos_Y") || !pStep->FindParam("Pos_Z"))
         return 0;
     CTriggerData* pData = new CTriggerData(this, pStep);
-    pData->Load();
+    if (!pData->Load())
+    {
+        delete pData;
+        return 0;
+    }
     m_queueData.push_back(pData);
     return 1;
 }

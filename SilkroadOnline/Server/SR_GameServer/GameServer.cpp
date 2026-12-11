@@ -1,4 +1,5 @@
 #include "SR_GameServer/GameServer.h"
+#include "SR_GameServer/GameLog.h"
 
 #include <signal.h>
 #include <stdlib.h>
@@ -163,6 +164,7 @@ BOOL GameServer_StartEndlessLoopChecker()
 
 int __cdecl CGameServer::LogOnExit()
 {
+    GameLog_Write(GLOG_ERR, "BOOT", "OnExit() Called");
     FatalLog_AppendLine("OnExit() Called");
     BSAssertFail();
     return 0;
@@ -171,6 +173,7 @@ int __cdecl CGameServer::LogOnExit()
 // Function (0x4016f0, the SIGABRT handler of RegisterMainProcessTask).
 void __cdecl CGameServer::OnAbort(int)
 {
+    GameLog_Write(GLOG_ERR, "BOOT", "OnAbort() Called");
     FatalLog_AppendLine("OnAbort() Called");
     BSAssertFail();
 }
@@ -206,6 +209,8 @@ static void StoreOverlapTask(int nSlot, DWORD dwTaskID)
 
 bool CGameServer::RegisterMainProcessTask()
 {
+    GameLog_Init(NULL);
+    GameLog_Write(GLOG_INFO, "BOOT", "RegisterMainProcessTask started");
     _onexit(CGameServer::LogOnExit);
     signal(SIGABRT, CGameServer::OnAbort);
     BSInstallSETranslator();
@@ -259,29 +264,37 @@ bool CGameServer::OnLocalDataInitialized()
     CShardDB* pDB = GetSingleton_CShardDB();
     if (!pDB->Connect((const char*)pShard + 0x24, (const char*)pShard + 0x124))
     {
+        GameLog_Write(GLOG_ERR, "DB", "DB Connection Failed!");
         LogPrintf(0x2000001, "DB Connection Failed!");
         return false;
     }
+    GameLog_Write(GLOG_DB, "DB", "InitializeDB is Successful");
     LogPrintf(0, "InitializeDB is Successful");
     if (!GetSingleton_CShardDB()->RegisterRefTables())
     {
+        GameLog_Write(GLOG_ERR, "DB", "Failed To Load Reference Data");
         LogPrintf(0x2000001, "Failed To Load Reference Data");
         return false;
     }
+    GameLog_Write(GLOG_DB, "DB", "LoadReferenceData is Successful");
     LogPrintf(0, "LoadReferenceData is Successful");
     if (!GetSingleton_CShardDB()->RegisterInstanceTables())
     {
+        GameLog_Write(GLOG_ERR, "DB", "Failed To Setup Instance Data");
         LogPrintf(0x2000001, "Failed To Setup Instance Data");
         return false;
     }
+    GameLog_Write(GLOG_DB, "DB", "SetupInstanceDataAccess is Successful");
     LogPrintf(0, "SetupInstanceDataAccess is Successful");
     if (!GetSingleton_CMainProcess()->InitGame())
     {
+        GameLog_Write(GLOG_ERR, "WORLD", "Failed To Init Local Data");
         LogPrintf(0x2000001, "Failed To Init Local Data");
         return false;
     }
     GetSingleton_CShardDB();
     SetServerState(4);
+    GameLog_Write(GLOG_INFO, "BOOT", "InitializeLocalData() Succeeded");
     LogPrintf(0, "InitializeLocalData() Succeeded!!!");
     GameServer_StartEndlessLoopChecker();
     return true;
@@ -296,6 +309,7 @@ bool CGameServer::OnShutdown()
         g_hGameServerWatchdogThread = NULL;
     }
     GetSingleton_CShardDB()->Disconnect();
+    GameLog_Shutdown();
     return true;
 }
 

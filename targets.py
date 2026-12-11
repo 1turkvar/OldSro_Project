@@ -946,6 +946,7 @@ SHARD_PARTS = [('rec', SHARD_REC), ('inst', SHARD_INST), ('refdata', SHARD_REFDA
 
 GS = files(r"""
     SilkroadOnline\Server\SR_GameServer\GameServer.cpp
+    SilkroadOnline\Server\SR_GameServer\GameLog.cpp
     SilkroadOnline\Server\SR_GameServer\MainProcess.cpp
     SilkroadOnline\Server\ServerCommon\ShardInfo.cpp
     SilkroadOnline\Server\SR_GameServer\AgentMsg.cpp
