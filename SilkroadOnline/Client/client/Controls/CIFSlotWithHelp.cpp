@@ -1068,6 +1068,8 @@ char CIFSlotWithHelp::AppendItemRarity(CIFHelperBubbleWindow* pBubble)
     SItemRecord* pRecord = pItem->GetRefObjData();
     if ( CSOItem::IsRarity2Or6(pRecord) )
     {
+        if ( CUIWindowSwitch::Instance().bOldTooltip )
+            pBubble->AddTextLine(strBlank, 0, 0, 0, 1);
         const wchar_t* pszGrade;
         switch ( CSOItem::GetDegreeStep(pRecord) )
         {
@@ -1089,7 +1091,7 @@ char CIFSlotWithHelp::AppendItemRarity(CIFHelperBubbleWindow* pBubble)
         DWORD dwColor = pItem->HasRepairParam() ? kColorSealRepair : kColorSeal;
         pBubble->AddTextLine(LWString(szLine), 0, dwColor, 0, 3);
     }
-    if ( pItem->GetRarity() >= 3 )
+    if ( !CUIWindowSwitch::Instance().bOldTooltip && pItem->GetRarity() >= 3 )
     {
         if ( !bAdded )
             pBubble->AddTextLine(strBlank, 0, kColorWhite, 0, 1);
@@ -3914,8 +3916,6 @@ void CIFSlotWithHelp::AppendGearHelp(CIFHelperBubbleWindow* pBubble, bool bArmor
         pBubble->AddTextLine(LWString(szLine), 0, kItemTypeLineColor, 0, 1);
     }
     AppendEquipmentClass(pBubble);
-    if ( bOld )
-        AppendMagicOptionCapacity(pBubble);
     pBubble->AddTextLine(strBlank, 0, 0, 0, 1);
     if ( AppendItemDescription(pBubble) )
         pBubble->AddTextLine(strBlank, 0, 0, 0, 1);
@@ -3969,7 +3969,8 @@ void CIFSlotWithHelp::AppendJobSuitHelp(CIFHelperBubbleWindow* pBubble)
     AppendItemTypeLine(pBubble, szLine);
     if ( AppendItemDescription(pBubble) )
         pBubble->AddTextLine(strBlank, 0, 0, 0, 1);
-    AppendMagicOptionCapacity(pBubble);
+    if ( !CUIWindowSwitch::Instance().bOldTooltip )
+        AppendMagicOptionCapacity(pBubble);
     AppendItemRequirements(pBubble);
     AppendMagicOptions(pBubble);
     AppendItemPriceInfo(pBubble);
