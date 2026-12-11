@@ -140,11 +140,13 @@ BOOL CLogViewerMgr::IsExist(DWORD dwHandle)
 // 0xBB8F20
 BOOL CLogViewerMgr::CloseAll()
 {
-    // BUG(CL-003): Close destroys the window, whose WM_DESTROY handler erases this entry
-    // (Remove); the loop then advances the iterator of the freed tree node.
-    for (CLogViewerMap::iterator it = m_mapViewer.begin(); it != m_mapViewer.end(); ++it)
+    BOOL bAllClosed = TRUE;
+    for (CLogViewerMap::iterator it = m_mapViewer.begin(); it != m_mapViewer.end(); )
     {
-        Close(it->first);
+        const DWORD dwHandle = it->first;
+        if (!Close(dwHandle))
+            bAllClosed = FALSE;
+        it = m_mapViewer.upper_bound(dwHandle);
     }
-    return TRUE;
+    return bAllClosed;
 }

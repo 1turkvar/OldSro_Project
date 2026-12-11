@@ -140,6 +140,11 @@ jobs:
               build/bin/AgentServer.exe
               build/bin/GlobalManager.exe
               build/bin/SR_ShardManager.exe
+          - target: cert
+            group: CertificationServerCpp
+            files: |
+              build/bin/CertificationServer.exe
+              build/bin/ServerFrameworkRes.dll
           - target: gameserver
             group: GameServer
             files: build/bin/SR_GameServer.exe
@@ -344,7 +349,8 @@ jobs:
             echo
             echo "One zip per part: Servers, GameServer, Client (sro_client.exe, Silkroad.exe,"
             echo "GFXFileManager.dll), SMC (smc.exe, CommonGuiControl.dll, SMPlugins\\; start with"
-            echo "\`smc.exe 1\`, see docs/INSTALL.md) and CertificationServer."
+            echo "\`smc.exe 1\`, see docs/INSTALL.md), CertificationServer (Rust) and"
+            echo "CertificationServerCpp (C++ executable and ServerFrameworkRes.dll)."
             echo
             echo "No key is compiled in. Before starting the servers, put the keys of your setup into"
             echo "Server.cfg: \`SilkDataHashKey\` in the \`SR_GameServer\` block and \`CertifyUserKey\` in the"

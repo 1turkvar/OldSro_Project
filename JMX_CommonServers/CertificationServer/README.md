@@ -24,6 +24,9 @@ Produces `build\bin\CertificationServer.exe` plus a generated
 `res\ServerFrameworkRes.rc` — the repository ships no resource binary, and the
 framework modules need the DLL next to the exe).
 
+The build also copies both files to `BinOut\Server_Bin\CertificationCpp`.
+Keep them together when deploying the `CertificationServerCpp` release archive.
+
 ## Configuration: Server.cfg next to the exe
 
 ```

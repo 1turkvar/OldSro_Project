@@ -39,7 +39,7 @@ public:
     BOOL AddLog(DWORD dwHandle, const char* szText);
     // 0xBB8EE0
     BOOL IsExist(DWORD dwHandle);
-    // 0xBB8F20: closes every window. Returns 1.
+    // 0xBB8F20: attempts to close each window and reports whether every close succeeded.
     BOOL CloseAll();
 
 public:

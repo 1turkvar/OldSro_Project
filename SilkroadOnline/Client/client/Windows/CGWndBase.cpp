@@ -30,9 +30,9 @@ static CGWnd* AsWnd(CGWndBase* pWnd)
 // 0xB8FCD0
 CGWndBase::CGWndBase()   // : CObjChild() runs first (installs the base vptr, builds the timer table)
 {
-    // The CGWndBase vptr install at +0x00 is compiler-emitted; m_children self-constructs empty. Field
-    // stores mirror the original; the gate bytes +0x60..+0x64, reorder rank +0x29 and anchor offsets
-    // +0x72/+0x74 are deliberately left untouched (exact - CGWnd's ctor supplies the gates).
+    // CGWnd enables its phase gates when it finishes constructing the window.
+    m_bVisible = 0;
+    m_byPhaseGate = 0;
     m_byReorderKind = 0;
     m_nActive = 1;
     m_pParent = 0;
@@ -218,32 +218,60 @@ void CGWndBase::UpdateChildrenAndOrder()
     }
 }
 
-#pragma warning(push)
-#pragma warning(disable: 4700 4701)   // the closed-gate path returns EAX untouched (original)
+namespace
+{
+    struct SPhaseDispatch;
+    __declspec(thread) SPhaseDispatch* s_pPhaseDispatch = NULL;
+
+    struct SPhaseDispatch
+    {
+        explicit SPhaseDispatch(const CGWndBase* pWindow)
+            : pWnd(pWindow), pPrevious(s_pPhaseDispatch)
+        {
+            s_pPhaseDispatch = this;
+        }
+
+        ~SPhaseDispatch()
+        {
+            s_pPhaseDispatch = pPrevious;
+        }
+
+        const CGWndBase* pWnd;
+        SPhaseDispatch* pPrevious;
+    };
+}
+
 // 0xB8F210 (slot 13)
 int CGWndBase::DispatchEnabledPhases()
 {
-    if ( m_bVisible && m_byPhaseGate )
+    return m_bVisible && m_byPhaseGate ? DispatchPhases() : 0;
+}
+
+int CGWndBase::DispatchPhases()
+{
+    // Keep the virtual draw hook for derived windows while visiting each window only once.
+    for ( const SPhaseDispatch* pDispatch = s_pPhaseDispatch; pDispatch; pDispatch = pDispatch->pPrevious )
     {
-        this->DispatchEnabledPhases();     // slot 13 via [vptr+0x34]: self-recurses on a bare base
-        this->OnPhaseMiddle();             // slot 14 via [vptr+0x38]
-        return this->OnPhaseLast();        // slot 15 via [vptr+0x3C], tail
+        if ( pDispatch->pWnd == this )
+            return 0;
     }
-    int residue;
-    return residue;
-}
-#pragma warning(pop)
 
-// 0xB8F240 (slot 14), raw body C3 - no-op, EAX untouched.
-__declspec(naked) int CGWndBase::OnPhaseMiddle()
-{
-    __asm { ret }
+    SPhaseDispatch dispatch(this);
+    DispatchEnabledPhases();
+    OnPhaseMiddle();
+    return OnPhaseLast();
 }
 
-// 0xB8F250 (slot 15), raw body C3 - no-op, EAX untouched.
-__declspec(naked) int CGWndBase::OnPhaseLast()
+// 0xB8F240 (slot 14)
+int CGWndBase::OnPhaseMiddle()
 {
-    __asm { ret }
+    return 0;
+}
+
+// 0xB8F250 (slot 15)
+int CGWndBase::OnPhaseLast()
+{
+    return 0;
 }
 
 // 0xB8F260 (slot 16): tail jump to the base DispatchEnabledPhases body (static, not a virtual call).

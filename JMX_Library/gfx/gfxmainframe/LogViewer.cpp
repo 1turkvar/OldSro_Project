@@ -80,12 +80,8 @@ BOOL CLogViewer::Create(CLogViewerMgr* pManager, DWORD dwHandle, BOOL bEnableSav
 // 0xBBAE30
 BOOL CLogViewer::Close()
 {
-    // BUG(CL-002): DestroyWindow sends WM_DESTROY, whose handler has the manager delete this
-    // object; m_hWnd is then read from freed memory and WM_DESTROY is sent once more to the
-    // destroyed window.
-    DestroyWindow(m_hWnd);
-    SendMessageA(m_hWnd, WM_DESTROY, 0, 0);
-    return TRUE;
+    // WM_DESTROY removes this viewer synchronously.
+    return DestroyWindow(m_hWnd);
 }
 
 // 0xBBAE60
@@ -208,6 +204,7 @@ LRESULT CALLBACK CLogViewer::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM
     }
 
     case WM_DESTROY:
+        SetWindowLongA(hWnd, GWL_USERDATA, 0);
         m_pManager->Remove(m_dwHandle);
         return 0;
 

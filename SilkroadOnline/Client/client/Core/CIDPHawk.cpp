@@ -69,6 +69,7 @@ namespace
 CIDPHawk::CIDPHawk()
 {
     // The CIDPMover base ctor (0xA579C0) runs first, then both vptrs.
+    m_pLauncher        = NULL;
     m_dwTargetGID      = 0;
     m_nFlightState     = FLIGHT_PERCHED;
     m_nAttackTimeLeft  = 0;
@@ -119,9 +120,11 @@ int CIDPHawk::GetClassMetadataValue()
 // 0xA56B00 (slot 7)
 void CIDPHawk::OnCreate(void* pCreateParam)
 {
-    // BUG(CL-1974): no null check; CIDecoSkill creates a hawk without a model for an effect entry.
     ICompoundObj* pModel = static_cast<ICompoundObj*>(pCreateParam);
     m_pAnimation->m_pAnim = pModel;
+    if (!pModel)
+        return;
+
     pModel->SetAttachedCallback(static_cast<CAnimationCallback*>(this));
     const float fYaw = pModel->GetYaw();
     m_fTargetYaw  = fYaw;
@@ -143,6 +146,13 @@ void CIDPHawk::SetTargetYaw(float fYaw)
 // 0xA56EA0
 void CIDPHawk::SetFlightState(int nState)
 {
+    if (!m_pAnimation->m_pAnim)
+    {
+        // A model-free effect has no attack animation to signal the hover transition.
+        m_nFlightState = nState == FLIGHT_ATTACK ? FLIGHT_HOVER : nState;
+        return;
+    }
+
     if (m_nFlightState == nState)
         return;
 
@@ -238,12 +248,18 @@ void CIDPHawk::OnRegionShift(const D3DXVECTOR3* pOffset)
     m_vWorldPos += *pOffset;
     m_wRegionId = g_wOriginRegionId;
     m_vLocalPos = m_vWorldPos;
-    m_pAnimation->m_pAnim->OnRegionShift(pOffset);
+    if (m_pAnimation->m_pAnim)
+        m_pAnimation->m_pAnim->OnRegionShift(pOffset);
+    if (m_effect.pEffect)
+        m_effect.pEffect->SetPosition(&m_vWorldPos);
 }
 
 // 0xA57280 (slot 9)
 void CIDPHawk::Update()
 {
+    if (!m_pLauncher || !m_pLauncher->m_pCaster)
+        return;
+
     m_pAnimation->SetAnimationBlendTime(g_dwElapsedTime, 1.0f);
     CICharactor* pCaster = m_pLauncher->m_pCaster;
 
@@ -267,11 +283,18 @@ void CIDPHawk::Update()
     case FLIGHT_PERCHED:
     {
         // On the caster's head, facing its way.
-        ICompoundObj* pCasterModel = pCaster->m_pAnimation->m_pAnim;
-        D3DXVECTOR3 vPosition;
-        m_vWorldPos = D3DXVECTOR3(pCasterModel->GetPosition(&vPosition.x));
+        ICompoundObj* pCasterModel = pCaster->m_pAnimation ? pCaster->m_pAnimation->m_pAnim : NULL;
+        if (pCasterModel)
+        {
+            D3DXVECTOR3 vPosition;
+            m_vWorldPos = D3DXVECTOR3(pCasterModel->GetPosition(&vPosition.x));
+            SetTargetYaw(pCasterModel->GetYaw());
+        }
+        else
+        {
+            m_vWorldPos = pCaster->m_vWorldPos;
+        }
         m_vWorldPos.y = (float)(pCaster->GetScaledHeight() * kHeightPerScale + kPerchHeight + m_vWorldPos.y);
-        SetTargetYaw(pCasterModel->GetYaw());
         nNextState = -1;
         break;
     }
@@ -346,6 +369,12 @@ void CIDPHawk::Update()
     pTransform->_42 = m_vWorldPos.y;
     pTransform->_43 = m_vWorldPos.z;
     m_pAnimation->SetModelTransform(pTransform);
+    if (m_effect.pEffect)
+    {
+        m_effect.pEffect->SetTransform(pTransform);
+        m_effect.UpdateChildEffects();
+        CIDPMover::Update();
+    }
 }
 
 // 0xA56BE0

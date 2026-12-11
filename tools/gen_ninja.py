@@ -265,6 +265,7 @@ SERVER_BINS = (
     'SR_ShardManager.exe', 'SR_ShardManager.pdb',
     'SR_GameServer.exe', 'SR_GameServer.pdb',
 )
+CERT_CPP_BINS = ('CertificationServer.exe', 'ServerFrameworkRes.dll')
 CLIENT_BINS = (
     'sro_client.exe', 'sro_client.pdb',
     'Silkroad.exe', 'Silkroad.pdb',
@@ -295,6 +296,11 @@ def sync_binout(out_dir):
         os.makedirs(dst_dir, exist_ok=True)
         for name in names:
             _copy_if_newer(os.path.join(src_bin, name), os.path.join(dst_dir, name))
+    if all(os.path.isfile(os.path.join(src_bin, name)) for name in CERT_CPP_BINS):
+        dst_cert = os.path.join(ROOT, 'BinOut', 'Server_Bin', 'CertificationCpp')
+        os.makedirs(dst_cert, exist_ok=True)
+        for name in CERT_CPP_BINS + ('CertificationServer.pdb',):
+            _copy_if_newer(os.path.join(src_bin, name), os.path.join(dst_cert, name))
     src_plugins = os.path.join(src_bin, 'SMPlugins')
     if os.path.isdir(src_plugins):
         dst_plugins = os.path.join(ROOT, 'BinOut', 'SMC_Bin', 'SMPlugins')

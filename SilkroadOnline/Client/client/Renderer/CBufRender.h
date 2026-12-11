@@ -23,22 +23,19 @@ public:
     // discard). 0 when either fails (the texture is released again when the depth surface fails).
     int Create(UINT cx, UINT cy);
 
-    // 0x9EDB60: begin rendering into the texture surface. Requires m_pTexture and m_pDepthSurface
-    // (returns 0 if either is null). When oldSceneState is nonzero it first ends the current scene
-    // (strict: any nonzero EndScene result returns 0). Marks rendering active, acquires the texture's
-    // level-0 surface, saves the device's current target/depth, binds its own targets, begins a scene,
-    // and clears only when BeginScene succeeds (signed result >= 0). Returns 1 after setup regardless
-    // of intermediate graphics failures. See CL bugs for the preserved no-rollback behaviour.
+    // 0x9EDB60: begin rendering into the texture, optionally interrupting the current scene.
+    // On failure, restore the saved device state and release any temporary references.
     int BeginRendering(int oldSceneState);
 
-    // 0x9EDC90: end rendering. Returns 0 if inactive or if EndScene returns nonzero (which exits
-    // before any restore/release). Otherwise restores the saved target/depth, releases the three
-    // temporary surface references, optionally resumes the old scene, clears both flags, returns 1.
+    // 0x9EDC90: end the off-screen scene and restore device state even if EndScene fails.
     int EndRendering();
 
-    // 0x9ED970: destructor cleanup tail (also the owners' device-lost path): asserts that no rendering
-    // is active, releases the texture and the depth/stencil surface. Always 1.
+    // 0x9ED970: end any active scene, then release the texture and depth/stencil surface.
     int ReleaseResources();
+
+private:
+    void ReleaseRenderSurfaces();
+    bool RestoreRenderState(IDirect3DDevice9* pDevice);
 
 public:
     IDirect3DTexture9* m_pTexture;     // +0x04  render source texture (persistent; owner unresolved)

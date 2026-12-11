@@ -528,16 +528,8 @@ void CIFNewItemMallMessageBox::PurchaseBasketItems()
     const SMallItemSlotKey* pKey = pItem->GetSlotKey();
     CRefPackageItemData* pPackage = pItem->GetPackageItem()->GetPackage();
     const __int64 llPrice = pPackage->GetPaymentData().allPrice[kSilkDevice];
-    __int64 llPointPrice;
-    if ( m_llPointsToUse <= llPrice )
-    {
-        llPointPrice = m_llPointsToUse;
-    }
-    else
-    {
-        llPointPrice = llPrice;
-        m_llRemainingPoints = m_llPointsToUse - llPrice;
-    }
+    const __int64 llPointPrice = m_llPointsToUse < llPrice ? m_llPointsToUse : llPrice;
+    m_llRemainingPoints = m_llPointsToUse - llPointPrice;
     const LString strItemCode = WideToLString(pPackage->GetData()->strCodeName);
     if ( !g_pCGInterface->SendBuyItemMallItem(kMallKindItemMall, pKey->dwShopId, pKey->byTab, pKey->bySlot,
                                               llPrice, 1, 0, llPointPrice, strItemCode) )
@@ -557,17 +549,8 @@ void CIFNewItemMallMessageBox::PurchaseNextBasketItem()
     const SMallItemSlotKey* pKey = pItem->GetSlotKey();
     CRefPackageItemData* pPackage = pItem->GetPackageItem()->GetPackage();
     const __int64 llPrice = pPackage->GetPaymentData().allPrice[kSilkDevice];
-    __int64 llPointPrice;
-    if ( m_llRemainingPoints <= llPrice )
-    {
-        // BUG(CL-2154): the points are spent but not taken off; the next item spends them again.
-        llPointPrice = m_llRemainingPoints;
-    }
-    else
-    {
-        llPointPrice = llPrice;
-        m_llRemainingPoints -= llPrice;
-    }
+    const __int64 llPointPrice = m_llRemainingPoints < llPrice ? m_llRemainingPoints : llPrice;
+    m_llRemainingPoints -= llPointPrice;
     const LString strItemCode = WideToLString(pPackage->GetData()->strCodeName);
     const int nItemCount = (int)pItem->GetPackageItem()->GetPackage()->GetItems()->size();
     NewItemMall()->TryLockPendingId((DWORD)nItemCount);
@@ -582,6 +565,7 @@ void CIFNewItemMallMessageBox::PurchaseNextBasketItem()
 // 0x7D9FE0
 void CIFNewItemMallMessageBox::EndBasketPurchase()
 {
+    m_llRemainingPoints = 0;
     m_nPendingCount = 0;
     g_pCGInterface->m_listQueuedActions.clear();
     CIFNewItemMall* pMall = NewItemMall();

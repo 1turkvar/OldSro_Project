@@ -176,6 +176,9 @@ namespace
     // Start the default animation nIndex of the loose model pModel through the shared player.
     void PlayModelDefaultAnimation(ICompoundObj* pModel, int nIndex)
     {
+        if (!pModel)
+            return;
+
         g_DecoAnimationPlayer.m_pAnim = pModel;
         g_DecoAnimationPlayer.PlayDefaultAnimation(nIndex, 0, 0, 0, 1.0f, 1.0f);
         g_DecoAnimationPlayer.m_pAnim = NULL;
@@ -214,6 +217,32 @@ namespace
         pEffect->byFlag30      = bFollowTarget;
         pEffect->fHeightOffset = 0.0f;
         pEffect->pChildren     = NULL;
+    }
+
+    void AttachHawk(CIDecoSkill* pLauncher, const LString& strHawkClass, SActiveEffect* pEffect)
+    {
+        if (!pEffect->pModel && !pEffect->pEffect)
+            return;
+
+        const SGWndRuntimeClass* pHawkClass = g_RuntimeClassRegistry.FindClass(strHawkClass);
+        if (!pHawkClass)
+            return;
+
+        CIDPHawk* pHawk = static_cast<CIDPHawk*>(g_pEntityManager->CreateEntity(
+            pHawkClass, pEffect->pModel));
+        if (!pHawk)
+            return;
+
+        pHawk->m_pLauncher = pLauncher;
+        if (pEffect->pEffect)
+        {
+            pHawk->m_effect = *pEffect;
+            pHawk->m_effect.pModel = NULL;  // The animation wrapper owns the model.
+            pEffect->pEffect = NULL;
+            pEffect->pChildren = NULL;
+        }
+        pEffect->pModel = NULL;
+        pEffect->dwEntityId = pHawk->m_dwEntityId;
     }
 
     // The hit-number / swing angle of the result group nGroup (radians) for the caster's weapon kind and end
@@ -1121,15 +1150,7 @@ void CIDecoSkill::ExecuteInitialEffectGroups(const SSkillEffectPhaseTable* pTabl
                 }
                 effect.StartRandomizedFade();
                 if (pPhase->dwScriptFlags & SCRIPT_HAWK)
-                {
-                    // A hawk takes the model and flies it; the decoration only keeps the hawk.
-                    CIEntity* pHawk = g_pEntityManager->CreateEntity(g_RuntimeClassRegistry.FindClass(s_strHawkClass),
-                                                                     effect.pModel);
-                    static_cast<CIDPHawk*>(pHawk)->m_pLauncher = this;
-                    effect.pEffect    = NULL;
-                    effect.pModel     = NULL;
-                    effect.dwEntityId = pHawk->m_dwEntityId;
-                }
+                    AttachHawk(this, s_strHawkClass, &effect);
                 m_listEffects.push_back(effect);
                 if (pPhase->byType == ATTACH_PLACED)
                     UpdateAttachedEffectTransform(&effect);
@@ -1242,7 +1263,8 @@ void CIDecoSkill::ExecuteSkillEffectCommands(const SSkillEffectPhaseGroup* pGrou
                 else if (pPhase->byResourceKind == RESOURCE_MODEL)
                 {
                     effect.pModel = AnimInstance_Acquire(pPhase->pResourceFile, 0, 1);
-                    effect.pModel->SetAnimationSpeed(GetEntryScale(pPhase, m_pCaster));   // the model's scale
+                    if (effect.pModel)
+                        effect.pModel->SetAnimationSpeed(GetEntryScale(pPhase, m_pCaster));
                     PlayModelDefaultAnimation(effect.pModel, kAnimationLoad);
                 }
                 else if (!BSAssertDialog(1351, "D:\\vss-od\\Silkroad\\Client\\client\\IDecoSkill.cpp", "0"))
@@ -1273,19 +1295,10 @@ void CIDecoSkill::ExecuteSkillEffectCommands(const SSkillEffectPhaseGroup* pGrou
                         pStop->m_effect.pChildren->push_back(child);
                     }
                 }
-                else if (pPhase->dwScriptFlags & SCRIPT_HAWK)
-                {
-                    CIEntity* pHawk = g_pEntityManager->CreateEntity(g_RuntimeClassRegistry.FindClass(s_strHawkClass),
-                                                                     NULL);
-                    static_cast<CIDPHawk*>(pHawk)->m_pLauncher = this;
-                    static_cast<CIDPHawk*>(pHawk)->m_effect     = effect;
-                    effect.pEffect    = NULL;
-                    effect.pModel     = NULL;
-                    effect.dwEntityId = pHawk->m_dwEntityId;
-                    m_listEffects.push_back(effect);
-                }
                 else
                 {
+                    if (pPhase->dwScriptFlags & SCRIPT_HAWK)
+                        AttachHawk(this, s_strHawkClass, &effect);
                     m_listEffects.push_back(effect);
                 }
                 if (bSounds)

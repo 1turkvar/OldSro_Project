@@ -17,9 +17,7 @@ class CGWnd;
 //
 // Several slots are TREE WALKERS whose base body re-dispatches the same slot virtually on `this`
 // (the per-window hook a derived class overrides) and then recurses NON-virtually into the children:
-// UpdateChildrenAndOrder (12), DispatchEnabledPhases (13), DispatchInputTree (17). On a bare
-// CGWndBase the virtual self-call recurses forever (original hazard, see CL-0982); every live window
-// is a CGWnd-derived class that overrides the hook slot.
+// UpdateChildrenAndOrder (12), DispatchEnabledPhases (13), DispatchInputTree (17).
 //
 // Vtable slots 0..23 in declaration order. Slots 3..6 stay inherited CObjChild bodies and are NOT
 // redeclared here. The geometry/anchoring helpers are non-virtual. The base calls CGWnd's slot 37
@@ -54,11 +52,11 @@ public:
     // slot 12 on this, applies the pending child reorder requests, then recurses into children.
     virtual void UpdateChildrenAndOrder();
     // slot 13 (0xB8F210): if the visible (+0x61) and phase (+0x63) gates are both set, dispatch phase
-    // slots 13/14/15 virtually. On a bare CGWndBase this recurses through itself (original hazard).
+    // slots 13/14/15 virtually, with reentry suppressed for the same window.
     virtual int DispatchEnabledPhases();
-    // slot 14 (0xB8F240, raw byte C3): no-op phase hook; EAX untouched.
+    // slot 14 (0xB8F240): no-op phase hook.
     virtual int OnPhaseMiddle();
-    // slot 15 (0xB8F250, raw byte C3): no-op phase hook; EAX untouched.
+    // slot 15 (0xB8F250): no-op phase hook.
     virtual int OnPhaseLast();
     // slot 16 (0xB8F260): tail-forward to DispatchEnabledPhases.
     virtual int DispatchEnabledPhasesAlias();
@@ -87,10 +85,11 @@ public:
     // send command 0x4004 (show changed, zero-extended byte, 0).
     virtual int SetVisible(unsigned char bVisible);
 
+protected:
+    int DispatchPhases();
+
 public:
-    // 0xB8FCD0: install the vptr and initialize the documented fields. The gate bytes +0x60..+0x64,
-    // reorder rank +0x29 and anchor offsets +0x72/+0x74 are left uninitialized exactly as the original
-    // (CGWnd's constructor sets the gates).
+    // 0xB8FCD0: initialize the window and keep phase dispatch disabled until configured.
     CGWndBase();
 
     // 0xB8FDB0: factory create entry of the runtime-class record: MemCacheAlloc(0x84) + ctor; NULL
