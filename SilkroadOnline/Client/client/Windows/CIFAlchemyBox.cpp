@@ -3,6 +3,7 @@
 #include "CIFStatic.h"
 #include "CIFAlchemyProcess.h"
 #include "CIFAlchemyReinforce.h"
+#include "CUIWindowSwitch.h"
 #include "CGInterface.h"                        // g_pCGInterface
 #include "CGFXMainFrame.h"                      // g_pMainFrame
 #include "CTextStringManager.h"                 // g_TextStringManager
@@ -22,10 +23,8 @@ SGWndRuntimeClass g_CIFAlchemyBoxRuntimeClass("CIFAlchemyBox", CIFAlchemyBox::Cr
 // 0xD6F690); the dispatcher is CObjChild::DispatchMessageToHandlers (0xB92790).
 BEGIN_MSGMAP(CIFAlchemyBox, CIFWnd)
     MSGMAP_ENTRY(0x1, 0x0, 2, 2, MSGSIG_V, CIFAlchemyBox::OnCloseClicked)     // 0x722410
-    MSGMAP_ENTRY(0x1, 0x0, 100, 100, MSGSIG_V, CIFAlchemyBox::OnTabClicked)   // 0x7226F0
-    MSGMAP_ENTRY(0x1, 0x0, 101, 101, MSGSIG_V, CIFAlchemyBox::OnTabClicked)   // 0x7226F0
-    MSGMAP_ENTRY(0x1, 0x0, 200, 200, MSGSIG_V, CIFAlchemyBox::OnTabClicked)   // 0x7226F0
-    MSGMAP_ENTRY(0x1, 0x0, 201, 201, MSGSIG_V, CIFAlchemyBox::OnTabClicked)   // 0x7226F0
+    MSGMAP_ENTRY(0x1, 0x0, 100, 103, MSGSIG_V, CIFAlchemyBox::OnTabClicked)
+    MSGMAP_ENTRY(0x1, 0x0, 200, 203, MSGSIG_V, CIFAlchemyBox::OnTabClicked)
 END_MSGMAP()
 
 namespace
@@ -47,10 +46,34 @@ namespace
     const wchar_t* const s_szProcessingCaption      = L"UIIT_STT_ALCHEMYBOX_MATERIAL_PROCESSING_TEXT";
     const wchar_t* const s_szReinforceCaption       = L"UIIT_STT_ALCHEMYBOX_REINFORCE_TEXT";
     const wchar_t* const s_szReinforceAttrCaption   = L"UIIT_STT_ALCHEMYBOX_REINFORCE_ATTR_TEXT";
+    struct SplitTab
+    {
+        const wchar_t* pszText;
+        const wchar_t* pszCaption;
+        const char* pszLampOn;
+        const char* pszLampOff;
+        BYTE byMode;
+    };
+    const SplitTab s_aSplitTabs[] =
+    {
+        { L"UIIT_CTL_ALCHEMYBOX_TAP_DISJOINTING", L"UIIT_STT_ALCHEMYBOX_TIP_DISJOINTING_MAIN_SLOT",
+          s_szReinforceLampOn, s_szReinforceLampOff, CIFAlchemyProcess::MODE_DISSOLVE },
+        { L"UIIT_CTL_ALCHEMYBOX_TAP_DISMANTLING", L"UIIT_STT_ALCHEMYBOX_TIP_DISMANTLING_MAIN_SLOT",
+          "interface\\alchemy\\alcm_lamp_element_on.ddj",
+          "interface\\alchemy\\alcm_lamp_element_off.ddj", CIFAlchemyProcess::MODE_EQUIPMENT },
+        { L"UIIT_CTL_ALCHEMYBOX_TAP_MANUFACTURING", L"UIIT_STT_ALCHEMYBOX_TIP_MANUFACTURING_MAIN_SLOT",
+          "interface\\alchemy\\alcm_lamp_enchant_on.ddj",
+          "interface\\alchemy\\alcm_lamp_enchant_off.ddj", CIFAlchemyProcess::MODE_MANUFACTURE },
+        { L"UIIT_CTL_ALCHEMYBOX_BUTTON_STRENGTHENING", s_szReinforceAttrCaption,
+          "interface\\alchemy\\alcm_lamp_decomposition_on.ddj", "interface\\alchemy\\alcm_lamp_decomposition_off.ddj",
+          CIFAlchemyProcess::MODE_NONE },
+    };
+    C_ASSERT(_countof(s_aSplitTabs) == CIFAlchemyBox::TAB_COUNT_SPLIT);
 }
 
 // 0x722320
-CIFAlchemyBox::CIFAlchemyBox()   // : CIFWnd() (0x654520)
+CIFAlchemyBox::CIFAlchemyBox()
+    : m_byTab(0xFF), m_dwTabCount(0), m_pTitle(NULL)
 {
     m_ppTabs     = NULL;
     m_ppTabLamps = NULL;
@@ -59,7 +82,7 @@ CIFAlchemyBox::CIFAlchemyBox()   // : CIFWnd() (0x654520)
 // 0x722360 (scalar deleting 0x7224B0, CTextBoard thunk 0x722420)
 CIFAlchemyBox::~CIFAlchemyBox()
 {
-    // The tables come from operator new, which maps to malloc in this CRT.
+    // The tab controls are owned by the window. Free the two pointer tables here.
     if ( m_ppTabs )
     {
         free(m_ppTabs);
@@ -114,7 +137,7 @@ void* CIFAlchemyBox::GetSharedDispatchMetadata()
 // slot 45 (0x722400)
 char CIFAlchemyBox::SetText(const wchar_t* pszText)
 {
-    return m_pTitle->SetText(pszText);
+    return m_pTitle ? m_pTitle->SetText(pszText) : 0;
 }
 
 // slot 10 (0x722770)
@@ -131,18 +154,30 @@ char CIFAlchemyBox::OnCreate(int /*nParam*/)
     m_pReinforce = static_cast<CIFAlchemyReinforce*>(m_resource.FindValueByKey(CONTROL_REINFORCE, true));
     m_pProcess   = static_cast<CIFAlchemyProcess*>(m_resource.FindValueByKey(CONTROL_PROCESS, true));
 
-    m_ppTabs     = static_cast<CIFSelectableArea**>(::operator new(TAB_COUNT * sizeof(CIFSelectableArea*)));
-    m_ppTabLamps = static_cast<CIFSelectableArea**>(::operator new(TAB_COUNT * sizeof(CIFSelectableArea*)));
+    if ( !m_pProcess || !m_pReinforce )
+        return 0;
+    C_ASSERT(CUIWindowSwitch::OldAlchemyTabCount == TAB_COUNT ||
+             CUIWindowSwitch::OldAlchemyTabCount == TAB_COUNT_SPLIT);
+    const bool bSplit = CUIWindowSwitch::OldAlchemyTabCount == TAB_COUNT_SPLIT;
+    const int nTabCount = bSplit ? TAB_COUNT_SPLIT : TAB_COUNT;
+    m_ppTabs     = static_cast<CIFSelectableArea**>(malloc(nTabCount * sizeof(CIFSelectableArea*)));
+    m_ppTabLamps = static_cast<CIFSelectableArea**>(malloc(nTabCount * sizeof(CIFSelectableArea*)));
+    if ( !m_ppTabs || !m_ppTabLamps )
+        return 0;
 
-    for ( int i = 0; i < TAB_COUNT; ++i )
+    for ( int i = 0; i < nTabCount; ++i )
     {
-        RECT rcMargins = { 24, 6, 4, 0 };
-        RECT rcTab = { 122 * i + 18, 49, 116, 24 };   // {x, y, cx, cy}
+        RECT rcMargins = { bSplit ? 18 : 24, 6, bSplit ? 0 : 4, 0 };
+        RECT rcTab = { (bSplit ? 86 : 122) * i + 18, 49, bSplit ? 80 : 116, 24 };
         m_ppTabs[i] = static_cast<CIFSelectableArea*>(
             CGWnd::CreateWnd(this, &g_CIFSelectableAreaRuntimeClass, &rcTab, CONTROL_TAB + i, 0));
+        if ( !m_ppTabs[i] )
+            return 0;
         RECT rcLamp = { 0, 0, 20, 24 };
         m_ppTabLamps[i] = static_cast<CIFSelectableArea*>(
             CGWnd::CreateWnd(m_ppTabs[i], &g_CIFSelectableAreaRuntimeClass, &rcLamp, CONTROL_TAB_LAMP + i, 0));
+        if ( !m_ppTabLamps[i] )
+            return 0;
 
         m_ppTabs[i]->SetClientMargins(&rcMargins);
         m_ppTabs[i]->SetFontHandle(g_pMainFrame->GetFontHandle(0));
@@ -150,16 +185,14 @@ char CIFAlchemyBox::OnCreate(int /*nParam*/)
         m_ppTabs[i]->SetStateTextures(LString(s_szTabOn), LString(s_szTabOff), LString(""));
         m_ppTabs[i]->SetLayoutValue1(0);
         m_ppTabs[i]->SetLayoutValue2(0);
-        m_ppTabs[i]->SetText(g_TextStringManager.GetText(LWString(s_apszTabText[i]))->c_str());
+        m_ppTabs[i]->SetText(g_TextStringManager.GetText(bSplit ? s_aSplitTabs[i].pszText : s_apszTabText[i])->c_str());
         m_ppTabs[i]->SetSelected(0);
+        const char* pszOn = bSplit ? s_aSplitTabs[i].pszLampOn : i == TAB_REINFORCE ? s_szReinforceLampOn : s_szEnchantLampOn;
+        const char* pszOff = bSplit ? s_aSplitTabs[i].pszLampOff : i == TAB_REINFORCE ? s_szReinforceLampOff : s_szEnchantLampOff;
+        m_ppTabLamps[i]->SetStateTextures(LString(pszOn), LString(pszOff), LString(""));
+        m_ppTabLamps[i]->SetSelected(0);
     }
-
-    m_ppTabLamps[TAB_MATERIAL_PROCESSING]->SetStateTextures(LString(s_szEnchantLampOn), LString(s_szEnchantLampOff),
-                                                            LString(""));
-    m_ppTabLamps[TAB_REINFORCE]->SetStateTextures(LString(s_szReinforceLampOn), LString(s_szReinforceLampOff),
-                                                  LString(""));
-    m_ppTabLamps[TAB_MATERIAL_PROCESSING]->SetSelected(0);
-    m_ppTabLamps[TAB_REINFORCE]->SetSelected(0);
+    m_dwTabCount = nTabCount;
 
     m_pTitle    = m_resource.FindValueByKey(CONTROL_TITLE, true);
     if ( m_pTitle )
@@ -183,6 +216,39 @@ int CIFAlchemyBox::SetVisible(unsigned char bVisible)
 // 0x7224D0
 void CIFAlchemyBox::SelectTab(BYTE byTab)
 {
+    if ( byTab >= m_dwTabCount )
+        return;
+    if ( m_dwTabCount == TAB_COUNT_SPLIT )
+    {
+        if ( m_byTab == byTab || m_pProcess->m_bProcessing || m_pProcess->m_bRequestPending ||
+             m_pReinforce->m_bProcessing || m_pReinforce->m_bTimerRunning )
+            return;
+        const bool bReinforce = byTab == TAB_COUNT_SPLIT - 1;
+        CIFWnd* pCaption = m_resource.FindValueByKey(CONTROL_CAPTION, true);
+        if ( pCaption )
+        {
+            pCaption->SetText(g_TextStringManager.GetText(s_aSplitTabs[byTab].pszCaption)->c_str());
+            pCaption->SetLayoutValue2(1);
+        }
+        if ( bReinforce )
+        {
+            m_pProcess->SetVisible(0);
+            m_pReinforce->SetVisible(1);
+        }
+        else
+        {
+            m_pReinforce->SetVisible(0);
+            m_pProcess->SelectProcessingMode(s_aSplitTabs[byTab].byMode);
+            m_pProcess->SetVisible(1);
+        }
+        m_byTab = byTab;
+        for ( DWORD i = 0; i < m_dwTabCount; ++i )
+        {
+            m_ppTabs[i]->SetSelected(i == byTab);
+            m_ppTabLamps[i]->SetSelected(i == byTab);
+        }
+        return;
+    }
     bool bSameTab = (m_byTab == byTab);
     if ( !bSameTab )
         m_byTab = byTab;
@@ -228,14 +294,19 @@ void CIFAlchemyBox::OnCloseClicked()
 void CIFAlchemyBox::OnTabClicked()
 {
     DWORD dwSenderId = GetMessageSenderId();
-    int nTab = 0;
-    for ( ; nTab < TAB_COUNT; ++nTab )
+    DWORD nTab = 0;
+    for ( ; nTab < m_dwTabCount; ++nTab )
     {
         if ( dwSenderId == m_ppTabs[nTab]->GetWindowId() || dwSenderId == m_ppTabLamps[nTab]->GetWindowId() )
             break;
     }
-    if ( nTab >= TAB_COUNT )
+    if ( nTab >= m_dwTabCount )
         return;
+    if ( m_dwTabCount == TAB_COUNT_SPLIT )
+    {
+        SelectTab((BYTE)nTab);
+        return;
+    }
 
     for ( int i = 0; i < TAB_COUNT; ++i )
     {

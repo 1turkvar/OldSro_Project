@@ -93,6 +93,7 @@ CIFAlchemyProcess::CIFAlchemyProcess()   // : CIFWnd() (0x654520), m_mapMaterial
     , m_dwRequested(0)
     , m_bProcessing(0)
     , m_bRequestPending(0)
+    , m_byTabMode(MODE_NONE)
     , m_ppSlots(NULL)
 {
     // The slots, the slot table and the controls are set by OnCreate, as in the original.
@@ -579,6 +580,13 @@ int CIFAlchemyProcess::SetVisible(unsigned char bVisible)
         UpdatePageText(0);
         AddTimer(TIMER_EDIT_FOCUS, EDIT_POLL_MS);
     }
+    else if ( m_byTabMode != MODE_NONE )
+    {
+        KillTimer(TIMER_EDIT_FOCUS);
+        KillTimer(TIMER_EDIT_BLUR);
+        KillTimer(TIMER_REFRESH);
+        KillTimer(TIMER_EFFECT);
+    }
     return nResult;
 }
 
@@ -616,6 +624,30 @@ void CIFAlchemyProcess::ResetProcess()
     KillTimer(TIMER_EFFECT);
     m_pEffect->SetDecorationProgress(0);
     m_pEffect->SetVisible(0);
+}
+
+void CIFAlchemyProcess::SelectProcessingMode(BYTE byMode)
+{
+    m_byTabMode = byMode;
+    m_nMode = MODE_NONE;
+    KillTimer(TIMER_REFRESH);
+    KillTimer(TIMER_EFFECT);
+    m_pEffect->SetDecorationProgress(0);
+    m_pEffect->SetVisible(0);
+    ResetSlotEntries();
+    ClearItemCache();
+    const int nLastSlot = byMode == MODE_EQUIPMENT ? 1 :
+                          byMode == MODE_MANUFACTURE ? MATERIAL_SLOT_COUNT : SLOT_COUNT - 1;
+    for ( int i = 0; i < SLOT_COUNT; ++i )
+    {
+        m_ppSlots[i]->ClearSlot();
+        m_ppSlots[i]->SetVisible(i <= nLastSlot);
+    }
+    SetQuantityControlsVisible(1);
+    const wchar_t* pszAction = byMode == MODE_EQUIPMENT ? L"UIIT_CTL_ALCHEMYBOX_BUTTON_DISMANTLING" :
+                               byMode == MODE_MANUFACTURE ? L"UIIT_CTL_ALCHEMYBOX_BUTTON_MANUFACTURING" :
+                               L"UIIT_CTL_ALCHEMYBOX_BUTTON_DISJOINTING_ALLSLOT";
+    m_resource.FindValueByKey(CONTROL_BUTTON_31, true)->SetText(g_TextStringManager.GetText(pszAction)->c_str());
 }
 
 // 0x726650
@@ -686,8 +718,23 @@ char CIFAlchemyProcess::DefaultReject(CGWnd* pSourceWnd, int /*arg2*/, int /*nDe
         return 1;
     }
     CSOItem* pItem = pInventory->GetItemAt(pSource->GetSourceIndex());
-    SItemRecord* pRecord = pItem->GetRefObjData();
+    SItemRecord* pRecord = pItem ? pItem->GetRefObjData() : NULL;
+    if ( !pRecord )
+        return 1;
     const STypeID type(pRecord->wTypeBits);
+    if ( m_byTabMode != MODE_NONE )
+    {
+        int nInputMode = MODE_NONE;
+        if ( type.IsTypeId_3_3_11_6() )
+            nInputMode = CodeNameIs(pRecord, kRondo02) ? MODE_EQUIPMENT : MODE_DISSOLVE;
+        else if ( type.IsTypeId_3_3_11_3() )
+            nInputMode = MODE_MANUFACTURE;
+        if ( nInputMode != MODE_NONE && nInputMode != m_byTabMode )
+        {
+            pSource->SetAlpha(255);
+            return 1;
+        }
+    }
     CIFSlotWithHelp* pTarget = NULL;
 
     if ( m_ppSlots[0]->HasNoIcon() )
@@ -844,7 +891,7 @@ char CIFAlchemyProcess::DefaultReject(CGWnd* pSourceWnd, int /*arg2*/, int /*nDe
             m_nMode = MODE_EQUIPMENT;
             pTarget = m_ppSlots[1];
         }
-        else if ( STypeID(pRondoRecord->wTypeBits).IsTypeId_3_3_11_3() && type.IsTypeId_3_3_11_5() && pRondo )
+        else if ( pRondoRecord && STypeID(pRondoRecord->wTypeBits).IsTypeId_3_3_11_3() && type.IsTypeId_3_3_11_5() )
         {
             // A material of the recipe: the next free slot 1 .. 4 (no material twice).
             MaterialMap::iterator itMaterial = m_mapMaterials.find(pRecord->strCodeName);

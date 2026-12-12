@@ -6,6 +6,7 @@ class CUIWindowSwitch
 {
 public:
     static CUIWindowSwitch& Instance();
+    enum { OldAlchemyTabCount = 4 }; // 2 = combined material page, 4 = separate material pages
 
     // true = Legacy (Old UI, CIF*), false = New UI (CNIF* / CIFNew*)
     bool bOldMainPopupTabs;   // Show tab buttons (10..16) inside CIFMainPopup

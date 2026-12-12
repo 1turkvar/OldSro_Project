@@ -122,6 +122,7 @@ public:
     void ClearItemCache();
     // 0x7263F0: cancel the running process (the request of the mode), stop the effect.
     void ResetProcess();
+    void SelectProcessingMode(BYTE byMode);
     // 0x726650 (message map): stop the processing.
     void OnStopClicked();
 
@@ -155,7 +156,8 @@ public:
     MaterialMap             m_mapMaterials;         // +0x428 mode 3: code name -> material
     BYTE                    m_bProcessing;          // +0x434 a request runs (drops refused)
     BYTE                    m_bRequestPending;      // +0x435 a request was sent
-    BYTE                    m_abyPad436[2];         // +0x436
+    BYTE                    m_byTabMode;            // +0x436 accepted operation, or MODE_NONE
+    BYTE                    m_byPad437;             // +0x437
     CIFDecoratedStatic*     m_pEffect;              // +0x438 control 50
     CIFSlotWithHelp**       m_ppSlots;              // +0x43C the nine slots (operator new 0x24)
     CIFWnd*                 m_pButton30;            // +0x440 control 30

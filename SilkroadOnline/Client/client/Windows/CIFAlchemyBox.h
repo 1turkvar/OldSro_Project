@@ -8,8 +8,9 @@ class CIFAlchemyProcess;
 class CIFAlchemyReinforce;
 
 // CIFAlchemyBox (RTTI .?AVCIFAlchemyBox@@): the alchemy window (layout resinfo\ifnewalchemybox.txt)
-// with two tabs: material processing (the CIFAlchemyProcess pane, control 21) and attribute
-// reinforcement (the CIFAlchemyReinforce pane, control 22). Each tab is a CIFSelectableArea
+// with material processing (CIFAlchemyProcess, control 21) and attribute reinforcement
+// (CIFAlchemyReinforce, control 22). The material pane can serve three dedicated tabs.
+// Each tab is a CIFSelectableArea
 // (ids 100 + i) with a lamp icon (ids 200 + i) inside; the caption (control 11) explains the tab.
 // sizeof 0x390 (registration 0xD6F660, factory 0x722440, deleter 0x7222E0). Runtime-class record
 // 0xEEB5F0, base CIFWnd.
@@ -27,6 +28,7 @@ public:
     enum
     {
         TAB_COUNT = 2,
+        TAB_COUNT_SPLIT = 4,
         TAB_MATERIAL_PROCESSING = 0,
         TAB_REINFORCE           = 1,
     };
@@ -87,12 +89,12 @@ public:
     BYTE                    m_pad36D[3];        // +0x36D
     CIFAlchemyProcess*      m_pProcess;         // +0x370 control 21
     CIFAlchemyReinforce*    m_pReinforce;       // +0x374 control 22
-    DWORD                   m_dw378;            // +0x378 not used
+    DWORD                   m_dwTabCount;       // +0x378 tabs created for this window
     CIFWnd*                 m_pTitle;           // +0x37C control 0
     CIFWnd*                 m_pControl1;        // +0x380 control 1
     CIFWnd*                 m_pControl2;        // +0x384 control 2
-    CIFSelectableArea**     m_ppTabs;           // +0x388 TAB_COUNT tabs (operator new, ctor NULL)
-    CIFSelectableArea**     m_ppTabLamps;       // +0x38C their lamps (operator new, ctor NULL)
+    CIFSelectableArea**     m_ppTabs;           // +0x388 tab controls (ctor NULL)
+    CIFSelectableArea**     m_ppTabLamps;       // +0x38C their lamps (ctor NULL)
 
 private:
     CIFAlchemyBox(const CIFAlchemyBox&);            // not defined
