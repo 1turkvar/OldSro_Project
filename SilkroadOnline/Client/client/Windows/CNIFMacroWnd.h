@@ -79,7 +79,7 @@ private:
     DWORD m_order[ORDER_COUNT][ORDER_SIZE];
     DWORD m_savedOrder[ORDER_COUNT][ORDER_SIZE];
     void StartMacro(int page);
-    void SetMacroStatus(int page, const wchar_t* text);
+    void SetMacroStatus(int page, const wchar_t* text, bool notify = false);
     void RefreshMenuIcons();
     void RefreshPotionIcons();
     DWORD m_characterItems[AUTO_POTION_COUNT];

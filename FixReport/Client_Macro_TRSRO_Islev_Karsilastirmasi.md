@@ -84,3 +84,7 @@ Geçici bir Windows dizininde gerçek GameServer işleyicisi, paket tamponu ve o
 Kullanıcı GameServer entegrasyonunun oyunda çalıştığını doğruladı. Bu sürüm `ec29d98` commit'inde kaydedildi.
 
 Geliştirmenin ilk adımında beceri göndericisi, isteğin gönderim yoluna alındığını çağırana bildirir. İstemci hedef, beceri veya bekleyen paket kontrolünde isteği reddederse Macro başka bir uygun yuva arar. Hiçbir istek gönderilemezse sıra konumu korunur. Eylem bayrağı da ancak istek gönderime uygunsa kurulur. Sunucu kabulü ve sunucu reddinden sonraki sıra davranışı ayrı doğrulama gerektirir. [Beceri göndericisi](../SilkroadOnline/Client/client/Core/InterfaceNetSender.cpp) · [Macro sırası](../SilkroadOnline/Client/client/Windows/CNIFMacroWnd.cpp)
+
+## Sağ alt MessageSystem bildirimleri
+
+`SetMacroStatus` önceden ayar sayfasının durum metnini ve anahtarın araç ipucunu güncelliyordu. Bu yol sağ alttaki `CIFSystemMessage` penceresine satır eklemiyordu. İstemci artık açma, kapatma, kaydetme ve sunucu reddi gibi bildirimleri mevcut sistem mesajı arabirimine gönderiyor. Her av çevriminde yenilenen hedef arama ve bekleme durumları Macro durum alanında kalıyor. [Macro durum işleyicisi](../SilkroadOnline/Client/client/Windows/CNIFMacroWnd.cpp) · [Sistem mesajı arabirimi](../SilkroadOnline/Client/client/Windows/CGInterface.cpp)

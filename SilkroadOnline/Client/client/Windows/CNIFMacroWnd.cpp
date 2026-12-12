@@ -1423,7 +1423,14 @@ void CNIFMacroWnd::ApplySection(BYTE feature,SroMacro::Profile& profile)
 void CNIFMacroWnd::SetServerState(int page,bool active)
 {
     if (page==PAGE_POTION)
+    {
+        const bool changed=IsMacroPotionPaused()==active;
         SetMacroPotionPaused(!active);
+        if (changed)
+            SetMacroStatus(page,active ?
+                MacroText(L"UIIT_OLDSRO_MACRO_OTOMATIK_IKSIR_ETKIN", L"Otomatik iksir etkin.") :
+                MacroText(L"UIIT_OLDSRO_MACRO_OTOMATIK_IKSIR_DURDU", L"Otomatik iksir durdu."),true);
+    }
     else if (active!=IsModeRunning(page))
     {
         m_applyingReply=true;
@@ -1466,7 +1473,7 @@ void CNIFMacroWnd::ApplyReply(CMsgStreamBuffer& msg)
     if (result!=1)
     {
         m_pending=-1;
-        SetMacroStatus(PAGE_POTION+feature,L"GameServer Macro iste\u011fini reddetti.");
+        SetMacroStatus(PAGE_POTION+feature,L"GameServer Macro iste\u011fini reddetti.",true);
         return;
     }
     int left=msg.m_nWritten-msg.m_nRead;
@@ -1483,7 +1490,7 @@ void CNIFMacroWnd::ApplyReply(CMsgStreamBuffer& msg)
     {
         m_pending=-1;
         ApplySection(feature,m_pendingProfile);
-        SetMacroStatus(PAGE_POTION+feature,L"Ayarlar GameServer'a kaydedildi.");
+        SetMacroStatus(PAGE_POTION+feature,L"Ayarlar GameServer'a kaydedildi.",true);
     }
     else if (op==Sync && left==1+sizeof(Profile))
     {
@@ -1652,7 +1659,7 @@ void CNIFMacroWnd::OnMenuAction()
         CAutoPotion* potion=g_pCGInterface ? g_pCGInterface->GetAutoPotionManager() : NULL;
         if (!potion || (IsMacroPotionPaused() && !HasMacroPotionSetup(*potion)))
         {
-            SetMacroStatus(PAGE_POTION,MacroText(L"UIIT_OLDSRO_MACRO_AYARLARDAN_EN_AZ_BIR_IKSIR_ATAYIP_ETKINLESTIRIN", L"Ayarlardan en az bir iksir atay\u0131p etkinle\u015ftirin."));
+            SetMacroStatus(PAGE_POTION,MacroText(L"UIIT_OLDSRO_MACRO_AYARLARDAN_EN_AZ_BIR_IKSIR_ATAYIP_ETKINLESTIRIN", L"Ayarlardan en az bir iksir atay\u0131p etkinle\u015ftirin."),true);
             return;
         }
         BYTE desired=IsMacroPotionPaused() ? 1 : 0;
@@ -2210,8 +2217,15 @@ bool CNIFMacroWnd::IsModeRunning(int page) const
     return page==PAGE_SKILL ? m_buffEnabled : page==PAGE_HUNTING && m_huntEnabled;
 }
 
-void CNIFMacroWnd::SetMacroStatus(int page, const wchar_t* text)
+void CNIFMacroWnd::SetMacroStatus(int page, const wchar_t* text, bool notify)
 {
+    if (notify && *text && g_pCGInterface)
+    {
+        const wchar_t* feature=page==PAGE_POTION ?
+            MacroText(L"UIIT_OLDSRO_MACRO_POTION_TITLE",L"Otomatik iksir") :
+            (page==PAGE_SKILL ? MacroText(L"UIIT_OLDSRO_MACRO_SKILL_TITLE",L"Otomatik beceri") : L"Auto Hunt");
+        g_pCGInterface->ShowSystemMessageColorFormat(255,0xFFDBC99B,1,L"[%s] %s",feature,text);
+    }
     if (!m_showMenu && m_nPage==page)
         m_pStatus->SetText(text);
     const int id=page==PAGE_POTION ? MENU_POTION_SWITCH :
@@ -2239,7 +2253,7 @@ void CNIFMacroWnd::StartMacro(int page)
         LoadSkillOrders();
     if (page==PAGE_HUNTING && !m_buffEnabled)
     {
-        SetMacroStatus(page,MacroText(L"UIIT_OLDSRO_MACRO_ENABLE_SKILLS_FIRST",L"Avdan \u00f6nce Beceri modunu a\u00e7\u0131n."));
+        SetMacroStatus(page,MacroText(L"UIIT_OLDSRO_MACRO_ENABLE_SKILLS_FIRST",L"Avdan \u00f6nce Beceri modunu a\u00e7\u0131n."),true);
         return;
     }
     if (!HasSkillsForMode(order) && !(page==PAGE_SKILL && HasSkillsForMode(ATTACK_ORDER)))
@@ -2282,7 +2296,7 @@ void CNIFMacroWnd::StartMacro(int page)
     m_nNextSkill[order]=0;
     m_dwOwner = g_pLocalPlayer->m_dwGID;
     RefreshActionControls();
-    SetMacroStatus(page,MacroText(L"UIIT_OLDSRO_MACRO_STATUS_RUNNING", L"Macro etkin."));
+    SetMacroStatus(page,MacroText(L"UIIT_OLDSRO_MACRO_STATUS_RUNNING", L"Macro etkin."),true);
 }
 
 bool CNIFMacroWnd::HasSkillsForMode(int order) const
@@ -2652,7 +2666,7 @@ void CNIFMacroWnd::StopMode(int page, const wchar_t* status)
         return;
     if (page==PAGE_SKILL && m_huntEnabled)
     {
-        SetMacroStatus(page,MacroText(L"UIIT_OLDSRO_MACRO_STOP_HUNT_FIRST",L"\u00d6nce otomatik av\u0131 durdurun."));
+        SetMacroStatus(page,MacroText(L"UIIT_OLDSRO_MACRO_STOP_HUNT_FIRST",L"\u00d6nce otomatik av\u0131 durdurun."),true);
         return;
     }
     if (!m_applyingReply && g_pLocalPlayer && m_syncOwner==g_pLocalPlayer->m_dwGID)
@@ -2668,7 +2682,7 @@ void CNIFMacroWnd::StopMode(int page, const wchar_t* status)
     if (!IsRunning())
         KillTimer(TIMER_MACRO);
     RefreshActionControls();
-    SetMacroStatus(page,status);
+    SetMacroStatus(page,status,true);
 }
 
 void CNIFMacroWnd::StopMacro(const wchar_t* status)
