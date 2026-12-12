@@ -1992,10 +1992,11 @@ namespace
     }
 
     // Request 0x7074 {1, 4, dwSkillId, 0} / {1, 4, dwSkillId, 1, dwTargetId}.
-    void SendSkillAction(DWORD dwSkillId, bool bWithTarget, DWORD dwTargetId)
+    bool SendSkillAction(DWORD dwSkillId, bool bWithTarget, DWORD dwTargetId)
     {
         if ( !BeginNetRequest(OPCODE_ITEM_ACTION, FALSE) )
-            return;
+            return false;
+        g_pCGInterface->SetActionFlag(1);
         CMsgStreamBuffer msg(OPCODE_ITEM_ACTION);
         msg.BeginWrite();
         const BYTE bHasTarget = bWithTarget ? 1 : 0;
@@ -2003,6 +2004,7 @@ namespace
         if ( bWithTarget )
             msg << dwTargetId;
         Send(msg);
+        return true;
     }
 
     // The target checks of a skill on the selected object; false when the use is refused.
@@ -2064,14 +2066,14 @@ void CInterfaceNetSender::RequestActionOnTarget(DWORD dwSkillId, int bFromQuickB
     RequestActionOnTarget(dwSkillId, bFromQuickBar, false);
 }
 
-void CInterfaceNetSender::RequestActionOnTarget(DWORD dwSkillId, int bFromQuickBar, bool bSelfTarget)
+bool CInterfaceNetSender::RequestActionOnTarget(DWORD dwSkillId, int bFromQuickBar, bool bSelfTarget)
 {
     if ( g_pCGInterface->IsUiBlockingInput(0) )
-        return;
+        return false;
     if ( g_pLocalPlayer->m_byVisibilityMode == VISIBILITY_HIDDEN_ACTION )
     {
         ShowSkillMessage(TEXT_SKILL_HIDDEN);
-        return;
+        return false;
     }
     NavPlace target;
     target.dw00 = 0;
@@ -2080,27 +2082,29 @@ void CInterfaceNetSender::RequestActionOnTarget(DWORD dwSkillId, int bFromQuickB
     target.x = target.y = target.z = 0.0f;
 
     CSkillData* pSkill = g_GlobalDataManager.FindSkillDataOnDemand(dwSkillId);
+    if ( !pSkill )
+        return false;
     if ( g_pCGInterface->m_pSkillCoolTime->GetSkillRemainingTime(dwSkillId) )
     {
         ShowSkillMessage(TEXT_SKILL_COOLING_DOWN);
-        return;
+        return false;
     }
     // A quick-bar slot: the skill (or a higher one of its line) must be learned, or come from an item.
     if ( bFromQuickBar
          && !g_pCGInterface->GetMainPopup()->GetSkillWnd()->m_skillLists.IsSkillOrHigherKnown(dwSkillId)
          && !g_GlobalDataManager.IsItemOptSkill(dwSkillId) )
-        return;
+        return false;
     if ( g_pLocalPlayer->m_bMovementFrozen == 1 )
     {
         ShowSkillMessage(TEXT_SKILL_WHILE_FROZEN);
-        return;
+        return false;
     }
     const DWORD dwActionSkillId = dwSkillId;   // (inlined 0x9D4A80 returns its argument)
     if ( !dwActionSkillId )
-        return;
+        return false;
     const SSkillRecord* pRecord = pSkill->GetRecord();
     if ( !pRecord->byBasicActivity )
-        return;
+        return false;
 
     // The world point under the mouse (a teleport skill goes there).
     D3DXVECTOR3 vNear;
@@ -2121,13 +2125,13 @@ void CInterfaceNetSender::RequestActionOnTarget(DWORD dwSkillId, int bFromQuickB
         dwTargetId = g_pLocalPlayer->m_dwGID;
     CIGIDObject* pTarget = CIGIDObject::GetGidObject(dwTargetId);
     if ( pTarget && !CheckSkillTarget(pTarget, pSkill, pRecord) )
-        return;
+        return false;
 
     if ( dwTargetId == 0 && pRecord->byTargetRequired && pRecord->byTargetTypeAnimal && !pRecord->byTargetTypeLand
          && !pRecord->byTargetTypeBuilding )
     {
         ShowSkillMessage(TEXT_SKILL_NEEDS_TARGET);
-        return;
+        return false;
     }
     // A skill with no target group goes to the player himself.
     if ( !pRecord->byTargetGroupSelf && !pRecord->byTargetGroupDontCare && !pRecord->byTargetGroupEnemyM
@@ -2136,9 +2140,7 @@ void CInterfaceNetSender::RequestActionOnTarget(DWORD dwSkillId, int bFromQuickB
         dwTargetId = g_dwLocalPlayerGID;
 
     if ( g_pCGInterface->IsActionLocked() && pSkill->GetRecord()->byBasicActivity == ACTIVITY_LOCKED_WHEN_BUSY )
-        return;
-    g_pCGInterface->SetActionFlag(1);
-
+        return false;
     CNavigationDeadreckon* pMovement = g_pCGInterface->GetMovementController();
     if ( pSkill->m_params.pTele || pSkill->m_params.pTel2 )
     {
@@ -2161,31 +2163,27 @@ void CInterfaceNetSender::RequestActionOnTarget(DWORD dwSkillId, int bFromQuickB
         target = step;
         pMovement->MoveToPositionWithAction(&target.wRegionID, &target.pos, dwActionSkillId);
         pMovement->SetSendDelay();
-        return;
+        return true;
     }
 
-    if ( !pSkill->GetRecord()->byTargetRequired )
-        SendSkillAction(dwActionSkillId, false, 0);
-    else if ( pSkill->GetRecord()->dwChainRootID )
-        SendSkillAction(dwActionSkillId, true, dwTargetId);
-    else if ( !pSkill->m_params.apEfr[0] )
-        SendSkillAction(dwActionSkillId, pSkill->GetRecord()->byTargetRequired != 0, dwTargetId);
-    else
+    bool withTarget = pRecord->byTargetRequired != 0;
+    if (withTarget && !pRecord->dwChainRootID && pSkill->m_params.apEfr[0])
     {
-        // The 'efr' kind: 5 needs no target, 1 .. 4 and 6 do; another kind sends nothing.
-        switch ( *pSkill->m_params.apEfr[0] )
+        switch (*pSkill->m_params.apEfr[0])
         {
         case 1: case 2: case 3: case 4: case 6:
-            SendSkillAction(dwActionSkillId, true, dwTargetId);
             break;
         case 5:
-            SendSkillAction(dwActionSkillId, false, 0);
+            withTarget = false;
             break;
         default:
-            return;
+            return false;
         }
     }
+    if (!SendSkillAction(dwActionSkillId, withTarget, dwTargetId))
+        return false;
     pMovement->SetSendDelay();
+    return true;
 }
 
 namespace

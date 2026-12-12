@@ -83,5 +83,7 @@ Teslim edilen her kod şu kapıdan eksiksiz geçmelidir:
 
 ## 8. Proje Becerileri ve Hafıza
 
-- Kısa teknik anlatım istendiğinde `$caveman` becerisini kullan. Bu dosyanın Türkçe yanıt biçimi geçerlidir.
-- Kalıcı proje bilgisi veya oturum devri için `$okf-memory` becerisini kullan ve [hafıza dizininden](knowledge/index.md) başla.
+- **Her daim aktif:** `$caveman` ve `$okf-memory` becerileri her oturumda, her yanıtta ve her görevde kullanıcı ayrıca istemese de uygulanır.
+  - `$caveman` ([JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman)): yanıtlar kısa, dolgusuz ve sonuç-önce yazılır; `tezgah:` / `konu:` satırları ve bu dosyanın Türkçe yanıt biçimi korunur. Kod, komut, yol, hata metni, adres ve sayılar olduğu gibi bırakılır.
+  - `$okf-memory` ([okf-memory/okf-agent-memory](https://github.com/okf-memory/okf-agent-memory)): her görevin başında [hafıza dizininden](knowledge/index.md) ilgili kavram okunur; görev sonunda kalıcı karar, doğrulanmış bulgu veya oturum devri `knowledge/` altına kaynaklı olarak yazılır ve `knowledge/log.md` güncellenir.
+- Beceri dosyaları: `.agents/skills/caveman/SKILL.md`, `.agents/skills/okf-memory/SKILL.md`.

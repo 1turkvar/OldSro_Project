@@ -2338,7 +2338,8 @@ bool CNIFMacroWnd::TryNextSkill(int order)
         if (pRecord->nConsumeMP > 0 && g_pLocalPlayer->m_dwMana < static_cast<DWORD>(pRecord->nConsumeMP))
             continue;
 
-        g_InterfaceNetSender.RequestActionOnTarget(dwSkill, 1, order==BUFF_ORDER);
+        if (!g_InterfaceNetSender.RequestActionOnTarget(dwSkill, 1, order==BUFF_ORDER))
+            continue;
         m_nNextSkill[order] = (nSlot + 1) % count;
         return true;
     }

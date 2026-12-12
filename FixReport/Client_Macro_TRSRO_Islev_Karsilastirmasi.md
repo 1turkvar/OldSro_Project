@@ -78,3 +78,9 @@ Geçici bir Windows dizininde gerçek GameServer işleyicisi, paket tamponu ve o
 |---|---|
 | `Client_Bin/sro_client.exe` | `5EA3790002F9BC44BF48F9327DAE5C5E7899131880EE377E9DFF30DD0BBEA4EA` |
 | `Server_Bin/SR_GameServer.exe` | `129B132FE8550D37C2EE367F5B3EF00B87DAF5E81B65A71B51FE196F03C79171` |
+
+## Beceri sırası — İstemcide istek reddi
+
+Kullanıcı GameServer entegrasyonunun oyunda çalıştığını doğruladı. Bu sürüm `ec29d98` commit'inde kaydedildi.
+
+Geliştirmenin ilk adımında beceri göndericisi, isteğin gönderim yoluna alındığını çağırana bildirir. İstemci hedef, beceri veya bekleyen paket kontrolünde isteği reddederse Macro başka bir uygun yuva arar. Hiçbir istek gönderilemezse sıra konumu korunur. Eylem bayrağı da ancak istek gönderime uygunsa kurulur. Sunucu kabulü ve sunucu reddinden sonraki sıra davranışı ayrı doğrulama gerektirir. [Beceri göndericisi](../SilkroadOnline/Client/client/Core/InterfaceNetSender.cpp) · [Macro sırası](../SilkroadOnline/Client/client/Windows/CNIFMacroWnd.cpp)
