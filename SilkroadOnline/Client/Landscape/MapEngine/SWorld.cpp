@@ -5892,6 +5892,10 @@ void SWorld::ResetWorldCaches()
         m_decalObjectPool.Delete(pDecal);
     }
     m_listDecals.clear();
+
+    // Returning a region to its pool does not destroy its runtime texture. Drain
+    // unused region objects while CGame's texture loading manager still owns them.
+    m_regionCachePool.DestroyFreeInstances();
 }
 
 // slot 15 (0xA1B550): the persistent objects released, every cache unloaded (slot 16), the retired
