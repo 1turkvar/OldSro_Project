@@ -361,6 +361,7 @@ namespace
     const int   WND_FORTRESS_MAKE_ITEM     = 304;
 
     const DWORD NIF_WORLD_MAP              = 28;
+    const int   WND_CLASSIC_WORLD_MAP      = 0x7A12;
     const DWORD NIF_QUEST_LIST             = 76;
     const DWORD NIF_MINI_QUEST             = 173;
     const DWORD NIF_STALL_NETWORK          = 150;
@@ -717,7 +718,7 @@ CGWnd* CGInterface::GetAlarmGuideManager()
 CGWnd* CGInterface::GetWorldMapWnd()
 {
     if ( CUIWindowSwitch::Instance().bOldWorldMap )
-        return GetChildById(NIF_WORLD_MAP);
+        return GetChildById(WND_CLASSIC_WORLD_MAP);
     return g_NInterfaceResource.GetInterface(NIF_WORLD_MAP);
 }
 
@@ -2136,14 +2137,18 @@ void CGInterface::ToggleWorldMapGuide()
 {
     if ( CUIWindowSwitch::Instance().bOldWorldMap )
     {
-        CIFWnd* pOldMap = static_cast<CIFWnd*>(GetChildById(NIF_WORLD_MAP));
+        CIFWnd* pOldMap = static_cast<CIFWnd*>(GetChildById(WND_CLASSIC_WORLD_MAP));
         if ( !pOldMap )
         {
-            RECT rc = { 0, 0, 800, 600 };
-            pOldMap = static_cast<CIFWnd*>(CGWnd::CreateWnd(this, &g_CIFWorldMapRuntimeClass, &rc, NIF_WORLD_MAP, 0));
+            // The direct creation path bypasses the old GDR_WORLDMAP resource entry.
+            RECT rc = { 0, 0, 652, 424 };
+            pOldMap = static_cast<CIFWnd*>(CGWnd::CreateWnd(this, &g_CIFWorldMapRuntimeClass, &rc, WND_CLASSIC_WORLD_MAP, 0));
             if ( pOldMap )
             {
-                CenterWndAndSavePosition(NIF_WORLD_MAP, NULL);
+                CIFWorldMap* pMap = static_cast<CIFWorldMap*>(pOldMap);
+                pMap->LoadFrameTextures(LString("interface\\frame\\mframe_wnd_"));
+                pMap->VirtualHook40();
+                CenterWndAndSavePosition(WND_CLASSIC_WORLD_MAP, NULL);
                 pOldMap->SetVisible(1);
                 OnWndToggled(pOldMap);
             }
@@ -2151,7 +2156,7 @@ void CGInterface::ToggleWorldMapGuide()
         }
         pOldMap->ToggleVisible();
         OnWndToggled(pOldMap);
-        CenterWndAndSavePosition(NIF_WORLD_MAP, NULL);
+        CenterWndAndSavePosition(WND_CLASSIC_WORLD_MAP, NULL);
         return;
     }
 
@@ -3738,6 +3743,13 @@ void CGInterface::HandleEscape()
         OnWndToggled(m_windows.FindValueByKey(WND_SYSTEM_MENU, true));
         return;
     }
+    CNIFWnd* pNewMap=g_NInterfaceResource.GetInterface(NIF_WORLD_MAP);
+    if (pNewMap && pNewMap->IsVisible())
+    {
+        pNewMap->SetVisible(0);
+        OnWndToggled(pNewMap);
+        return;
+    }
     if ( CUIWindowSwitch::Instance().bOldWorldMap )
     {
         if ( GetWorldMapWnd() && GetWorldMapWnd()->IsVisible() )
@@ -3746,12 +3758,6 @@ void CGInterface::HandleEscape()
             OnWndToggled(GetWorldMapWnd());
             return;
         }
-    }
-    else if ( g_NInterfaceResource.GetInterface(NIF_WORLD_MAP)->IsVisible() )
-    {
-        g_NInterfaceResource.GetInterface(NIF_WORLD_MAP)->SetVisible(0);
-        OnWndToggled(g_NInterfaceResource.GetInterface(NIF_WORLD_MAP));   // the twin 0x79AB80
-        return;
     }
     if ( CIFWnd* pWnd = m_windows.FindValueByKey(WND_SKILL_WITHDRAWAL, true) )
     {
@@ -7668,6 +7674,8 @@ void CGInterface::CloseInterfaceWindows()
     }
 
     OnEscapeCloseWnds();
+    if (CNIFWnd* pMap=g_NInterfaceResource.GetInterface(NIF_WORLD_MAP))
+        pMap->SetVisible(0);
     static_cast<CIFMagicStateBoard*>(m_windows.FindValueByKey(WND_MAGIC_STATE_22, true))->ClearMagicStates(0);
     static_cast<CIFDelayGaugeBoard*>(m_windows.FindValueByKey(WND_DELAY_GAUGE, true))->ClearDelays();
     static_cast<CIFPlayerMiniInfo*>(m_windows.FindValueByKey(WND_PLAYER_MINI_INFO, true))->StopHwanAnimation();

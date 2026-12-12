@@ -13,13 +13,15 @@ class CIFMessageBox;
 class CIFHelperBubbleWindow;
 class CIGIDObject;
 class CWorldMap_MapInfo;
+class CWorldMap_DungeonMapInfo;
+class CIFVerticalSpinCtrl;
 struct SMapOverlay;           // SMapOverlay.h
 struct SMapMarker;            // SMapMarker.h
 struct SEventZoneRecord;
 struct SStructNameRecord;
 
 // CIFWorldMap (RTTI .?AVCIFWorldMap@@, source IFWorldMap.cpp): the older (CIF) world map window, the
-// sibling of CNIFWorldMap without dungeon maps, custom overlays, guild marks or the guide panel: the
+// sibling of CNIFWorldMap without custom overlays, guild marks or the guide panel: the
 // world overview (33 x 11 tiles map_world_<x>x<z>.ddj), the local and fortress maps (one picture),
 // the markers (player, party, training camp, quest NPCs, hunting points, fortress structures, gates,
 // destinations) and the overlays of worldmap_localinfo.txt. sizeof 0x99C0 (the factory CreateObject
@@ -59,6 +61,7 @@ public:
     {
         MAP_MODE_WORLD = 0,
         MAP_MODE_LOCAL = 1,
+        MAP_MODE_DUNGEON = 2,
     };
     // Timers.
     enum
@@ -184,6 +187,11 @@ public:
     void DrawHuntingPointMarkers();
     // 0x693520: the map picture (one picture or the world overview tiles).
     void DrawMapTiles();
+    void DrawPlayerMarker();
+    void DrawDungeonTiles();
+    bool SelectDungeon(DWORD mapId);
+    void ClearDungeon();
+    void OnDungeonFloorChanged(const MSG*, HWND);
     // 0x693660: the icon overlays, then the text overlays.
     void DrawMapOverlays();
     // 0x6937E0: the four window edge corners.
@@ -274,7 +282,8 @@ public:
     float                       m_fPlayerAngle;             // +0x97EC its yaw - PI / 2
     int                         m_nSizeMode;                // +0x97F0 SIZE_* (ctor 0)
     int                         m_nMapMode;                 // +0x97F4 MAP_MODE_* (ctor 0)
-    DWORD                       m_dw97F8;                   // +0x97F8 (ctor 0)
+    struct SDungeonView;
+    SDungeonView*               m_pDungeonView;             // +0x97F8 (was unused)
     RECT                        m_rcViewport;               // +0x97FC {x, y, cx, cy} (UpdateViewport)
     int                         m_nMapLeft;                 // +0x980C the world X / Z the map picture covers (SelectMap)
     int                         m_nMapTop;                  // +0x9810
@@ -316,6 +325,7 @@ private:
 };
 
 C_ASSERT(sizeof(CIFWorldMap) == 0x99C0);
+C_ASSERT(offsetof(CIFWorldMap, m_pDungeonView) == 0x97F8);
 C_ASSERT(offsetof(CIFWorldMap, m_bMapInitialized)      == 0x7BC);
 C_ASSERT(offsetof(CIFWorldMap, m_ptPrevCursor)         == 0x7C0);
 C_ASSERT(offsetof(CIFWorldMap, m_ptCursor)             == 0x7C8);

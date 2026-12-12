@@ -1,6 +1,8 @@
 #include "Landscape/MapEngine/SWorld.h"          // g_World, ComputeRegionPositionDelta (first: winsock2.h)
 #include "NavMesh_new/RegionManagerBody.h"      // SNavCallBack (the event zones' objects)
 #include "CNIFWorldMap.h"
+#include "CIFWorldMap.h"
+#include "CUIWindowSwitch.h"
 #include "CNIFWorldMapGuide.h"
 #include "CWorldMapGuideData.h"
 #include "CNIFVerticalSpinButtonCtrl.h"
@@ -723,6 +725,19 @@ char CNIFWorldMap::OnMapButtonUp(int x, int y)
                 continue;
             if ( dwLink <= (DWORD)DUNGEON_MAP_ID_FIRST )
                 SelectMap(1, dwLink);
+            else if ( CUIWindowSwitch::Instance().bOldWorldMap &&
+                      GetClassMetadataAddress() == &g_CNIFWorldMapRuntimeClass )
+            {
+                CIFWorldMap* pClassic = static_cast<CIFWorldMap*>(g_pCGInterface->GetWorldMapWnd());
+                if ( !pClassic || !pClassic->IsVisible() )
+                {
+                    g_pCGInterface->ToggleWorldMapGuide();
+                    pClassic = static_cast<CIFWorldMap*>(g_pCGInterface->GetWorldMapWnd());
+                }
+                if ( pClassic && pClassic->SelectDungeon(dwLink) )
+                    SetVisible(0);
+                break;
+            }
             else
                 SelectDungeonMap(dwLink);
             CenterOnPlayer();
@@ -808,6 +823,10 @@ SMapMarker* CNIFWorldMap::FindPressedMarkerAt(LList<SMapMarker*>::Type* pList, i
 // slot 23 (0x624550)
 int CNIFWorldMap::SetVisible(unsigned char bVisible)
 {
+    if ( bVisible && CUIWindowSwitch::Instance().bOldWorldMap &&
+         GetClassMetadataAddress() == &g_CNIFWorldMapRuntimeClass )
+        return CNIFWnd::SetVisible(0);
+
     if ( bVisible )
     {
         // The map at the player's position; a different map or mode initialises the map again.
@@ -3485,27 +3504,16 @@ DWORD CNIFWorldMap::FindDungeonMapForRegion(WORD wRegion)
 // 0x6143B0
 DWORD CNIFWorldMap::FindDungeonFloorMap(DWORD dwMapId, int nFloor)
 {
-    // The code name of the dungeon map dwMapId (the last match) ...
-    LWString strCodeName;
-    const int nEnd = g_GlobalDataManager.GetDungeonMapCount() + kDungeonMapIdFirst;
-    for ( int nMapId = kDungeonMapIdFirst; nMapId < nEnd; ++nMapId )
+    CWorldMap_DungeonMapInfo* current = g_GlobalDataManager.FindDungeonMapInfo(dwMapId);
+    if (!current)
+        return 0;
+    const LWString& dungeonName = current->GetData()->strNameCode;
+    const LMap<DWORD, CWorldMap_DungeonMapInfo*>::Type& maps = g_GlobalDataManager.m_mapWorldMapDungeonInfo;
+    for (LMap<DWORD, CWorldMap_DungeonMapInfo*>::Type::const_iterator it = maps.begin(); it != maps.end(); ++it)
     {
-        CWorldMap_DungeonMapInfo* pInfo = g_GlobalDataManager.FindDungeonMapInfo(nMapId);
-        if ( !pInfo )
-            return 0;
-        if ( (DWORD)pInfo->GetData()->nID == dwMapId )
-            strCodeName = pInfo->GetData()->strNameCode;
-    }
-    // ... then the map of the same code name on floor nFloor (byType: the floor of a dungeon map).
-    for ( int nMapId = kDungeonMapIdFirst;
-          nMapId < g_GlobalDataManager.GetDungeonMapCount() + kDungeonMapIdFirst; ++nMapId )
-    {
-        CWorldMap_DungeonMapInfo* pInfo = g_GlobalDataManager.FindDungeonMapInfo(nMapId);
-        if ( !pInfo )
-            return 0;
-        const SWorldMapDungeonData* pDungeon = pInfo->GetData();
-        if ( strCodeName == pDungeon->strNameCode && nFloor == pDungeon->byType )
-            return pDungeon->nID;
+        const SWorldMapDungeonData& floor = *it->second->GetData();
+        if (floor.byType == nFloor && floor.strNameCode == dungeonName)
+            return it->first;
     }
     return 0;
 }
