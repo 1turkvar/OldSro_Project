@@ -846,7 +846,10 @@ void CGame::OnUnhandledMsg(CMsg* pMsg)
             break;
         }
         case 0x34BB:
-            GameMsg_34BB_SpawnMonster(pMsg);
+            if (g_dwShardManagerSession && pMsg->GetSessionID() == g_dwShardManagerSession)
+                GameMsg_34BB_SpawnMonster(pMsg);
+            else
+                pMsg->SkipRemaining();
             break;
         case 0x34D2:
             GetSingleton_CBattleArenaManager()->OnMsg34D2(pMsg);

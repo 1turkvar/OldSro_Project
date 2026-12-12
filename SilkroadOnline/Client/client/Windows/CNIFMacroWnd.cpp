@@ -173,12 +173,76 @@ namespace
         return 0;
     }
 
-    enum { MACRO_HOVER_ENTER = 0x4009, MACRO_HOVER_LEAVE = 0x400A, SKILL_DRAG_THRESHOLD = 3 };
+    enum { MACRO_HOVER_ENTER = 0x4009, MACRO_HOVER_LEAVE = 0x400A, ICON_DRAG_THRESHOLD = 3 };
 
-    class CNIFMacroSkillCell : public CNIFStatic
+    class CNIFMacroDragCell : public CNIFStatic
     {
     public:
-        CNIFMacroSkillCell() : m_skill(0), m_startX(0), m_startY(0) {}
+        CNIFMacroDragCell() : m_startX(0), m_startY(0), m_firstRelease(false), m_moved(false) {}
+
+        virtual int SetVisible(unsigned char visible)
+        {
+            if (!visible && s_pDragWindow==this)
+                SetDragWindow(NULL);
+            return CNIFStatic::SetVisible(visible);
+        }
+
+        virtual int StubReturnZero30(int, int x, int y)
+        {
+            if (!m_primaryTextureName.empty() && !s_pDragWindow && !GetCaptureWindow())
+            {
+                m_startX=x;
+                m_startY=y;
+                m_firstRelease=true;
+                m_moved=false;
+                SetDragWindow(this);
+            }
+            return 1;
+        }
+
+        virtual char RejectMessageArgument(const MSG* message)
+        {
+            const UINT event=message->message;
+            if (event==WM_MOUSEMOVE && m_firstRelease &&
+                (abs(message->pt.x-m_startX)>=ICON_DRAG_THRESHOLD ||
+                 abs(message->pt.y-m_startY)>=ICON_DRAG_THRESHOLD))
+                m_moved=true;
+
+            if (event==WM_LBUTTONUP)
+            {
+                const bool drop=!m_firstRelease || m_moved ||
+                    abs(message->pt.x-m_startX)>=ICON_DRAG_THRESHOLD ||
+                    abs(message->pt.y-m_startY)>=ICON_DRAG_THRESHOLD;
+                m_firstRelease=false;
+                if (drop)
+                {
+                    SetDragWindow(NULL);
+                    DropAt(message->pt.x,message->pt.y);
+                }
+                return 1;
+            }
+            if (event==WM_RBUTTONDOWN || (event==WM_KEYDOWN && message->wParam==VK_ESCAPE))
+            {
+                SetDragWindow(NULL);
+                return 1;
+            }
+            return event==WM_LBUTTONDOWN || event==WM_LBUTTONDBLCLK;
+        }
+
+    protected:
+        virtual void DropAt(int x, int y)=0;
+
+    private:
+        int m_startX;
+        int m_startY;
+        bool m_firstRelease;
+        bool m_moved;
+    };
+
+    class CNIFMacroSkillCell : public CNIFMacroDragCell
+    {
+    public:
+        CNIFMacroSkillCell() : m_skill(0) {}
         virtual ~CNIFMacroSkillCell() { HideDetails(); }
         static CNIFMacroSkillCell* CreateObject()
         {
@@ -213,14 +277,8 @@ namespace
         virtual int SetVisible(unsigned char visible)
         {
             if (!visible)
-            {
                 HideDetails();
-                if (s_pDragWindow==this)
-                    SetDragWindow(NULL);
-                if (IsCapture())
-                    ReleaseCapture();
-            }
-            return CNIFStatic::SetVisible(visible);
+            return CNIFMacroDragCell::SetVisible(visible);
         }
 
         virtual void OnWndMessage(const MSG* message)
@@ -236,45 +294,18 @@ namespace
         virtual int StubReturnZero30(int, int x, int y)
         {
             CNIFMacroWnd* owner=static_cast<CNIFMacroWnd*>(GetParent());
-            if (m_skill && !owner->IsRunning() && !s_pDragWindow)
+            if (!m_skill || !owner->IsRunning())
             {
-                m_startX=x;
-                m_startY=y;
                 HideDetails();
-                SetCapture();
+                return CNIFMacroDragCell::StubReturnZero30(0,x,y);
             }
             return 1;
         }
 
-        virtual int StubReturnZero35(int, int x, int y)
+        virtual void DropAt(int x, int y)
         {
-            if (IsCapture() && (abs(x-m_startX)>=SKILL_DRAG_THRESHOLD || abs(y-m_startY)>=SKILL_DRAG_THRESHOLD))
-            {
-                ReleaseCapture();
-                SetDragWindow(this);
-            }
-            return 1;
-        }
-
-        virtual int StubReturnZero29(int, int x, int y)
-        {
-            if (IsCapture())
-            {
-                ReleaseCapture();
+            if (m_skill)
                 static_cast<CNIFMacroWnd*>(GetParent())->DropSkill(this,x,y);
-            }
-            return 1;
-        }
-
-        virtual char RejectMessageArgument(const MSG* message)
-        {
-            if (message->message==WM_LBUTTONUP)
-            {
-                static_cast<CNIFMacroWnd*>(GetParent())->DropSkill(this,message->pt.x,message->pt.y);
-                SetDragWindow(NULL);
-                return 1;
-            }
-            return CNIFStatic::RejectMessageArgument(message);
         }
 
         virtual char DefaultReject(CGWnd* source, int, int)
@@ -391,8 +422,6 @@ namespace
         }
 
         DWORD m_skill;
-        int m_startX;
-        int m_startY;
         static DWORD s_detailsOwnerId;
     };
     DWORD CNIFMacroSkillCell::s_detailsOwnerId=0;
@@ -669,7 +698,7 @@ namespace
         label.SetText(value);
     }
 
-    class CNIFMacroPotionCell : public CNIFStatic
+    class CNIFMacroPotionCell : public CNIFMacroDragCell
     {
     public:
         static CNIFMacroPotionCell* CreateObject()
@@ -687,6 +716,10 @@ namespace
         }
         virtual void* GetClassMetadataAddress();
         virtual int GetClassMetadataValue();
+        virtual void DropAt(int x, int y)
+        {
+            static_cast<CNIFMacroWnd*>(GetParent())->DropPotionItem(this,x,y);
+        }
         virtual char DefaultReject(CGWnd* source, int, int)
         {
             static_cast<CNIFMacroWnd*>(GetParent())->AssignPotionItem(GetControlId(),source);

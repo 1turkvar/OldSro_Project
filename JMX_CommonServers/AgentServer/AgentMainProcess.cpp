@@ -327,6 +327,14 @@ void CAgentMainProcess::Dispatch(CMsg* pMsg, DWORD dwRelayID, DWORD dwContext,
         pMassive = NULL;
         dwSessionID = pMsg->m_dwSessionID;
     }
+    // This opcode is reserved for server-to-server spawn messages.
+    if (wOpcode == 0x34BB && (!dwSessionID || !ServerCordMap_FindBySession(dwSessionID)))
+    {
+        if (pMsg)
+            pMsg->SkipRemaining();
+        // The massive-message receiver owns the assembled message.
+        return;
+    }
     if (dwSessionID && g_pSelfBody && g_pSelfBody->nState == 5)
     {
         bool bCheckCord;

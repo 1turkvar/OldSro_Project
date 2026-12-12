@@ -1,5 +1,6 @@
 #include "SR_GameServer/Bless_AvatarItemWithNPC.h"
 
+#include <algorithm>
 #include <stdlib.h>
 
 #include "BSLib/BSDebug.h"
@@ -159,7 +160,7 @@ WORD CBless_AvatarItemWithNPC::BlessItem(DWORD* /*pdwFlags*/)
         LogPrintf(0x2000001, "Item's MagParamNum(%d) is out of range", byMagParamNum);
         BSAssertFail();
     }
-    if (byMagParamNum > pItem->GetMagParamCapacity())
+    if (byMagParamNum >= 12 || byMagParamNum >= pItem->GetMagParamCapacity())
         return BLESS_AVATAR_ERR_MAX;
     std::string strName;
     strName.assign(m_strText, 0, std::string::npos);
@@ -175,56 +176,44 @@ WORD CBless_AvatarItemWithNPC::BlessItem(DWORD* /*pdwFlags*/)
         return BLESS_AVATAR_ERR_NO_OPTION;
     }
     int nDegree = pItem->GetDegree();
-    if (!GameRef_GetMagicOpt().IsApplicableByName(strName,
-                                                  pItem->GetRecord()->m_pRefObj))
+    const RefObjCommonRow* pRefObj = pItem->GetRecord()->m_pRefObj;
+    if (!pRefObj || pRefObj->Country >= MAGOPT_EACH_LEVEL_TABLE_COUNT
+        || !GameRef_GetMagicOpt().IsApplicableByName(strName, pRefObj))
     {
         return BLESS_AVATAR_ERR_NO_OPTION;
     }
+    const MagOptEachLevelSlots* pAssigned = RefData_GetMagicOptAssignForItem(pRefObj);
+    if (!pAssigned)
+        return BLESS_AVATAR_ERR_NO_OPTION;
+    const std::vector<RefMagicOptGroupByName*>& vecAllowed =
+        pAssigned->avecGroup[pGroup->bNoPlus != FALSE];
+    if (std::find(vecAllowed.begin(), vecAllowed.end(), pGroup) == vecAllowed.end())
+        return BLESS_AVATAR_ERR_NO_OPTION;
     RefMagicOptLevel* pLevel = MagOptEachLevel_FindByID(pGroup, nDegree);
     if (!pLevel)
         return BLESS_AVATAR_ERR_NO_LEVEL;
 
-    // Unlike the avatar enchantment there is no 'rep' / 'astr' test here.
-    WORD wFoundID = 0;
-    DWORD dwValue = 0;
-    WORD wHigh;
-    int nIndex = pItem->FindMagParamByCode(&wFoundID, pLevel->pDesc->m_dwCode, pLevel->ID,
-                                          &wHigh, &dwValue);
-    WORD wID = nIndex == -1 ? pLevel->ID : wFoundID;
-    DWORD dwCode = pLevel->pDesc->m_dwCode;
-    DWORD dwNew;
-    if (dwCode == MAGPARAM_ATHA || dwCode == MAGPARAM_LUCK || dwCode == MAGPARAM_SOLI ||
-        dwCode == MAGPARAM_ASTR)
+    for (BYTE i = 0; i < byMagParamNum; ++i)
     {
-        dwNew = dwValue + 1;
-        if (dwNew > 6)
-            return BLESS_AVATAR_ERR_MAX;
+        const WORD wExistingID = (WORD)pItem->GetRecord()->MagParam[i];
+        if (pGroup->FindLevelEntryById(wExistingID))
+            return BLESS_AVATAR_ERR_NO_OPTION;
     }
-    else if (dwCode == MAGPARAM_REP)
-    {
-        dwNew = dwValue + 1;
-        if (dwNew > 7)
-            return BLESS_AVATAR_ERR_MAX;
-    }
-    else
-    {
+
+    const DWORD dwCode = pLevel->pDesc->m_dwCode;
+    DWORD dwNew = 1;
+    if (dwCode != MAGPARAM_ATHA && dwCode != MAGPARAM_LUCK && dwCode != MAGPARAM_SOLI &&
+        dwCode != MAGPARAM_ASTR && dwCode != MAGPARAM_REP)
         dwNew = pLevel->pDesc->Random();
-    }
     if (dwNew < 1)
         dwNew = 1;
     else if (dwNew >= BLESS_MAX_PARAM_VALUE)
         dwNew = BLESS_MAX_PARAM_VALUE;
 
-    BOOL bResult = 0;
-    if (nIndex != -1)
-        bResult = pItem->SetMagParam(nIndex, wID, dwNew);
-    else if (byMagParamNum < pItem->GetMagParamCapacity())
-        bResult = pItem->AddMagParam(wID, dwNew);
-    else
-        return (bResult != 1) + 1;
+    const BOOL bResult = pItem->AddMagParam(pLevel->ID, dwNew);
     if (bResult == 1)
     {
-        WORD wLogValue = MAKEWORD((BYTE)dwNew, (BYTE)dwValue);
+        WORD wLogValue = MAKEWORD((BYTE)dwNew, 0);
         DWORD adwCode[12];
         FillAvatarParamCodes(adwCode);
         BYTE byIndex = 0;

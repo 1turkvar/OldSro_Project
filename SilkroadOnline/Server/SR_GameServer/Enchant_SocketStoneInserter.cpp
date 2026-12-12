@@ -534,10 +534,42 @@ WORD CMakeStuff::CheckTarget(CGItem* pItem)
 
 void CGObjPC::OnBlessAvatarItemReq(CMsg* pMsg)
 {
-    std::string strText;
-    BYTE bySlot;
-    pMsg->Read(bySlot);
-    *pMsg >> strText;
+    const BYTE byNpcMenuState = 6; // PC_STATE_MENU in OnNPCTalkReq.
+    const BYTE byAvatarBlessInteraction = 32; // CIF_NPCTalk::FUNC_MAGIC_OPTION.
+    CGObjChar* pNPC = NULL;
+    CGObj* pSelected = NULL;
+    if (GetLifeStateByte(6) == byNpcMenuState && !m_RelationMgr.m_vecRelation.empty())
+        pSelected = GetFirstTarget(this);
+    if (!pSelected || !pSelected->IsNPCNPC() ||
+        FindTarget(pSelected->GetGameID(), &pNPC, 0) != 1 || pNPC != pSelected ||
+        !pNPC->HasInteraction(byAvatarBlessInteraction))
+    {
+        pMsg->SkipRemaining();
+        SendError(MSG_BLESS_AVATAR, BLESS_AVATAR_ERR_FAILED);
+        return;
+    }
+
+    if (pMsg->GetUnreadSize() < sizeof(BYTE) + sizeof(WORD))
+    {
+        pMsg->SkipRemaining();
+        SendError(MSG_BLESS_AVATAR, BLESS_AVATAR_ERR_NO_OPTION);
+        return;
+    }
+    const BYTE bySlot = pMsg->ReadForwardOnly<BYTE>();
+    const WORD wNameLength = pMsg->ReadForwardOnly<WORD>();
+    if (!wNameLength || wNameLength != pMsg->GetUnreadSize())
+    {
+        pMsg->SkipRemaining();
+        SendError(MSG_BLESS_AVATAR, BLESS_AVATAR_ERR_NO_OPTION);
+        return;
+    }
+    std::string strText(wNameLength, '\0');
+    pMsg->ReadBytes(&strText[0], wNameLength);
+    if (strText.find('\0') != std::string::npos)
+    {
+        SendError(MSG_BLESS_AVATAR, BLESS_AVATAR_ERR_NO_OPTION);
+        return;
+    }
     WORD wResult;
     if (!IsInventorySlot(bySlot))
     {

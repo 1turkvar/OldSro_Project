@@ -5,6 +5,7 @@
 
 #include "BSLib/Util/TimeSpan.h"
 #include "BSNet/IBSNet.h"
+#include "ServerFramework/CertArch.h"
 #include "ServerFramework/ServerBody.h"
 #include "ServerFramework/ServerDataExtern.h"
 #include "SR_ShardManager/Guild.h"
@@ -309,9 +310,30 @@ void CMainProcess::OnMsg_B4D1(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
 
 void CMainProcess::OnMsg_34BB(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
 {
-    BYTE byFlag = 0xFF;
-    pMsg->Read(byFlag);
-    UniqueSpawn_BroadcastL3Uniques_34BB(byFlag);
+    if (!pMsg)
+        return;
+
+    const DWORD dwSessionID = pMsg->GetSessionID();
+    SERVER_CORD* pCord = dwSessionID ? ServerCordMap_FindBySession(dwSessionID) : NULL;
+    const SERVER_BODY* pPeer = pCord && g_pSelfBody ? ServerBody_FindSelf(pCord) : NULL;
+    if (!pPeer || !pPeer->pModule || pMsg->GetUnreadSize() != sizeof(BYTE))
+    {
+        pMsg->SkipRemaining();
+        return;
+    }
+
+    const BYTE byFlag = pMsg->ReadForwardOnly<BYTE>();
+    if (pPeer->pShard == g_pSelfBody->pShard
+        && pPeer->pModule == CertModule_FindByName("SR_GameServer") && byFlag <= 1)
+    {
+        UniqueSpawn_BroadcastL3Uniques_34BB(byFlag);
+    }
+    else if (byFlag == 0 && g_pSelfBody->pDivision
+             && pPeer->wID == g_pSelfBody->pDivision->wGlobalManagerID
+             && pPeer->pModule == CertModule_FindByName("GlobalManager"))
+    {
+        UniqueSpawn_BroadcastL3Uniques_34BB(byFlag);
+    }
 }
 
 void CMainProcess::OnMsg_3CF1(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
