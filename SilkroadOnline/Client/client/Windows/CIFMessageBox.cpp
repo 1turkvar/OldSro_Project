@@ -962,19 +962,28 @@ void CIFMessageBox::AcceptMessageBox()
 // 0x63B9A0
 void CIFMessageBox::OnButtonToggleInterface()
 {
-    m_nAnswer = 3;
     if ( !g_pCGInterface )
         return;
-    SetVisible(0);
-    if ( CGWnd* pWorldMap = g_pCGInterface->GetWorldMapWnd() )
+
+    CGWnd* pWorldMap = g_pCGInterface->GetWorldMapWnd();
+    if ( !pWorldMap )
     {
-        pWorldMap->SetVisible(1);
-        if ( CUIWindowSwitch::Instance().bOldWorldMap )
-            static_cast<CIFWorldMap*>(pWorldMap)->SetDestinationMode(WORLDMAP_DESTINATION_MODE, m_nMsgType);
-        else
-            static_cast<CNIFWorldMap*>(pWorldMap)->SetDestinationMode(WORLDMAP_DESTINATION_MODE, m_nMsgType);
-        pWorldMap->RequestTailReorder();
+        // The classic map is created on demand, just like the NIF resource.
+        g_pCGInterface->ToggleWorldMapGuide();
+        pWorldMap = g_pCGInterface->GetWorldMapWnd();
+        if ( !pWorldMap )
+            return;
     }
+
+    m_nAnswer = 3;
+    SetVisible(0);
+    if ( !pWorldMap->IsVisible() )
+        pWorldMap->SetVisible(1);
+    if ( CUIWindowSwitch::Instance().bOldWorldMap )
+        static_cast<CIFWorldMap*>(pWorldMap)->SetDestinationMode(WORLDMAP_DESTINATION_MODE, m_nMsgType);
+    else
+        static_cast<CNIFWorldMap*>(pWorldMap)->SetDestinationMode(WORLDMAP_DESTINATION_MODE, m_nMsgType);
+    pWorldMap->RequestTailReorder();
 }
 
 // 0x644510
