@@ -187,8 +187,11 @@ void XTrap_BroadcastStep1()
         BYTE byType = 1;
         pMsg->WriteBytes(&byType, 1);
         pMsg->WriteBytes(abChallenge, sizeof(abChallenge));
-        g_pBSNet->SendMsg(pUser->dwSessionID, pMsg);
+        const int sendResult = g_pBSNet->SendMsg(pUser->dwSessionID, pMsg);
         g_pBSNet->ReleaseMsg(pMsg);
+        XTrap_WriteAdminLog("[Step1] JID=%lu SessionID=%lu Bytes=%u Step1Result=0x%08lX SendResult=%d",
+                            pUser->dwJID, pUser->dwSessionID, (unsigned int)(1 + sizeof(abChallenge)),
+                            dwResult, sendResult);
 #ifdef AGENT_XTRAP_DETECTION_OFF
         (void)dwResult;
         (void)dwPrevXTrapTick;
@@ -215,7 +218,7 @@ void XTrap_BroadcastStep1()
                   pUser->strID.c_str(), dwResult, pUser->dwJID, strIP.c_str());
         XTrap_WriteAdminLog(
             "[HackDetect] UserID=%s JID=%lu SessionID=%lu IP=%s Step1Result=0x%08X(%lu) "
-            "XTrapElapsedMs=%lu LastRecvElapsedMs=%lu RecvCount=%lu",
+            "Action=Disconnect XTrapElapsedMs=%lu TrafficWindowAgeMs=%lu TrafficWindowPacketCount=%lu",
             pUser->strID.c_str(), pUser->dwJID, pUser->dwSessionID, strIP.c_str(),
             dwResult, dwResult, dwXTrapElapsed, dwRecvElapsed, pUser->dwRecvCount);
         listDetected.push_back(pUser);

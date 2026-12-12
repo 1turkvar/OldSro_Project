@@ -1,6 +1,7 @@
 #include "Launcher/StdAfx.h"
 
 #include "Launcher/BSClientDlg.h"
+#include "ClientInstanceOptions.h"
 
 #include <shellapi.h>
 #include <stdarg.h>
@@ -234,16 +235,19 @@ BOOL CBSClientDlg::OnInitDialog()
     SetIcon(m_hIcon, TRUE);
     SetIcon(m_hIcon, FALSE);
 
-    HANDLE hClientMutex = CreateMutexA(NULL, FALSE, "Silkroad Client");
-    if (GetLastError() == ERROR_ALREADY_EXISTS)
+    if (!ClientInstanceOptions::bAllowMultiClient)
     {
-        LString strText("Silkroad is already executed!!", 30);
-        MessageBox(strText.c_str(), "Silkroad Online", 0);
-        ReleaseAll();
-        theApp.ExitInstance();
-        exit(0);
+        HANDLE hClientMutex = OpenMutexA(SYNCHRONIZE, FALSE, ClientInstanceOptions::szClientMutex);
+        if (hClientMutex)
+        {
+            CloseHandle(hClientMutex);
+            LString strText("Silkroad is already executed!!", 30);
+            MessageBox(strText.c_str(), "Silkroad Online", 0);
+            ReleaseAll();
+            theApp.ExitInstance();
+            exit(0);
+        }
     }
-    CloseHandle(hClientMutex);
 
     HANDLE hLauncherMutex = CreateMutexA(NULL, FALSE, "Silkroad Online Launcher");
     if (GetLastError() == ERROR_ALREADY_EXISTS)

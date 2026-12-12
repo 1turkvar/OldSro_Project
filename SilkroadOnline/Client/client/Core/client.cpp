@@ -1,4 +1,5 @@
 #include "client.h"
+#include "ClientInstanceOptions.h"
 #include <mmsystem.h>                           // timeGetTime
 #include <dbghelp.h>                            // MINIDUMP_EXCEPTION_INFORMATION (before BSDebug.h)
 #include "BSLib/BSDebug.h"                      // BSDebugSet*, BSDebugOutput, BSDebugLoadDbgHelp, g_pfnMiniDumpWriteDump
@@ -206,11 +207,13 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
     LoadStringA(hInstance, IDS_APP_TITLE, s_szTitle, 100);
     LoadStringA(hInstance, IDC_CLIENT, s_szWindowClass, 100);
 
-    // One client at a time: a second start brings the running one to the front. (The original also
-    // passes three banner lines to a stripped logger, 0x49D620.)
-    CreateMutexA(NULL, FALSE, "Silkroad Client");
-    if ( GetLastError() == ERROR_ALREADY_EXISTS )
+    // Keep the presence marker for launchers and clients built in single-client mode.
+    HANDLE hClientMutex = CreateMutexA(NULL, FALSE, ClientInstanceOptions::szClientMutex);
+    const DWORD dwClientMutexResult = GetLastError();
+    if ( !ClientInstanceOptions::bAllowMultiClient && hClientMutex &&
+         dwClientMutexResult == ERROR_ALREADY_EXISTS )
     {
+        CloseHandle(hClientMutex);
         HWND hRunning = FindWindowA(s_szWindowClass, s_szTitle);
         if ( hRunning )
             SetForegroundWindow(hRunning);
@@ -235,7 +238,11 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
 
     MyRegisterClass(hInstance);
     if ( !InitInstance(hInstance, nCmdShow) )
+    {
+        if ( hClientMutex )
+            CloseHandle(hClientMutex);
         return 0;
+    }
 
     HACCEL hAccelTable = LoadAcceleratorsA(hInstance, MAKEINTRESOURCEA(IDC_CLIENT));
     g_Game.Initialize(0);
@@ -275,6 +282,8 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
         delete s_logQueue.Pop();
     MsgHooker_Shutdown();
     ClientLog_Shutdown();
+    if ( hClientMutex )
+        CloseHandle(hClientMutex);
     return (int)msg.wParam;
 }
 

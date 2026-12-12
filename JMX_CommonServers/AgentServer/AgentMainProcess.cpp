@@ -1102,10 +1102,19 @@ void CAgentMainProcess::OnMsg_2113(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
 {
     sUser* pUser = g_UserManager.Find(pMsg->m_dwSessionID);
     AGENT_XTRAP_PACKET answer;
-    answer.abData[0] = 0;
-    memset(answer.abData + 1, 0, XTRAP_PACKET_SIZE);
+    const unsigned int payloadSize = pMsg->GetUnreadSize();
     if (!pUser)
+    {
+        XTrap_WriteAdminLog("[ResponseRejected] SessionID=%lu Bytes=%u Reason=UnknownSession",
+                            pMsg->m_dwSessionID, payloadSize);
         return;
+    }
+    if (payloadSize != 1 + sizeof(answer))
+    {
+        XTrap_WriteAdminLog("[ResponseRejected] JID=%lu SessionID=%lu Bytes=%u Expected=%u Reason=InvalidSize",
+                            pUser->dwJID, pUser->dwSessionID, payloadSize, (unsigned int)(1 + sizeof(answer)));
+        return;
+    }
     BYTE byType = 0;
     *pMsg >> byType;
     if (byType != 2)
@@ -1119,14 +1128,15 @@ void CAgentMainProcess::OnMsg_2113(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
         return;
     }
     *pMsg >> answer;
-    if (answer.abData[0] == 2)
+    if (answer.abData[0] != 2)
     {
-        DWORD dwStep3 = g_pfnXTrap_CS_Step3(pUser->abXTrapSession, answer.abData + 1);
-        if (dwStep3)
-        {
-            XTrap_WriteAdminLog("[Step3Error] UserID=%s JID=%lu SessionID=%lu Step3Result=0x%08X(%lu)",
-                                pUser->strID.c_str(), pUser->dwJID, pUser->dwSessionID,
-                                dwStep3, dwStep3);
-        }
+        XTrap_WriteAdminLog("[ResponseRejected] JID=%lu SessionID=%lu Bytes=%u Step=%u Reason=InvalidStep",
+                            pUser->dwJID, pUser->dwSessionID, payloadSize, (unsigned int)answer.abData[0]);
+        return;
     }
+    const DWORD elapsedMs = GetTickCount() - pUser->dwXTrapTick;
+    const DWORD dwStep3 = g_pfnXTrap_CS_Step3(pUser->abXTrapSession, answer.abData + 1);
+    XTrap_WriteAdminLog("[%s] JID=%lu SessionID=%lu Bytes=%u ChallengeAgeMs=%lu Step3Result=0x%08lX",
+                        dwStep3 ? "Step3Error" : "Step3OK", pUser->dwJID, pUser->dwSessionID,
+                        payloadSize, elapsedMs, dwStep3);
 }

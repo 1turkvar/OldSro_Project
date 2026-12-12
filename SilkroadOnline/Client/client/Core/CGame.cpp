@@ -1,5 +1,4 @@
 #include "NavMesh_new/RegionManagerBody.h"      // g_pRegionManager (winsock2.h before windows.h)
-#include "XTrapClient.h"   // XTrap_CS_Step2 (0xB78FD0, the anti-cheat challenge)
 #include "AnimationSetNames.h"            // g_aAnimationSetNames (0x00EC6280)
 #include "CGame.h"
 #include "NumberFormat.h"   // FormatUnsignedNumber (0xBAA2A0)
@@ -920,35 +919,26 @@ char CGame::PumpClientMessages()
             ReleaseMessageStream(pMsg);
             return 1;
 
-        case 0x2113:   // the anti-cheat challenge: answer it with the module's response
+        case 0x2113:
         {
+            const int payloadSize = pMsg->m_nWritten - pMsg->m_nRead;
+            const int expectedSize = 2 + 0x400;
             BYTE byKind = 0;
-            BYTE abBlock[1 + 0x400];   // [0] the block kind, then 1024 bytes
-            BYTE abResponse[0x80];
-            memset(abBlock, 0, sizeof(abBlock));
-            memset(abResponse, 0, sizeof(abResponse));
-            pMsg->ReadBytes(&byKind, 1);
-            if ( byKind != 1 )
-                break;
-            pMsg->ReadBytes(&abBlock[0], 1);
-            pMsg->ReadBytes(&abBlock[1], 0x400);
-            if ( abBlock[0] != 1 )
-                break;
-            XTrap_CS_Step2(&abBlock[1], abResponse, 19);   // 0xB78FD0
-            abBlock[0] = 2;
-            memset(&abBlock[1], 0, 0x400);
-            memcpy(&abBlock[1], abResponse, sizeof(abResponse));
-            if ( BeginNetRequest(0x2113, FALSE) )
+            BYTE byStep = 0;
+            if ( payloadSize >= 2 )
             {
-                CMsgStreamBuffer reply(0x2113);
-                reply.BeginWrite();
-                byKind = 2;
-                reply.WriteBytes(&byKind, 1);
-                reply.WriteBytes(&abBlock[0], 1);
-                reply.WriteBytes(&abBlock[1], 0x400);
-                reply.BeginRead();
-                SendNetMessage(&reply);
+                pMsg->ReadBytes(&byKind, 1);
+                pMsg->ReadBytes(&byStep, 1);
             }
+            if ( payloadSize != expectedSize || byKind != 1 || byStep != 1 )
+                ClientLog_Write(CLOG_WARN, "XTRAP",
+                    "Invalid challenge opcode=0x2113 bytes=%d expected=%d kind=%u step=%u",
+                    payloadSize, expectedSize, (unsigned)byKind, (unsigned)byStep);
+            else
+                ClientLog_Write(CLOG_ERR, "XTRAP",
+                    "Challenge received opcode=0x2113 bytes=%d kind=1 step=1, Step2 unavailable: XTrap client library is not linked",
+                    payloadSize);
+            pMsg->m_nRead = pMsg->m_nWritten;
             break;
         }
 
