@@ -5195,8 +5195,13 @@ void CGObjPC::OnMasteryReq(CMsg* pMsg)
 
 void CGObjPC::OnBerserkReq(CMsg* pMsg)
 {
-    BYTE byKind;
-    *pMsg >> byKind;
+    if (pMsg->GetUnreadSize() != sizeof(BYTE))
+    {
+        pMsg->SkipRemaining();
+        SendError(MSG_BERSERK_ACK, 3);
+        return;
+    }
+    const BYTE byKind = pMsg->ReadForwardOnly<BYTE>();
     if (GetBodyMode() == BODY_MODE_BERSERK)
     {
         SendError(MSG_BERSERK_ACK, 4);
