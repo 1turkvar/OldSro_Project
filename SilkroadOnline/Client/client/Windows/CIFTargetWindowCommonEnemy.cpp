@@ -30,6 +30,19 @@ namespace
     const int NAME_WIDTH_NO_GAUGE   = 162;
     const int NAME_HEIGHT           = 12;
 
+    const RECT DEFAULT_GEM_RECT = { 8, 5, 20, 20 }; // iftw_commonenemy.txt
+    const RECT MONSTER_GEM_RECT = { 10, 4, 22, 22 }; // Fits the ring in the monster frame.
+
+    void PlaceGem(CIFWnd* pPage, CIFWnd* pGem, const RECT& bounds)
+    {
+        if ( !pGem )
+            return;
+        RECT page;
+        pPage->GetRect(&page);
+        pGem->MoveTo(page.left + bounds.left, page.top + bounds.top);
+        pGem->SetExtentAlias(bounds.right, bounds.bottom);
+    }
+
     // The health of pCharactor as a fill (no guard against a zero maximum).
     float HealthRatio(CICharactor* pCharactor)
     {
@@ -127,6 +140,7 @@ void CIFTargetWindowCommonEnemy::SetTarget(DWORD dwTargetId)
     CICharactor* pCharactor = static_cast<CICharactor*>(pObject);
     m_pHealthGauge->m_fTarget = HealthRatio(pCharactor);
     m_pHealthGauge->m_fCurrent = m_pHealthGauge->m_fTarget;
+    CIFWnd* pGem = m_resource.FindValueByKey(CONTROL_ICON, true);
 
     if ( !pObject->IsKindOf(&g_CICNPCRuntimeClass) )
     {
@@ -136,6 +150,7 @@ void CIFTargetWindowCommonEnemy::SetTarget(DWORD dwTargetId)
             // A monster.
             SetUVRect(0.530273f, 0.0f, 0.72168f, 0.0f, 0.72168f, 0.0996094f, 0.530273f, 0.0996094f);
             SetExtentAlias(FRAME_WIDTH, FRAME_HEIGHT);
+            PlaceGem(this, pGem, MONSTER_GEM_RECT);
             m_pHealthGauge->SetVisible(1);
             m_pHealthGauge->SetExtentAlias(GAUGE_WIDTH, GAUGE_HEIGHT);
             m_pName->SetExtentAlias(NAME_WIDTH, NAME_HEIGHT);
@@ -143,12 +158,14 @@ void CIFTargetWindowCommonEnemy::SetTarget(DWORD dwTargetId)
         }
         // A pet: no gauge.
         SetUVRect(0.492187f, 0.716796f, 0.722656f, 0.716796f, 0.722656f, 0.785156f, 0.492187f, 0.785156f);
+        PlaceGem(this, pGem, DEFAULT_GEM_RECT);
     }
     else
     {
         // An NPC; a bionic 1 / 2 / 2 one has no gauge.
         SetUVRect(0.723633f, 0.220703f, 0.954102f, 0.220703f, 0.954102f, 0.320313f, 0.723633f, 0.320313f);
         SetExtentAlias(FRAME_WIDTH, FRAME_HEIGHT);
+        PlaceGem(this, pGem, DEFAULT_GEM_RECT);
         m_pHealthGauge->SetVisible(1);
         m_pHealthGauge->SetExtentAlias(GAUGE_WIDTH, GAUGE_HEIGHT);
         m_pName->SetExtentAlias(NAME_WIDTH, NAME_HEIGHT);
