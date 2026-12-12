@@ -1,7 +1,10 @@
 #include "SR_GameServer/GCharAutoCommandActor.h"
 
 #include <math.h>
+#include <map>
+#include <queue>
 #include <stdexcept>
+#include <vector>
 
 #include "BSLib/BSDebug.h"
 #include "BSNet/Msg.h"
@@ -24,6 +27,7 @@
 #include <string.h>
 #include "SR_GameServer/GObjMoverByCmd.h"          // Provided by GS20b (branch wt/gs20b)
 #include "NavMesh_new/RegionID.h"
+#include "NavMesh_new/RegionManagerBody.h"
 #include "SR_GameServer/Game.h"
 #include "SR_GameServer/EventArg.h"
 
@@ -1470,6 +1474,251 @@ CGCharAutoNavigator::CGCharAutoNavigator()
 CGCharAutoNavigator::~CGCharAutoNavigator()
 {
     Release();
+}
+
+namespace
+{
+    const float PET_NAV_STEP = 30.0f;
+    const float PET_NAV_GOAL_STEP = 96.0f;
+    const float PET_NAV_SURFACE_TOLERANCE = 8.0f;
+    const unsigned PET_NAV_MAX_NODES = 72;
+    const unsigned PET_NAV_MAX_PROBES = 960;
+
+    Vector3 PetNavOffset(const GOBJ_PLACE& from, const GOBJ_PLACE& to)
+    {
+        Vector3 delta;
+        RegionID::GetOffset(&delta, &to.pos, &from.pos, &from.wRegionID, &to.wRegionID);
+        return delta;
+    }
+
+    bool PetNavProbe(CGObjChar* pPet, const GOBJ_PLACE& from, GOBJ_PLACE& to, unsigned& probes)
+    {
+        if (!g_pRegionManager || !from.dw00 || probes >= PET_NAV_MAX_PROBES ||
+            !RegionID::IsNear(&from.wRegionID, &to.wRegionID))
+            return false;
+        ++probes;
+        GOBJ_PLACE start = from;
+        const GOBJ_PLACE requested = to;
+        // A planning probe must not trigger zone callbacks for the live pet.
+        const DWORD result = g_pRegionManager->ResolveMove(1, pPet->m_dw38, &start, &to, NULL, NULL);
+        const Vector3 difference = PetNavOffset(requested, to);
+        return !(result & 0x10000001) && to.dw00 && to.wRegionID == requested.wRegionID &&
+            difference.x * difference.x + difference.z * difference.z <= 2.25f;
+    }
+
+    bool PetNavSegment(CGObjChar* pPet, const GOBJ_PLACE& from, GOBJ_PLACE& to, unsigned& probes)
+    {
+        // MoveInfo_Write serializes integer coordinates. Check the X/Z we will actually send.
+        to.x = (float)(int)to.x;
+        to.z = (float)(int)to.z;
+        if (!PetNavProbe(pPet, from, to, probes))
+            return false;
+        const Vector3 delta = PetNavOffset(from, to);
+        const float length = (float)sqrt(delta.x * delta.x + delta.z * delta.z);
+        if (length < 1.0f)
+            return true;
+        const float radius = (float)pPet->GetBCRadius();
+        const float sideX = radius * delta.z / length;
+        const float sideZ = -radius * delta.x / length;
+        for (int side = -1; side <= 1; side += 2)
+        {
+            GOBJ_PLACE shoulder = from;
+            shoulder.x += side * sideX;
+            shoulder.z += side * sideZ;
+            RegionID::Normalize(&shoulder.pos, &shoulder.wRegionID);
+            GOBJ_PLACE end = to;
+            end.x += side * sideX;
+            end.z += side * sideZ;
+            RegionID::Normalize(&end.pos, &end.wRegionID);
+            if (!PetNavProbe(pPet, from, shoulder, probes) ||
+                !PetNavProbe(pPet, shoulder, end, probes) ||
+                end.dw04 != to.dw04 || fabs(end.y - to.y) > PET_NAV_SURFACE_TOLERANCE)
+                return false;
+        }
+        return true;
+    }
+
+    bool PetNavReachTarget(CGObjChar* pPet, const GOBJ_PLACE& from, const GOBJ_PLACE& target,
+                           unsigned& probes)
+    {
+        if (!target.dw00)
+            return false;
+        GOBJ_PLACE end = target;
+        return PetNavProbe(pPet, from, end, probes) && end.dw04 == target.dw04 &&
+            fabs(end.y - target.y) <= PET_NAV_SURFACE_TOLERANCE;
+    }
+
+    bool PetNavApproach(CGObjChar* pPet, const GOBJ_PLACE& from, const GOBJ_PLACE& target,
+                        float fStopRange, GOBJ_PLACE& step, unsigned& probes)
+    {
+        const Vector3 delta = PetNavOffset(from, target);
+        const float distance = delta.Length();
+        if (distance > PET_NAV_GOAL_STEP + fStopRange)
+            return false;
+        step = from;
+        if (distance > fStopRange)
+        {
+            const float ratio = (distance - fStopRange) / distance;
+            step.x += delta.x * ratio;
+            step.z += delta.z * ratio;
+            RegionID::Normalize(&step.pos, &step.wRegionID);
+            if (!PetNavSegment(pPet, from, step, probes))
+                return false;
+        }
+        return PetNavReachTarget(pPet, step, target, probes);
+    }
+
+    struct PetNavKey
+    {
+        int x, z;
+        DWORD cell, object;
+        bool operator<(const PetNavKey& other) const
+        {
+            if (x != other.x) return x < other.x;
+            if (z != other.z) return z < other.z;
+            if (cell != other.cell) return cell < other.cell;
+            return object < other.object;
+        }
+    };
+
+    struct PetNavNode
+    {
+        GOBJ_PLACE place;
+        int x, z;
+        size_t firstStep;
+        float cost;
+        bool closed;
+    };
+
+    struct PetNavOpen
+    {
+        size_t index;
+        float score;
+        bool operator<(const PetNavOpen& other) const { return score > other.score; }
+    };
+
+    bool FindPetNavStep(CGObjChar* pPet, const GOBJ_PLACE& start, const GOBJ_PLACE& target,
+                        float fStopRange, GOBJ_PLACE& step)
+    {
+        if (!start.dw00 || !target.dw00 || !RegionID::IsNear(&start.wRegionID, &target.wRegionID))
+            return false;
+
+        unsigned probes = 0;
+        if (PetNavApproach(pPet, start, target, fStopRange, step, probes))
+            return true;
+
+        // A straight long approach can advance one validated leg without searching the grid.
+        const Vector3 delta = PetNavOffset(start, target);
+        const float distance = delta.Length();
+        if (distance > PET_NAV_GOAL_STEP + fStopRange &&
+            PetNavReachTarget(pPet, start, target, probes))
+        {
+            step = start;
+            step.x += delta.x * PET_NAV_GOAL_STEP / distance;
+            step.z += delta.z * PET_NAV_GOAL_STEP / distance;
+            RegionID::Normalize(&step.pos, &step.wRegionID);
+            if (PetNavSegment(pPet, start, step, probes))
+                return true;
+        }
+
+        std::vector<PetNavNode> nodes;
+        std::map<PetNavKey, size_t> index;
+        std::priority_queue<PetNavOpen> open;
+        const PetNavNode root = { start, 0, 0, 0, 0.0f, false };
+        const PetNavKey rootKey = { 0, 0, start.dw00, start.dw04 };
+        const PetNavOpen first = { 0, distance };
+        nodes.push_back(root);
+        index[rootKey] = 0;
+        open.push(first);
+        const int directions[8][2] = { {1,0}, {-1,0}, {0,1}, {0,-1},
+                                        {1,1}, {1,-1}, {-1,1}, {-1,-1} };
+        for (unsigned expanded = 0; !open.empty() && expanded < PET_NAV_MAX_NODES &&
+             probes < PET_NAV_MAX_PROBES;)
+        {
+            const size_t current = open.top().index;
+            open.pop();
+            if (nodes[current].closed)
+                continue;
+            ++expanded;
+            nodes[current].closed = true;
+            const PetNavNode node = nodes[current];
+            if (current && PetNavApproach(pPet, node.place, target, fStopRange, step, probes))
+            {
+                step = nodes[node.firstStep].place;
+                return true;
+            }
+            for (unsigned d = 0; d < 8 && probes < PET_NAV_MAX_PROBES; ++d)
+            {
+                PetNavNode next = node;
+                next.x += directions[d][0];
+                next.z += directions[d][1];
+                next.place.wRegionID = start.wRegionID;
+                next.place.x = start.x + next.x * PET_NAV_STEP;
+                next.place.z = start.z + next.z * PET_NAV_STEP;
+                RegionID::Normalize(&next.place.pos, &next.place.wRegionID);
+                if (!PetNavSegment(pPet, node.place, next.place, probes))
+                    continue;
+
+                const PetNavKey key = { next.x, next.z, next.place.dw00, next.place.dw04 };
+                next.cost += PetNavOffset(node.place, next.place).Length();
+                next.closed = false;
+                const std::pair<std::map<PetNavKey, size_t>::iterator, bool> found =
+                    index.insert(std::make_pair(key, nodes.size()));
+                const size_t nextIndex = found.first->second;
+                next.firstStep = current ? node.firstStep : nextIndex;
+                if (found.second)
+                    nodes.push_back(next);
+                else if (!nodes[nextIndex].closed && next.cost < nodes[nextIndex].cost)
+                    nodes[nextIndex] = next;
+                else
+                    continue;
+                const PetNavOpen candidate = { nextIndex, next.cost + PetNavOffset(next.place, target).Length() };
+                open.push(candidate);
+            }
+        }
+        return false;
+    }
+}
+
+bool CanPetReachTarget(CGObjChar* pPet, const GOBJ_PLACE& from, const GOBJ_PLACE& target)
+{
+    unsigned probes = 0;
+    return PetNavReachTarget(pPet, from, target, probes);
+}
+
+bool CanPetWalkStraight(CGObjChar* pPet, const GOBJ_PLACE& from, GOBJ_PLACE target)
+{
+    unsigned probes = 0;
+    return PetNavSegment(pPet, from, target, probes);
+}
+
+bool MovePetWithNavMesh(CGObjChar* pPet, const GOBJ_PLACE& target, float fStopRange)
+{
+    if (pPet->IsMoving())
+        return true;
+
+    const GOBJ_PLACE& start = pPet->GetPlace();
+    GOBJ_PLACE step;
+    if (!FindPetNavStep(pPet, start, target, fStopRange, step))
+        return false;
+    if (PetNavOffset(start, step).Length() < 1.0f)
+        return true;
+
+    GOBJ_POSITION pos;
+    if (!CMap::FindRegion((DWORD*)pPet->GetWorldID(&pos), step.wRegionID))
+        return false;
+
+    GOBJ_MOVE_INFO move;
+    FillMove(&move, step.wRegionID, &step.pos);
+    CMsg* pMsg = AllocMoveCmd(pPet, FALSE);
+    if (!pMsg)
+        return false;
+    MoveInfo_Write(&move, pMsg, FALSE);
+    if (pPet->m_pCmdSource->PushCmd(pMsg))
+        return true;
+    pMsg->SkipRemaining();
+    pPet->m_pCmdSource->ReleaseCmdMsg(pMsg);
+    return false;
 }
 
 BOOL CGCharAutoNavigator::SetOwner(CGObjChar* pOwner)

@@ -187,7 +187,8 @@ int CAIState_FOLLOW::Update()
 
 int CAIState_FOLLOW::OnCSNM28(DWORD dwParam1, DWORD dwParam2)
 {
-    if (m_pTactics->m_pOwner->IsMoving())
+    CGObjChar* pPet = m_pTactics->m_pOwner;
+    if (pPet->IsMoving() && !pPet->IsSilkPet())
         return 0;
     m_pTactics->ChangeState(AI_STATE_PICKITEM, dwParam1, dwParam2);
     return 1;
@@ -232,6 +233,10 @@ namespace
     const DWORD PICKITEM_APPROACH_TIMEOUT_MS = 15000;
     const DWORD PICKITEM_STORAGE_WAIT_MS = 3000;
     const WORD PICKITEM_CANCELLED = 0x189C;
+    const WORD PICKITEM_NO_PATH = 0x1899;
+    const float PICKITEM_REACH = 10.0f;
+    const float PICKITEM_STOP_RANGE = 6.0f;
+    const float PICKITEM_NAV_MAX_RANGE = 1000.0f;
 }
 
 int CAIState_PICKITEM::Enter(DWORD dwParam1, DWORD dwParam2)
@@ -254,6 +259,8 @@ int CAIState_PICKITEM::Enter(DWORD dwParam1, DWORD dwParam2)
     }
     m_dwItemID = dwParam1;
     m_dwDuration = PICKITEM_APPROACH_TIMEOUT_MS;
+    if (pPet->IsSilkPet() && pPet->IsMoving())
+        pPet->StopMove(pPet->GetMoveAngle(), TRUE);
     m_pTactics->UpdateRunMode(0.0f);
     m_pTactics->SetTimer(8, 500, 0, g_dwAITick, 0);
     return 0;
@@ -279,10 +286,29 @@ int CAIState_PICKITEM::Update()
         return -1;
     }
     AI::CTactics* pTactics = m_pTactics;
-    if (!(AI_GetDistance(pTactics->m_pOwner, pItem) <= 10.0f))
+    CGObjChar* pPet = pTactics->m_pOwner;
+    const bool bSilkPet = pPet->IsSilkPet() != 0;
+    const GOBJ_PLACE& target = pItem->GetPlace();
+    GOBJ_POSITION petWorld, itemWorld;
+    const bool bSameWorld = !bSilkPet || pPet->GetWorldID(&petWorld)->wGameWorldID ==
+        pItem->GetWorldID(&itemWorld)->wGameWorldID;
+    const float fDistance = bSameWorld ? AI_GetDistance(pPet, pItem) : PICKITEM_NAV_MAX_RANGE + 1.0f;
+    if (!(fDistance <= PICKITEM_REACH) ||
+        (bSilkPet && !CanPetReachTarget(pPet, pPet->GetPlace(), target)))
     {
-        pTactics->m_pOwner->m_AutoNavigator.Update();
-        return 0;
+        if (!bSilkPet)
+        {
+            pPet->m_AutoNavigator.Update();
+            return 0;
+        }
+        if (fDistance <= PICKITEM_NAV_MAX_RANGE && MovePetWithNavMesh(pPet, target, PICKITEM_STOP_RANGE))
+            return 0;
+
+        SendPickResult(m_dwItemID, PICKITEM_NO_PATH);
+        m_dwItemID = 0;
+        pPet->m_AutoNavigator.Stop(TRUE);
+        OnAIEvent(37, 0, 0);
+        return -1;
     }
     CMsg* pMsg = pTactics->AllocCmdMsg(0x7034);
     DWORD dwGameID = m_pTactics->m_pOwner->m_dwGameID;

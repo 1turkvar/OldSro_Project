@@ -16,6 +16,10 @@ class CSkillData;
 
 struct GOBJ_PLACE;
 
+bool CanPetReachTarget(CGObjChar* pPet, const GOBJ_PLACE& from, const GOBJ_PLACE& target);
+bool CanPetWalkStraight(CGObjChar* pPet, const GOBJ_PLACE& from, GOBJ_PLACE target);
+bool MovePetWithNavMesh(CGObjChar* pPet, const GOBJ_PLACE& target, float fStopRange);
+
 // GCharAutoCommandActor.cpp: the automatic commands of a character (attack, pick up, trace, skill,
 // buff cancel) that the client queues with 0x7074 and the server carries out over several
 // updates. The actor is the member +0x1BC0 of CGObjChar; it moves the character with the auto

@@ -2717,7 +2717,8 @@ void CNIFMacroWnd::OnTimer(DWORD dwTimerId)
         return;
     }
     SetMacroStatus(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_STATUS_RUNNING",L"Macro etkin."));
-    TryNextSkill(ATTACK_ORDER);
+    if (TryNextSkill(ATTACK_ORDER))
+        m_huntNavigation.NoteAttack(*pMonster);
 }
 
 bool CNIFMacroWnd::CanSwitchHunt()

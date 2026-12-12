@@ -446,7 +446,8 @@ public:
     WORD FindTarget(DWORD dwTargetID, CGObjChar** ppTarget, DWORD dwTypeFilter); // 0x4A8E10
     // sub_4A9050 (ID in eax, character in ecx; result, range, out pushed): the item on the ground a
     // character (or a pet for its owner) may pick up; the callers read *pwResult (1: yes).
-    BOOL CanPickItem(DWORD dwItemID, WORD* pwResult, float fRange, CGObj** ppItem); // 0x4A9050
+    BOOL CanPickItem(DWORD dwItemID, WORD* pwResult, float fRange, CGObj** ppItem,
+                     bool bCheckPetPath = true); // 0x4A9050
     // 0x4AA5A0 (IDA's CGObjPC::GetField_0x1C58; character in eax): m_byHwanLevel (+0x1C58).
     BYTE GetHwanLevel();                                    // 0x4AA5A0
     // sub_4AB100 (flag in eax, __stdcall character and object; sub_5829D0, sub_5830B0): adds or

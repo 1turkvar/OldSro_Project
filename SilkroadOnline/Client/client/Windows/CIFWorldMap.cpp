@@ -113,6 +113,7 @@ namespace
     const float kTexelOffset   = 0.5f;
     const int kViewportLeft    = 6;
     const int kViewportTop     = 34;
+    const int kMapLinkClickRadius = 5;
     const int kMarkerFrameIntervalMs = 500;
     const int kTooltipWidth    = 200;
     const BYTE kQuestKindTargetList = 8;
@@ -145,6 +146,11 @@ namespace
     {
         return quad.aVertices[0].x < (float)x && quad.aVertices[1].x > (float)x
             && quad.aVertices[0].y < (float)y && quad.aVertices[2].y > (float)y;
+    }
+
+    bool IsWithinMapLinkClickRadius(const POINT& press, int x, int y)
+    {
+        return abs(x - press.x) <= kMapLinkClickRadius && abs(y - press.y) <= kMapLinkClickRadius;
     }
 
     // The tooltip target of a marker / overlay quad: its rectangle {x, y, cx, cy} two pixels in.
@@ -548,8 +554,8 @@ void CIFWorldMap::MoveToAlias(int x, int y)
 // slot 40 (0x690610): LoadMapTextures.
 void CIFWorldMap::VirtualHook40()
 {
-    m_ptPrevCursor.x = 0;
-    m_ptPrevCursor.y = 0;
+    m_ptPressCursor.x = 0;
+    m_ptPressCursor.y = 0;
     m_ptCursor.x = 0;
     m_ptCursor.y = 0;
     for ( int i = 0; i < BORDER_QUAD_COUNT; ++i )
@@ -2167,10 +2173,12 @@ char CIFWorldMap::OnMapMouseMove(int x, int y)
 {
     if ( GetByteProperty() )
     {
-        m_ptPrevCursor = m_ptCursor;
+        if ( m_dwPressedLink && !IsWithinMapLinkClickRadius(m_ptPressCursor, x, y) )
+            m_dwPressedLink = 0;
+        const POINT previous = m_ptCursor;
         m_ptCursor.x = x;
         m_ptCursor.y = y;
-        ScrollMap(m_ptCursor.x - m_ptPrevCursor.x, m_ptCursor.y - m_ptPrevCursor.y);
+        ScrollMap(x - previous.x, y - previous.y);
         UpdatePlayerMapPosition(0);
         return 1;
     }
@@ -2295,7 +2303,7 @@ char CIFWorldMap::OnMapButtonDown(int x, int y)
         }
     }
     SetByteProperty(1);
-    m_ptPrevCursor = pt;
+    m_ptPressCursor = pt;
     m_ptCursor = pt;
     return 1;
 }
@@ -2387,25 +2395,29 @@ char CIFWorldMap::OnMapButtonUp(int x, int y)
             SetByteProperty(0);
             return 1;
         }
-        // The released icon must be the pressed one; fortress links are passed over.
-        for ( LList<SMapOverlay*>::Type::iterator it = m_listOverlays.begin(); it != m_listOverlays.end(); ++it )
+        // The released icon must still be under the cursor after a click in the map viewport.
+        const POINT cursor = { x, y };
+        if ( m_dwPressedLink && IsPointInViewport(cursor) && IsWithinMapLinkClickRadius(m_ptPressCursor, x, y) )
         {
-            SMapOverlay* pOverlay = *it;
-            if ( pOverlay->nType != SMapOverlay::TYPE_ICON || !IsPointInQuad(pOverlay->quad, x, y) )
-                continue;
-            const DWORD dwLink = (DWORD)pOverlay->nDirection;
-            if ( !dwLink || m_dwPressedLink != dwLink )
-                break;
-            if ( dwLink > CNIFWorldMap::DUNGEON_MAP_ID_FIRST )
+            for ( LList<SMapOverlay*>::Type::iterator it = m_listOverlays.begin(); it != m_listOverlays.end(); ++it )
             {
-                SelectDungeon(dwLink);
+                SMapOverlay* pOverlay = *it;
+                if ( pOverlay->nType != SMapOverlay::TYPE_ICON || !IsPointInQuad(pOverlay->quad, x, y) )
+                    continue;
+                const DWORD dwLink = (DWORD)pOverlay->nDirection;
+                if ( m_dwPressedLink != dwLink )
+                    break;
+                if ( dwLink > CNIFWorldMap::DUNGEON_MAP_ID_FIRST )
+                {
+                    SelectDungeon(dwLink);
+                    break;
+                }
+                if ( dwLink > kLocalMapIdLast )
+                    continue;
+                SelectMap(MAP_MODE_LOCAL, dwLink);
+                CenterOnPlayer();
                 break;
             }
-            if ( dwLink > kLocalMapIdLast )
-                continue;
-            SelectMap(MAP_MODE_LOCAL, dwLink);
-            CenterOnPlayer();
-            break;
         }
         m_dwPressedLink = 0;
     }
@@ -2414,8 +2426,6 @@ char CIFWorldMap::OnMapButtonUp(int x, int y)
         m_dwPressedLink = 0;
     }
     SetByteProperty(0);
-    m_ptPrevCursor.x = x;
-    m_ptPrevCursor.y = y;
     m_ptCursor.x = x;
     m_ptCursor.y = y;
     return 1;

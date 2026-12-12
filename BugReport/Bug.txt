@@ -1,0 +1,3 @@
+vs atarken yerden kalkma bugu, imbue bugu, exit restart bugları, stall bugları, animasyon bugları nıda fixlemek lazm
+IVA CharScreen crash bugu , GS npc uniq çıkartma exploiti vardı unutma
+Delirus skill up ve stat up buglarıda vardı

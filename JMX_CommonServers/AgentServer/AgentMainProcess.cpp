@@ -39,6 +39,24 @@ static WORD GlobalManagerID()
     return g_pSelfBody->pDivision->wGlobalManagerID;
 }
 
+// The client request shares its opcode with an internal GameServer notice to the shard.
+static SERVER_CORD* FindClientLogoutRoute(CMsg* pMsg, const sUser* pUser)
+{
+    if (pMsg->GetPayloadSize() != sizeof(BYTE) || pMsg->GetUnreadSize() != sizeof(BYTE)
+        || pUser->wTargetBodyID == pUser->wHomeBodyID || !g_pSelfBody)
+        return NULL;
+
+    const BYTE byMode = *pMsg->PtrAt(pMsg->GetReadPos());
+    if (byMode != 1 && byMode != 2) // Exit or return to character selection.
+        return NULL;
+
+    const SERVER_BODY* pBody = ServerBodyInfo_Find(pUser->wTargetBodyID);
+    if (!pBody || !pBody->pModule || pBody->nState != 5 || pBody->pShard != g_pSelfBody->pShard
+        || pBody->pModule != CertModule_FindByName("SR_GameServer"))
+        return NULL;
+    return ServerBody_Find(pBody->wID);
+}
+
 // The logout notice to the GlobalManager: 0x6202 {WORD 1, DWORD JID}.
 static void SendLogoutToGlobalManager(CAgentMainProcess* pProcess, sUser* pUser,
                                       bool bLogFailure)
@@ -402,6 +420,19 @@ void CAgentMainProcess::OnUnhandledMsg(CMsg* pMsg, DWORD dwRelayID, DWORD dwCont
     // BUG(AS-006): ServerBody_SendMsg releases the message the message loop releases again.
     if (pMsg)
     {
+        if (pMsg->GetOpcode() == 0x7005)
+        {
+            SERVER_CORD* pRoute = FindClientLogoutRoute(pMsg, pUser);
+            if (!pRoute || !pRoute->dwSessionID)
+            {
+                pMsg->SkipRemaining();
+                return;
+            }
+            pMsg->WriteBytes(&pUser->dwJID, sizeof(pUser->dwJID));
+            // The receive loop releases its reference after dispatch.
+            g_pBSNet->SendMsg(pRoute->dwSessionID, pMsg);
+            return;
+        }
         pMsg->WriteBytes(&pUser->dwJID, 4);
         ServerBody_SendMsg(pUser->wTargetBodyID, pMsg);
     }

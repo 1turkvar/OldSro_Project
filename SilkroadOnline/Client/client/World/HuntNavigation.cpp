@@ -21,8 +21,11 @@ namespace
     const float MAX_WAYPOINT_DISTANCE = 128.0f;
     const float MIN_PROGRESS = 2.0f;
     const DWORD PROGRESS_TIMEOUT = 3500;
+    const DWORD ATTACK_PROGRESS_TIMEOUT = 4500;
+    const float SIDESTEP_DISTANCE = 40.0f;
     const DWORD PATROL_WAIT = 1500;
     const float PATROL_RADIUS_SHARE = 0.65f;
+    const float MIN_PATROL_LEG = 16.0f;
     const unsigned MAX_REPLANS = 2;
     const unsigned MAX_EXPANSIONS = 160;
     const unsigned MAX_PROBES = 2400;
@@ -236,7 +239,8 @@ namespace
 
 CHuntNavigation::CHuntNavigation()
     : m_owner(0), m_target(0), m_progressAt(0), m_waitAt(0), m_bestDistance(0),
-      m_waypoint(0), m_replans(0), m_sent(false), m_patrolling(false),
+      m_waypoint(0), m_replans(0), m_attackAt(0), m_attackHealth(0),
+      m_sidestep(0), m_attackPending(false), m_sent(false), m_patrolling(false),
       m_patrolStarted(0), m_patrolLastProbe(0), m_patrolStep(0), m_nextSkip(0)
 {
     ZeroMemory(m_skipped, sizeof(m_skipped));
@@ -287,11 +291,14 @@ void CHuntNavigation::Cancel()
     m_route.clear();
     m_target = 0;
     m_replans = 0;
+    m_attackPending = false;
+    m_sidestep = 0;
 }
 
 void CHuntNavigation::Reset()
 {
     Cancel();
+    m_waitAt = GetTickCount() - 750;
     ZeroMemory(m_skipped, sizeof(m_skipped));
     m_nextSkip = 0;
     m_patrolStep = 0;
@@ -311,7 +318,9 @@ void CHuntNavigation::CancelPursuit()
 
 void CHuntNavigation::Pause()
 {
-    m_progressAt = m_waitAt = GetTickCount();
+    m_progressAt = GetTickCount();
+    if (!m_route.empty() && !m_sent)
+        m_waitAt = m_progressAt;
 }
 
 void CHuntNavigation::Skip(DWORD target, Result reason)
@@ -346,7 +355,7 @@ bool CHuntNavigation::HasDirectApproach(const CICMonster& target) const
 bool CHuntNavigation::Patrol(const NavPlace& center, float radius)
 {
     const DWORD now = GetTickCount();
-    const NavPlace player = g_pLocalPlayer->GetCurrentPlace();
+    NavPlace player = g_pLocalPlayer->GetCurrentPlace();
     const SCharacterRecord* record = g_pLocalPlayer->m_pCharRecord;
     const float clearance = record ? (float)record->dwBCRadius : 0.0f;
     const float diagonal = 0.70710678f;
@@ -384,36 +393,117 @@ bool CHuntNavigation::Patrol(const NavPlace& center, float radius)
     }
 
     if (g_pLocalPlayer->m_movement.bMoving || g_pLocalPlayer->m_movement.bAdvancing ||
-        !player.dw00 || player.wRegionID != center.wRegionID ||
+        player.wRegionID != center.wRegionID ||
         now - m_patrolStarted < PATROL_WAIT || now - m_patrolLastProbe < PATROL_WAIT)
         return false;
 
     m_patrolLastProbe = now;
+    if (!player.dw00 && (!g_pRegionManager || !g_pRegionManager->ResolveCell(&player, NULL) ||
+                         player.wRegionID != center.wRegionID))
+        return false;
+
     for (unsigned i=0; i<pointCount; ++i)
     {
         NavPlace goal = center;
         goal.x += directions[m_patrolStep][0] * radius * PATROL_RADIUS_SHARE;
         goal.z += directions[m_patrolStep][1] * radius * PATROL_RADIUS_SHARE;
-        NavPlace resolved;
         const float distance = DistanceXZ(player, goal);
-        if (distance > ARRIVAL_DISTANCE &&
-            ResolveSegment(player, goal, clearance, resolved) == CLEAR)
+        const float firstLeg = distance < MAX_WAYPOINT_DISTANCE ? distance : MAX_WAYPOINT_DISTANCE;
+        // Validate the next command, even when the far end of this direction is blocked.
+        for (float length=firstLeg; length>ARRIVAL_DISTANCE; length*=0.5f)
         {
-            const bool finalLeg = distance <= MAX_WAYPOINT_DISTANCE;
-            if (!finalLeg)
+            const float scale = length / distance;
+            NavPlace waypoint = player;
+            // The position movement encoder truncates these coordinates to integers.
+            waypoint.x = (float)(int)(player.x + (goal.x - player.x)*scale);
+            waypoint.z = (float)(int)(player.z + (goal.z - player.z)*scale);
+            NavPlace resolved;
+            if (DistanceXZ(player, waypoint) > ARRIVAL_DISTANCE &&
+                DistanceXZ(waypoint, center) <= radius &&
+                ResolveSegment(player, waypoint, clearance, resolved) == CLEAR)
             {
-                const float scale = MAX_WAYPOINT_DISTANCE / distance;
-                goal.x = player.x + (goal.x - player.x)*scale;
-                goal.z = player.z + (goal.z - player.z)*scale;
-                if (ResolveSegment(player, goal, clearance, resolved) != CLEAR)
-                    break;
+                if (SendWaypoint(player, resolved, now))
+                    return true;
             }
-            if (SendWaypoint(player, resolved, now))
-                return true;
+            if (length <= MIN_PATROL_LEG)
+                break;
         }
         m_patrolStep = (m_patrolStep + 1) % pointCount;
     }
     return false;
+}
+
+void CHuntNavigation::NoteAttack(const CICMonster& target)
+{
+    if (m_attackPending)
+        return;
+    m_attackOrigin = g_pLocalPlayer->GetCurrentPlace();
+    m_attackHealth = target.m_dwHealth;
+    m_attackAt = GetTickCount();
+    m_attackPending = true;
+}
+
+CHuntNavigation::Result CHuntNavigation::TrySidestep(const NavPlace& player, const NavPlace& goal,
+                                                     const NavPlace& center, float radius,
+                                                     float clearance, DWORD now)
+{
+    const float distance = DistanceXZ(player, goal);
+    if (distance <= ARRIVAL_DISTANCE)
+        return ATTACK;
+    const float forwardX = (goal.x - player.x) / distance;
+    const float forwardZ = (goal.z - player.z) / distance;
+    const float width = clearance + SIDESTEP_DISTANCE;
+    // Try both sides, then peel away diagonally and finally back out.
+    const float directions[][2] = { {1,0}, {-1,0}, {1,-1}, {-1,-1}, {0,-1}, {2,0}, {-2,0} };
+    while (m_sidestep < _countof(directions))
+    {
+        const float side = directions[m_sidestep][0] * width;
+        const float back = directions[m_sidestep][1] * width;
+        NavPlace waypoint = player;
+        waypoint.x = (float)(int)(player.x - forwardZ * side + forwardX * back);
+        waypoint.z = (float)(int)(player.z + forwardX * side + forwardZ * back);
+        NavPlace resolved;
+        if (DistanceXZ(waypoint, center) <= radius)
+        {
+            Passage passage = ResolveSegment(player, waypoint, clearance, resolved);
+            if (passage == BLOCKED && clearance > 0.0f)
+            {
+                // The full-width probe can hit the obstacle already touching the
+                // player. Keep the native center trace and require room at the exit.
+                NavPlace exit;
+                const float leg = DistanceXZ(player, waypoint);
+                if (leg > ARRIVAL_DISTANCE &&
+                    ResolveSegment(player, waypoint, 0.0f, resolved) == CLEAR)
+                {
+                    exit = resolved;
+                    const float sideX = (waypoint.z - player.z) * clearance / leg;
+                    const float sideZ = (player.x - waypoint.x) * clearance / leg;
+                    exit.x += sideX;
+                    exit.z += sideZ;
+                    if (ResolveStep(resolved, exit, NULL) == CLEAR && SameSurface(resolved, exit))
+                    {
+                        exit = resolved;
+                        exit.x -= sideX;
+                        exit.z -= sideZ;
+                        if (ResolveStep(resolved, exit, NULL) == CLEAR && SameSurface(resolved, exit))
+                            passage = CLEAR;
+                    }
+                }
+            }
+            if (passage == CLEAR)
+            {
+                if (SendWaypoint(player, resolved, now))
+                {
+                    ++m_sidestep;
+                    return WALKING;
+                }
+                if (now - m_attackAt < ATTACK_PROGRESS_TIMEOUT + 1000)
+                    return WALKING;
+            }
+        }
+        ++m_sidestep;
+    }
+    return NO_ROUTE;
 }
 
 CHuntNavigation::Result CHuntNavigation::Approach(const CICMonster& target, const NavPlace& center, float radius)
@@ -429,6 +519,7 @@ CHuntNavigation::Result CHuntNavigation::Approach(const CICMonster& target, cons
         Cancel();
         m_owner = g_pLocalPlayer->m_dwGID;
         m_target = target.m_dwGID;
+        m_waitAt = now - 750;
     }
     if (m_sent && !OwnsWaypoint())
     {
@@ -436,6 +527,7 @@ CHuntNavigation::Result CHuntNavigation::Approach(const CICMonster& target, cons
         m_sent = false;
         m_route.clear();
         m_waitAt = now;
+        m_attackPending = false;
         return WALKING;
     }
     if (m_route.empty() && now - m_waitAt < 750)
@@ -443,16 +535,25 @@ CHuntNavigation::Result CHuntNavigation::Approach(const CICMonster& target, cons
 
     if (m_sent)
     {
+        const bool sidestep = m_route.empty();
         if (DistanceXZ(player, m_destination) <= ARRIVAL_DISTANCE && SameSurface(player, m_destination))
         {
             m_sent = false;
-            m_route.resize(m_waypoint);
+            if (sidestep)
+                m_attackPending = false;
+            else
+                m_route.resize(m_waypoint);
             m_waitAt = now - 750;
         }
         else
         {
             if (HasWaypointProgress(player, now))
                 return WALKING;
+            if (sidestep)
+            {
+                m_sent = false;
+                return TrySidestep(player, goal, center, radius, clearance, now);
+            }
             const unsigned replans = m_replans + 1;
             Cancel();
             m_target = target.m_dwGID;
@@ -465,7 +566,22 @@ CHuntNavigation::Result CHuntNavigation::Approach(const CICMonster& target, cons
     const Passage direct = CheckApproach(player, goal, clearance);
     if (direct == CLEAR)
     {
-        Cancel();
+        m_route.clear();
+        m_replans = 0;
+        if (m_attackPending)
+        {
+            const float progress = (player.x - m_attackOrigin.x)*(goal.x - player.x) +
+                                   (player.z - m_attackOrigin.z)*(goal.z - player.z);
+            if (target.m_dwHealth < m_attackHealth ||
+                progress > MIN_PROGRESS * DistanceXZ(player, goal))
+            {
+                m_attackPending = false;
+                if (target.m_dwHealth < m_attackHealth)
+                    m_sidestep = 0;
+            }
+            else if (now - m_attackAt >= ATTACK_PROGRESS_TIMEOUT)
+                return TrySidestep(player, goal, center, radius, clearance, now);
+        }
         return ATTACK;
     }
     if (direct == UNKNOWN && (!player.dw00 || !goal.dw00 || !g_pRegionManager))
@@ -475,9 +591,23 @@ CHuntNavigation::Result CHuntNavigation::Approach(const CICMonster& target, cons
         m_route.clear();
     if (m_route.empty())
     {
+        if (direct == BLOCKED && m_attackPending && now - m_attackAt >= ATTACK_PROGRESS_TIMEOUT)
+        {
+            const Result escape = TrySidestep(player, goal, center, radius, clearance, now);
+            if (escape != NO_ROUTE)
+                return escape;
+        }
+        m_attackPending = false;
         const Result planned = PlanRoute(player, goal, center, radius, clearance, m_route);
         if (planned != WALKING)
-            return planned == NO_ROUTE && direct == UNKNOWN ? NO_MESH : planned;
+        {
+            if (direct == UNKNOWN)
+                return planned == NO_ROUTE ? NO_MESH : planned;
+            if (!m_sidestep)
+                m_attackAt = now - ATTACK_PROGRESS_TIMEOUT;
+            const Result escape = TrySidestep(player, goal, center, radius, clearance, now);
+            return escape == NO_ROUTE ? planned : escape;
+        }
         m_goal = goal;
         m_waitAt = now;
     }

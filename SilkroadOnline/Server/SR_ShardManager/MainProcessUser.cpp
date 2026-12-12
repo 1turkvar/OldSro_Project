@@ -4,8 +4,10 @@
 #include "SR_ShardManager/MainProcess.h"
 
 #include "BSNet/IBSNet.h"
+#include "ServerFramework/CertArch.h"
 #include "ServerFramework/ServerBody.h"
 #include "ServerFramework/ServerDataExtern.h"
+#include "SR_ShardManager/ClientManagerWorld1.h"
 #include "SR_ShardManager/Guild.h"
 #include "SR_ShardManager/TrainingCamp.h"
 #include "SR_ShardManager/Messenger.h"
@@ -334,30 +336,54 @@ void CMainProcess::OnMsg_B003(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
 
 void CMainProcess::OnMsg_7005(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
 {
-    DWORD dwJID = pMsg->ReadForwardOnly<DWORD>();
-    BYTE byType = pMsg->ReadForwardOnly<BYTE>();
-    if (byType >= 2 && byType <= 3)
+    if (!pMsg || !g_pSelfBody)
+        return;
+
+    const DWORD dwSessionID = pMsg->GetSessionID();
+    const WORD wBodyID = GetServerBodyIDIfGameServer(dwSessionID);
+    const SERVER_BODY* pBody = wBodyID ? ServerBodyInfo_Find(wBodyID) : NULL;
+    const WORD wHeaderSize = sizeof(DWORD) + sizeof(BYTE);
+    if (!pBody || !pBody->pModule || pBody->pShard != g_pSelfBody->pShard
+        || pBody->pModule != CertModule_FindByName("SR_GameServer")
+        || pMsg->GetUnreadSize() < wHeaderSize)
     {
-        CUser* pUser = GetSingleton_CClientManager()->FindUserByJID(dwJID);
-        if (pUser)
+        pMsg->SkipRemaining();
+        return;
+    }
+
+    const DWORD dwJID = pMsg->ReadForwardOnly<DWORD>();
+    const BYTE byType = pMsg->ReadForwardOnly<BYTE>();
+    CUser* pUser = GetSingleton_CClientManager()->FindUserByJID(dwJID);
+    if (!pUser || pUser->m_LoginInfo.wGameServerBodyID != wBodyID
+        || pUser->GetSessionID() != dwSessionID)
+    {
+        pMsg->SkipRemaining();
+        return;
+    }
+
+    const DWORD dwState = pUser->m_dwState;
+    if (byType == 2 || byType == 3)
+    {
+        // The migration starts with the serialized GameWorldContext.
+        const WORD wWorldContextSize = sizeof(DWORD) + sizeof(WORD) + 3 * sizeof(float);
+        if (dwState == USER_STATE_IN_GAME && pMsg->GetUnreadSize() >= wWorldContextSize)
         {
             GameWorldMgr()->OnUserLogout(pUser);
             if (EnterGameWorld(pUser, NULL, byType, pMsg) != SHARD_RESULT_OK)
                 DisconnectUser(dwJID, 6);
+            return;
         }
-        return;
     }
-    if (byType == 4)
+    else if (byType == 4 && pMsg->GetUnreadSize() == 0
+             && (dwState == USER_STATE_IN_GAME || pUser->GetState() == USER_STATE_ENTERING
+                 || dwState == USER_STEP_LOGOUT_WORLD1))
     {
-        CUser* pUser = GetSingleton_CClientManager()->FindUserByJID(dwJID);
         GameWorldMgr()->CancelReservation(pUser);
         DisconnectUser(dwJID, 6);
         return;
     }
-    LogPrintf(0x2000001, "OnSR_LOGOUT_REQ() - Unknown Migration Type is requested from "
-                         "GAMESERVER! [JID[%d] >> migration: %d]",
-              dwJID, byType);
-    DisconnectUser(dwJID, 0xFF);
+
+    pMsg->SkipRemaining();
 }
 
 void CMainProcess::OnMsg_B004(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)

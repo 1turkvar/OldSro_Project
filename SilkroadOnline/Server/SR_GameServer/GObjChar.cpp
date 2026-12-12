@@ -2033,7 +2033,8 @@ WORD CGObjChar::FindTarget(DWORD dwTargetID, CGObjChar** ppTarget, DWORD dwTypeF
     return 1;
 }
 
-BOOL CGObjChar::CanPickItem(DWORD dwItemID, WORD* pwResult, float fRange, CGObj** ppItem)
+BOOL CGObjChar::CanPickItem(DWORD dwItemID, WORD* pwResult, float fRange, CGObj** ppItem,
+                          bool bCheckPetPath)
 {
     *pwResult = 3;
     *ppItem = CGame::FindObjectByID(dwItemID);
@@ -2110,18 +2111,17 @@ BOOL CGObjChar::CanPickItem(DWORD dwItemID, WORD* pwResult, float fRange, CGObj*
     CGObjChar* pPickOwner;
     if (IsPet() == 1)
     {
-        // A pet: the item must be reachable; the owner of the pet picks.
-        GOBJ_PLACE placeTo = (*ppItem)->GetPlace();                   // sub_4115D0
-        GOBJ_PLACE* pCur = &GetPlace();
-        DWORD dwMove;
-        if (IsPC() || IsCOS())
-            dwMove = g_pRegionManager->ResolveMove(1, 1, pCur, &placeTo, 0, NULL);
-        else
-            dwMove = g_pRegionManager->ResolveMove(0, 1, pCur, &placeTo, 0, NULL);
-        if (dwMove & 1)
+        // Pickup pets can defer the straight-path check until they approach the item.
+        if (bCheckPetPath)
         {
-            *pwResult = 0x1899;
-            return FALSE;
+            GOBJ_PLACE from = placeChar;
+            GOBJ_PLACE to = placeItem;
+            const int nPCorCOS = (IsPC() || IsCOS()) ? 1 : 0;
+            if (g_pRegionManager->ResolveMove(nPCorCOS, 1, &from, &to, 0, NULL) & 1)
+            {
+                *pwResult = 0x1899;
+                return FALSE;
+            }
         }
         pPicker = GObjCOS_GetOwner(this);
         if (!pPicker)

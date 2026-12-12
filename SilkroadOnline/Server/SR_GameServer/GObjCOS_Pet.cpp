@@ -349,7 +349,7 @@ WORD CGObjCOS_Pet::CheckPickItem(DWORD dwArg1)
         return 2;
     CGObj* pItem = NULL;
     WORD wResult = 3;
-    CanPickItem(dwArg1, &wResult, 2000.0f, &pItem);
+    CanPickItem(dwArg1, &wResult, 2000.0f, &pItem, !IsSilkPet());
     if (wResult == 1 || wResult == 4)
         return pItem->IsSpecialty() != 1 ? 1 : 0x18B1;
     return wResult;

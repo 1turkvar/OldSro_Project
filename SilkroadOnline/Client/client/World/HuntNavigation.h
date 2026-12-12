@@ -12,6 +12,7 @@ public:
 
     CHuntNavigation();
     Result Approach(const CICMonster& target, const NavPlace& center, float radius);
+    void NoteAttack(const CICMonster& target);
     bool HasDirectApproach(const CICMonster& target) const;
     bool Patrol(const NavPlace& center, float radius);
     bool IsPatrolling() const { return m_patrolling && m_sent; }
@@ -28,6 +29,8 @@ private:
     bool OwnsWaypoint() const;
     bool SendWaypoint(const NavPlace& player, const NavPlace& destination, DWORD now);
     bool HasWaypointProgress(const NavPlace& player, DWORD now);
+    Result TrySidestep(const NavPlace& player, const NavPlace& goal, const NavPlace& center,
+                       float radius, float clearance, DWORD now);
 
     std::vector<NavPlace> m_route;
     NavPlace m_goal;
@@ -39,6 +42,11 @@ private:
     float m_bestDistance;
     unsigned m_waypoint;
     unsigned m_replans;
+    NavPlace m_attackOrigin;
+    DWORD m_attackAt;
+    DWORD m_attackHealth;
+    unsigned m_sidestep;
+    bool m_attackPending;
     bool m_sent;
     bool m_patrolling;
     DWORD m_patrolStarted;

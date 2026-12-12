@@ -132,3 +132,8 @@ BOOL CAITimeManager::CheckTimer(int nID, DWORD dwNow)
     pTimer->bFirst = 0;
     return TRUE;
 }
+
+void CAITimeManager::SetInterval(int nID, DWORD dwInterval)
+{
+    GetTimer(nID)->dwInterval = dwInterval;
+}

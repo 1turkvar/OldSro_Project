@@ -45,6 +45,8 @@ public:
     // sub_53D6E0 (in eax, timer ID in ecx, now in edi): the current timer must be due first
     // (then it is closed); TRUE when the timer is due (its time becomes dwNow).
     BOOL CheckTimer(int nID, DWORD dwNow);
+    // Change the cadence without making the timer immediately due again.
+    void SetInterval(int nID, DWORD dwInterval);
 
 protected:
     AI_TIMER* GetTimer(int nID);

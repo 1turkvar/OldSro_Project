@@ -172,6 +172,13 @@ int AI_FinishChase(AI::CTactics* pTactics, Vector3* pvDir, float fLen, float fAn
     return 0;
 }
 
+void AI_MoveCOSAroundObstacle(AI::CTactics* pTactics, const GOBJ_PLACE& target,
+                              float fStopRange, int nTimer)
+{
+    const bool bMoving = MovePetWithNavMesh(pTactics->m_pOwner, target, fStopRange);
+    pTactics->m_TimeManager.SetInterval(nTimer, bMoving ? 100 : 500);
+}
+
 // sub_548BE0 / sub_549040 (action 11): the chase of the target to the squad place. 2 when the
 // owner cannot run, 1 when the place is not near; a place within 30 that the navigation
 // refuses gives up the squad slot. bDetour: a standing owner walks around obstacles.
@@ -217,6 +224,25 @@ int AI_ChaseToSquadPlace(AI::CTactics* pTactics, CGObjChar* pTarget, bool bDetou
     {
         fLen = vDir.Length();
         vDir.Normalize();
+    }
+    CGObjChar* pOwner = pTactics->m_pOwner;
+    if (pOwner->IsPet())
+    {
+        const GOBJ_PLACE& target = pTarget->GetPlace();
+        pTactics->m_pSkill->Slot09(1);
+        if (!CanPetReachTarget(pOwner, ownerPlace, target) ||
+            !CanPetWalkStraight(pOwner, ownerPlace, dest))
+        {
+            const float fReach = (float)(pOwner->GetBCRadius() + pTarget->GetBCRadius());
+            AI_MoveCOSAroundObstacle(pTactics, target, fReach, 3);
+        }
+        else
+        {
+            pTactics->m_TimeManager.SetInterval(3, 100);
+            if (!pOwner->IsMoving())
+                pTactics->MoveTo(&vDir, fLen);
+        }
+        return 0;
     }
     if (pTactics->m_dwSquadSlot != 0xFFFFFFFF && fLen < 30.0)
     {
@@ -1676,7 +1702,10 @@ int AI::CTactics::Act_5485B0(DWORD dwParam1, DWORD dwParam2)
         return 0;
     }
     float fDist = AI_GetDistance(m_pOwner, pLeader);
-    if (!(fDist < 65.0f))
+    const bool bTransport = m_pOwner->IsCart() || m_pOwner->IsVehicle();
+    if (!(fDist < 65.0f) || (bTransport &&
+        RegionID::IsNear(&m_pOwner->GetPlace().wRegionID, &pLeader->GetPlace().wRegionID) &&
+        !CanPetReachTarget(m_pOwner, m_pOwner->GetPlace(), pLeader->GetPlace())))
     {
         *pbyResult = 0;
         return 2;
@@ -1969,14 +1998,28 @@ int AI::CTactics::Act_549970(DWORD dwParam1, DWORD dwParam2)
 int AI::CTactics::Act_549AC0(DWORD dwParam1, DWORD dwParam2)
 {
     CGObjChar* pTarget = (CGObjChar*)(DWORD_PTR)dwParam1;
+    const bool bTransport = m_pOwner->IsCart() || m_pOwner->IsVehicle();
+    if (bTransport && pTarget->IsPC() &&
+        static_cast<CGObjPC*>(pTarget)->m_COSManager.m_pRide == m_pOwner)
+        return 1;
     GOBJ_PLACE place = pTarget->GetPlace();
     GOBJ_PLACE ownerPlace = m_pOwner->GetPlace();
+    const GOBJ_PLACE leaderPlace = place;
     Vector3 vOffset;
     RegionID::GetOffsetXZ(&vOffset, &ownerPlace.pos, &place.pos, &ownerPlace.wRegionID,
                        &place.wRegionID);
     float fSquare = vOffset.y * vOffset.y + vOffset.x * vOffset.x
                   + vOffset.z * vOffset.z;
-    if ((double)m_fBCRadius + 50.0 > sqrt((double)fSquare))
+    const float fLeaderDistance = (float)sqrt((double)fSquare);
+    const float fFollowDistance = m_fBCRadius + 50.0f;
+    if (bTransport && RegionID::IsNear(&ownerPlace.wRegionID, &place.wRegionID) &&
+        !CanPetReachTarget(m_pOwner, ownerPlace, place))
+    {
+        UpdateRunMode(fLeaderDistance);
+        AI_MoveCOSAroundObstacle(this, leaderPlace, fFollowDistance - 10.0f, 0);
+        return 0;
+    }
+    if (fFollowDistance > fLeaderDistance)
         return 1;
 
     Vector3 vHeading;
@@ -2020,8 +2063,20 @@ int AI::CTactics::Act_549AC0(DWORD dwParam1, DWORD dwParam2)
                        &place.wRegionID);
     float fLen = AI_LengthXZ(&vDir);
     vDir.Normalize();
-    float fAngle = (float)(Vector3::Angle(&vHeading, &vDir) * 57.29578018188477);
     UpdateRunMode(fLen);
+    if (bTransport)
+    {
+        if (!CanPetWalkStraight(m_pOwner, ownerPlace, place))
+            AI_MoveCOSAroundObstacle(this, leaderPlace, fFollowDistance - 10.0f, 0);
+        else
+        {
+            m_TimeManager.SetInterval(0, 100);
+            if (!m_pOwner->IsMoving())
+                MoveTo(&vDir, fLen);
+        }
+        return 0;
+    }
+    float fAngle = (float)(Vector3::Angle(&vHeading, &vDir) * 57.29578018188477);
     return AI_FinishChase(this, &vDir, fLen, fAngle, &ownerPlace, false, AI_MOVE_CHECK_XZ);
 }
 
@@ -2050,12 +2105,20 @@ int AI::CTactics::Act_549F80(DWORD dwParam1, DWORD dwParam2)
     RegionID::GetOffsetXZ(&vOffset, &ownerPlace.pos, &masterPlace.pos, &ownerPlace.wRegionID,
                        &masterPlace.wRegionID);
     float fMasterDist = AI_LengthXZ(&vOffset);
-    if (!(fMasterDist > 60.0))
+    const bool bPet = pOwner->IsPet() != 0;
+    const bool bPetDetour = bPet && !CanPetReachTarget(pOwner, ownerPlace, masterPlace);
+    if (!(fMasterDist > 60.0) && !bPetDetour)
     {
         pPositioner->Leave(m_dwE4, this);
         return 2;
     }
     UpdateRunMode(fMasterDist);
+    if (bPetDetour)
+    {
+        pPositioner->Leave(m_dwE4, this);
+        AI_MoveCOSAroundObstacle(this, masterPlace, 40.0f, 0);
+        return 0;
+    }
     pPositioner->Take(m_dwE4, this, &masterPlace);
     GOBJ_PLACE dest;
     dest.dw00 = 0;
@@ -2085,6 +2148,22 @@ int AI::CTactics::Act_549F80(DWORD dwParam1, DWORD dwParam2)
             fLen = fLen + fMasterWay;
     }
     vDir.Normalize();
+    if (bPet)
+    {
+        GOBJ_PLACE next = ownerPlace;
+        next.x += vDir.x * fLen;
+        next.z += vDir.z * fLen;
+        RegionID::Normalize(&next.pos, &next.wRegionID);
+        if (!CanPetWalkStraight(pOwner, ownerPlace, next))
+        {
+            AI_MoveCOSAroundObstacle(this, masterPlace, 40.0f, 0);
+            return 0;
+        }
+        m_TimeManager.SetInterval(0, 100);
+        if (!pOwner->IsMoving())
+            MoveTo(&vDir, fLen);
+        return 0;
+    }
     float fAngle = (float)(Vector3::Angle(&m_pOwner->m_vDir, &vDir) * 57.29578018188477);
     return AI_FinishChase(this, &vDir, fLen, fAngle, &ownerPlace, true, AI_MOVE_CHECK_NEAR_XZ);
 }

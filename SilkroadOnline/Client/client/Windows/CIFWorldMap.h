@@ -250,7 +250,7 @@ public:
 public:
     BYTE                        m_bMapInitialized;          // +0x7BC InitializeCurrentMap ran (ctor 0; SetVisible clears it when the map changed)
     BYTE                        m_ab7BD[3];
-    POINT                       m_ptPrevCursor;             // +0x7C0 the cursor of the previous drag step
+    POINT                       m_ptPressCursor;            // +0x7C0 the cursor at button down
     POINT                       m_ptCursor;                 // +0x7C8 the cursor (the party draw names the marker under it)
     DWORD                       m_dwMapId;                  // +0x7D0 the current map (1 .. 1000 local, 1001 .. fortress; ctor 0)
     BYTE                        m_bCenteredOnce;            // +0x7D4 the first SetVisible centred on the player (ctor 0)
@@ -327,7 +327,7 @@ private:
 C_ASSERT(sizeof(CIFWorldMap) == 0x99C0);
 C_ASSERT(offsetof(CIFWorldMap, m_pDungeonView) == 0x97F8);
 C_ASSERT(offsetof(CIFWorldMap, m_bMapInitialized)      == 0x7BC);
-C_ASSERT(offsetof(CIFWorldMap, m_ptPrevCursor)         == 0x7C0);
+C_ASSERT(offsetof(CIFWorldMap, m_ptPressCursor)        == 0x7C0);
 C_ASSERT(offsetof(CIFWorldMap, m_ptCursor)             == 0x7C8);
 C_ASSERT(offsetof(CIFWorldMap, m_dwMapId)              == 0x7D0);
 C_ASSERT(offsetof(CIFWorldMap, m_bAutoMovePending)     == 0x7D5);
