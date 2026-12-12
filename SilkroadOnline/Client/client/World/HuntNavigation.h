@@ -8,10 +8,15 @@ class CICMonster;
 class CHuntNavigation
 {
 public:
-    enum Result { ATTACK, WALKING, NO_ROUTE, NO_MESH, SEARCH_LIMIT };
+    enum Result { ATTACK, WALKING, NO_ROUTE, NO_MESH, SEARCH_LIMIT, TARGET_NOT_SELECTED };
 
     CHuntNavigation();
     Result Approach(const CICMonster& target, const NavPlace& center, float radius);
+    bool HasDirectApproach(const CICMonster& target) const;
+    bool Patrol(const NavPlace& center, float radius);
+    bool IsPatrolling() const { return m_patrolling && m_sent; }
+    void CancelPatrol();
+    void CancelPursuit();
     void Cancel();
     void Reset();
     void Pause();
@@ -21,9 +26,12 @@ public:
 
 private:
     bool OwnsWaypoint() const;
+    bool SendWaypoint(const NavPlace& player, const NavPlace& destination, DWORD now);
+    bool HasWaypointProgress(const NavPlace& player, DWORD now);
 
     std::vector<NavPlace> m_route;
     NavPlace m_goal;
+    NavPlace m_destination;
     DWORD m_owner;
     DWORD m_target;
     DWORD m_progressAt;
@@ -32,6 +40,10 @@ private:
     unsigned m_waypoint;
     unsigned m_replans;
     bool m_sent;
+    bool m_patrolling;
+    DWORD m_patrolStarted;
+    DWORD m_patrolLastProbe;
+    unsigned m_patrolStep;
     struct SSkippedTarget
     {
         DWORD id;

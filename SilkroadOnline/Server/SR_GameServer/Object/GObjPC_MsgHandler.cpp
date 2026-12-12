@@ -1797,7 +1797,7 @@ namespace
         return sprintf_s(path,capacity,"%s\\%lu.v1",directory,owner)>0;
     }
 
-    bool WriteMacroProfile(const char* path,const SroMacro::Profile& profile)
+    bool WriteMacroProfile(const char* path,const SroMacro::Profile& profile,BYTE potionEnabled)
     {
         char temp[MAX_PATH];
         if (sprintf_s(temp,sizeof(temp),"%s.%lu.tmp",path,GetCurrentProcessId())<0)
@@ -1806,7 +1806,8 @@ namespace
         if (file==INVALID_HANDLE_VALUE) return false;
         DWORD written=0;
         bool ok=WriteFile(file,&profile,sizeof(profile),&written,NULL) &&
-                written==sizeof(profile) && FlushFileBuffers(file);
+                written==sizeof(profile) && WriteFile(file,&potionEnabled,sizeof(potionEnabled),&written,NULL) &&
+                written==sizeof(potionEnabled) && FlushFileBuffers(file);
         CloseHandle(file);
         if (ok && MoveFileExA(temp,path,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
             return true;
@@ -1821,21 +1822,27 @@ namespace
         HANDLE file=CreateFileA(path,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,NULL,
                                 OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
         SroMacro::Profile profile;
+        BYTE potionEnabled=0;
         if (file==INVALID_HANDLE_VALUE)
         {
             if (GetLastError()!=ERROR_FILE_NOT_FOUND || !SroMacro::Valid(seed) ||
-                !WriteMacroProfile(path,seed)) return false;
+                !WriteMacroProfile(path,seed,potionEnabled)) return false;
             profile=seed;
         }
         else
         {
             DWORD bytes=0;
-            bool ok=GetFileSize(file,NULL)==sizeof(profile) &&
+            const DWORD size=GetFileSize(file,NULL);
+            bool ok=(size==sizeof(profile) || size==sizeof(profile)+sizeof(potionEnabled)) &&
                     ReadFile(file,&profile,sizeof(profile),&bytes,NULL) && bytes==sizeof(profile);
+            if (ok && size>sizeof(profile))
+                ok=ReadFile(file,&potionEnabled,sizeof(potionEnabled),&bytes,NULL) &&
+                   bytes==sizeof(potionEnabled) && potionEnabled<=1;
             CloseHandle(file);
             if (!ok || !SroMacro::Valid(profile)) return false;
         }
         session.profile=profile;
+        session.active=potionEnabled;
         session.loaded=true;
         return true;
     }
@@ -1876,7 +1883,7 @@ namespace
             msg->ReadBytes(Section(candidate,feature),(WORD)SectionSize(feature));
             char path[MAX_PATH];
             ok=Valid(candidate) && (memcmp(&candidate,&session.profile,sizeof(candidate))==0 ||
-                (MacroPath(owner,path,sizeof(path)) && WriteMacroProfile(path,candidate)));
+                (MacroPath(owner,path,sizeof(path)) && WriteMacroProfile(path,candidate,session.active & 1)));
             if (ok) session.profile=candidate;
         }
         if (op==Toggle && session.loaded && msg->GetUnreadSize()==1)
@@ -1888,6 +1895,11 @@ namespace
                 ((!state || (canStart && pc->GetCurHP()>0 && HasMacroSetup(session.profile,feature))) &&
                  !(feature==SroMacro::Skill && !state && (session.active&4)) &&
                  !(feature==Hunt && state && (!(session.active&2) || GetTickCount()-session.huntChanged<3000U))));
+            if (ok && current!=(state!=0) && feature==Potion)
+            {
+                char path[MAX_PATH];
+                ok=MacroPath(owner,path,sizeof(path)) && WriteMacroProfile(path,session.profile,state);
+            }
             if (ok && current!=(state!=0))
             {
                 if (state) session.active|=bit; else session.active&=~bit;

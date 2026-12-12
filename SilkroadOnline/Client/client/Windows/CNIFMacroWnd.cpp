@@ -773,7 +773,7 @@ CNIFMacroWnd::CNIFMacroWnd()
       m_pApply(NULL), m_pSkillTitle(NULL), m_pRangeTitle(NULL),
       m_pRange(NULL), m_pStart(NULL), m_pStop(NULL), m_nPage(PAGE_POTION),
       m_buffEnabled(false), m_huntEnabled(false), m_dwOwner(0), m_wHuntingRegion(0),
-      m_vHuntingCenter(0.0f, 0.0f, 0.0f), m_fHuntingRange(0.0f), m_bReady(false),
+      m_vHuntingCenter(0.0f, 0.0f, 0.0f), m_huntSelection(0), m_fHuntingRange(0.0f), m_bReady(false),
       m_hasLayout(false), m_showMenu(false)
 {
     m_synced=false;
@@ -1312,13 +1312,17 @@ char CNIFMacroWnd::OnCreate(int nParam)
     return 1;
 }
 
-bool CNIFMacroWnd::OpenSettings()
+bool CNIFMacroWnd::OpenSettings(bool show)
 {
     CAutoPotion* pAutoPotion = g_pCGInterface ? g_pCGInterface->GetAutoPotionManager() : NULL;
     if (!m_bReady || !pAutoPotion)
         return false;
 
+    if (!show)
+        SetVisible(0);
     SyncProfile();
+    if (!show)
+        return true;
     LoadPotionRows();
     if (m_hasLayout)
     {
@@ -2295,6 +2299,7 @@ void CNIFMacroWnd::StartMacro(int page)
         m_vHuntingCenter=g_pLocalPlayer->m_vWorldPos;
         m_huntCenterPlace=g_pLocalPlayer->GetCurrentPlace();
         m_huntNavigation.Reset();
+        m_huntSelection=0;
         m_fHuntingRange=static_cast<float>(m_activeHunt.range)*kHuntRangeUnitsPerStep;
         m_huntEnabled=true;
     }
@@ -2572,11 +2577,24 @@ bool CNIFMacroWnd::ProcessPickup()
 
 bool CNIFMacroWnd::SelectHuntTarget(const DWORD* skipped, unsigned skippedCount)
 {
-    const DWORD next = CICMonster::FindHuntingTarget(m_wHuntingRegion, m_vHuntingCenter,
-                                                    m_fHuntingRange, skipped, skippedCount);
-    if (!next)
+    CICMonster* candidates[CICMonster::HUNT_CANDIDATE_COUNT];
+    const unsigned count = CICMonster::FindHuntingTargets(m_wHuntingRegion, m_vHuntingCenter,
+                                                         m_fHuntingRange, skipped, skippedCount, candidates);
+    if (!count)
         return false;
+    DWORD next = candidates[0]->m_dwGID;
+    for (unsigned i=0; count>1 && i<count; ++i)
+    {
+        if (m_huntNavigation.HasDirectApproach(*candidates[i]))
+        {
+            next = candidates[i]->m_dwGID;
+            break;
+        }
+    }
+    m_huntNavigation.CancelPatrol();
     g_pCGInterface->SendSelectTargetPacket(next);
+    if (g_pCGInterface->m_bSelectRequested)
+        m_huntSelection = next;
     return true;
 }
 
@@ -2594,6 +2612,7 @@ void CNIFMacroWnd::OnTimer(DWORD dwTimerId)
     if (!(g_pLocalPlayer->m_wActiveStates & STATE_ALIVE))
     {
         m_huntNavigation.Reset();
+        m_huntSelection=0;
         if (m_huntEnabled)
             ProcessDeath();
         return;
@@ -2634,12 +2653,16 @@ void CNIFMacroWnd::OnTimer(DWORD dwTimerId)
 
     if (g_pCGInterface->m_bSelectRequested)
     {
+        m_huntNavigation.CancelPatrol();
         m_huntNavigation.Pause();
         SetMacroStatus(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_HUNT_TARGET_PENDING",L"Hedef se\u00e7imi i\u00e7in sunucu yan\u0131t\u0131 bekleniyor."));
         return;
     }
 
     const DWORD dwSelected = g_pCGInterface->GetSelectedObjectId();
+    if (m_huntSelection && m_huntSelection != dwSelected)
+        m_huntNavigation.Skip(m_huntSelection, CHuntNavigation::TARGET_NOT_SELECTED);
+    m_huntSelection=0;
     CIGIDObject* pObject = dwSelected ? CIGIDObject::GetGidObject(dwSelected) : NULL;
     CICMonster* pMonster = pObject && pObject->IsKindOf(&g_CICMonsterRuntimeClass)
         ? static_cast<CICMonster*>(pObject) : NULL;
@@ -2652,10 +2675,17 @@ void CNIFMacroWnd::OnTimer(DWORD dwTimerId)
         m_berserkSent = false;
     if (!pMonster || !pMonster->IsHuntingTarget(m_wHuntingRegion, m_vHuntingCenter, m_fHuntingRange))
     {
-        m_huntNavigation.Cancel();
-        if (ProcessPickup())
+        m_huntNavigation.CancelPursuit();
+        if (!m_huntNavigation.IsPatrolling() && ProcessPickup())
+        {
+            m_huntNavigation.Cancel();
             return;
-        if (!SelectHuntTarget(skipped, skippedCount))
+        }
+        if (SelectHuntTarget(skipped, skippedCount))
+            return;
+        if (m_huntNavigation.Patrol(m_huntCenterPlace, m_fHuntingRange))
+            SetMacroStatus(PAGE_HUNTING, MacroText(L"UIIT_OLDSRO_MACRO_HUNT_PATROL", L"Av alan\u0131nda canavar aran\u0131yor."));
+        else
             SetMacroStatus(PAGE_HUNTING, skippedCount ?
                 MacroText(L"UIIT_OLDSRO_MACRO_HUNT_WAIT_REACHABLE", L"Eri\u015filebilir hedef bekleniyor.") :
                 MacroText(L"UIIT_OLDSRO_MACRO_AV_ALANINDA_CANAVAR_BEKLENIYOR",L"Av alan\u0131nda canavar bekleniyor."));
@@ -2729,6 +2759,7 @@ void CNIFMacroWnd::StopMode(int page, const wchar_t* status)
     else
     {
         m_huntNavigation.Reset();
+        m_huntSelection=0;
         m_huntEnabled=false;
     }
     if (!IsRunning())
@@ -2783,7 +2814,7 @@ char CNIFMacroWnd::CloseWindow()
     if (m_syncOwner && g_pLocalPlayer && m_syncOwner==g_pLocalPlayer->m_dwGID)
     {
         // A start acknowledgement can still be in flight during world teardown.
-        for (int feature=SroMacro::Hunt;feature>=SroMacro::Potion;--feature)
+        for (int feature=SroMacro::Hunt;feature>=SroMacro::Skill;--feature)
         {
             CMsgStreamBuffer stop(SroMacro::Request);
             stop << BYTE(SroMacro::Toggle) << BYTE(feature) << BYTE(0);

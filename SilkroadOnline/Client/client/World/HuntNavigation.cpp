@@ -21,6 +21,8 @@ namespace
     const float MAX_WAYPOINT_DISTANCE = 128.0f;
     const float MIN_PROGRESS = 2.0f;
     const DWORD PROGRESS_TIMEOUT = 3500;
+    const DWORD PATROL_WAIT = 1500;
+    const float PATROL_RADIUS_SHARE = 0.65f;
     const unsigned MAX_REPLANS = 2;
     const unsigned MAX_EXPANSIONS = 160;
     const unsigned MAX_PROBES = 2400;
@@ -234,7 +236,8 @@ namespace
 
 CHuntNavigation::CHuntNavigation()
     : m_owner(0), m_target(0), m_progressAt(0), m_waitAt(0), m_bestDistance(0),
-      m_waypoint(0), m_replans(0), m_sent(false), m_nextSkip(0)
+      m_waypoint(0), m_replans(0), m_sent(false), m_patrolling(false),
+      m_patrolStarted(0), m_patrolLastProbe(0), m_patrolStep(0), m_nextSkip(0)
 {
     ZeroMemory(m_skipped, sizeof(m_skipped));
     ZeroMemory(&m_goal, sizeof(m_goal));
@@ -245,20 +248,42 @@ bool CHuntNavigation::OwnsWaypoint() const
     if (!m_sent || !g_pCGInterface)
         return false;
     const CNavigationDeadreckon* movement = g_pCGInterface->GetMovementController();
-    const NavPlace& waypoint = m_route[m_waypoint];
     return !movement->m_bPendingMove && !movement->m_bResendPending && !movement->m_dwTargetGID &&
-        movement->m_place.wRegionID == waypoint.wRegionID &&
-        movement->m_place.x == waypoint.x && movement->m_place.y == waypoint.y &&
-        movement->m_place.z == waypoint.z;
+        movement->m_place.wRegionID == m_destination.wRegionID &&
+        movement->m_place.x == m_destination.x && movement->m_place.y == m_destination.y &&
+        movement->m_place.z == m_destination.z;
+}
+
+bool CHuntNavigation::SendWaypoint(const NavPlace& player, const NavPlace& destination, DWORD now)
+{
+    if (!g_pCGInterface->GetMovementController()->TryMoveToHuntWaypoint(destination))
+        return false;
+    m_destination = destination;
+    m_bestDistance = DistanceXZ(player, destination);
+    m_progressAt = now;
+    m_sent = true;
+    return true;
+}
+
+bool CHuntNavigation::HasWaypointProgress(const NavPlace& player, DWORD now)
+{
+    const float distance = DistanceXZ(player, m_destination);
+    if (distance < m_bestDistance - MIN_PROGRESS)
+    {
+        m_bestDistance = distance;
+        m_progressAt = now;
+    }
+    return now - m_progressAt < PROGRESS_TIMEOUT;
 }
 
 void CHuntNavigation::Cancel()
 {
     if (OwnsWaypoint() && g_pLocalPlayer && g_pLocalPlayer->m_dwGID == m_owner &&
         g_pLocalMovementOwner == g_pLocalPlayer &&
-        g_pLocalPlayer->m_wRegionId == m_route[m_waypoint].wRegionID)
+        g_pLocalPlayer->m_wRegionId == m_destination.wRegionID)
         g_pCGInterface->RequestStopMovement();
     m_sent = false;
+    m_patrolling = false;
     m_route.clear();
     m_target = 0;
     m_replans = 0;
@@ -269,6 +294,19 @@ void CHuntNavigation::Reset()
     Cancel();
     ZeroMemory(m_skipped, sizeof(m_skipped));
     m_nextSkip = 0;
+    m_patrolStep = 0;
+}
+
+void CHuntNavigation::CancelPatrol()
+{
+    if (m_patrolling)
+        Cancel();
+}
+
+void CHuntNavigation::CancelPursuit()
+{
+    if (m_target)
+        Cancel();
 }
 
 void CHuntNavigation::Pause()
@@ -282,7 +320,7 @@ void CHuntNavigation::Skip(DWORD target, Result reason)
     SSkippedTarget& entry = m_skipped[m_nextSkip];
     entry.id = target;
     entry.at = GetTickCount();
-    entry.duration = reason == NO_MESH ? 3000 : 10000;
+    entry.duration = reason == NO_MESH || reason == TARGET_NOT_SELECTED ? 3000 : 10000;
     m_nextSkip = (m_nextSkip + 1) % SKIP_COUNT;
 }
 
@@ -296,6 +334,86 @@ unsigned CHuntNavigation::GetSkippedTargets(DWORD* targets) const
             targets[count++] = m_skipped[i].id;
     }
     return count;
+}
+
+bool CHuntNavigation::HasDirectApproach(const CICMonster& target) const
+{
+    const SCharacterRecord* record = g_pLocalPlayer->m_pCharRecord;
+    const float clearance = record ? (float)record->dwBCRadius : 0.0f;
+    return CheckApproach(g_pLocalPlayer->GetCurrentPlace(), target.GetCurrentPlace(), clearance) == CLEAR;
+}
+
+bool CHuntNavigation::Patrol(const NavPlace& center, float radius)
+{
+    const DWORD now = GetTickCount();
+    const NavPlace player = g_pLocalPlayer->GetCurrentPlace();
+    const SCharacterRecord* record = g_pLocalPlayer->m_pCharRecord;
+    const float clearance = record ? (float)record->dwBCRadius : 0.0f;
+    const float diagonal = 0.70710678f;
+    // Sweep clockwise around the center and then revisit the center.
+    const float directions[][2] = { {1,0}, {diagonal,diagonal}, {0,1}, {-diagonal,diagonal},
+                                   {-1,0}, {-diagonal,-diagonal}, {0,-1}, {diagonal,-diagonal}, {0,0} };
+    const unsigned pointCount = _countof(directions);
+
+    if (!m_patrolling)
+    {
+        Cancel();
+        m_owner = g_pLocalPlayer->m_dwGID;
+        m_patrolling = true;
+        m_patrolStarted = m_patrolLastProbe = now;
+    }
+    if (m_sent)
+    {
+        if (!OwnsWaypoint())
+        {
+            m_sent = false;
+            m_patrolStarted = now;
+            return false;
+        }
+        if (DistanceXZ(player, m_destination) <= ARRIVAL_DISTANCE && SameSurface(player, m_destination))
+            m_sent = false;
+        else if (HasWaypointProgress(player, now))
+            return true;
+        else
+        {
+            const unsigned nextPoint = (m_patrolStep + 1) % pointCount;
+            Cancel();
+            m_patrolStep = nextPoint;
+            return false;
+        }
+    }
+
+    if (g_pLocalPlayer->m_movement.bMoving || g_pLocalPlayer->m_movement.bAdvancing ||
+        !player.dw00 || player.wRegionID != center.wRegionID ||
+        now - m_patrolStarted < PATROL_WAIT || now - m_patrolLastProbe < PATROL_WAIT)
+        return false;
+
+    m_patrolLastProbe = now;
+    for (unsigned i=0; i<pointCount; ++i)
+    {
+        NavPlace goal = center;
+        goal.x += directions[m_patrolStep][0] * radius * PATROL_RADIUS_SHARE;
+        goal.z += directions[m_patrolStep][1] * radius * PATROL_RADIUS_SHARE;
+        NavPlace resolved;
+        const float distance = DistanceXZ(player, goal);
+        if (distance > ARRIVAL_DISTANCE &&
+            ResolveSegment(player, goal, clearance, resolved) == CLEAR)
+        {
+            const bool finalLeg = distance <= MAX_WAYPOINT_DISTANCE;
+            if (!finalLeg)
+            {
+                const float scale = MAX_WAYPOINT_DISTANCE / distance;
+                goal.x = player.x + (goal.x - player.x)*scale;
+                goal.z = player.z + (goal.z - player.z)*scale;
+                if (ResolveSegment(player, goal, clearance, resolved) != CLEAR)
+                    break;
+            }
+            if (SendWaypoint(player, resolved, now))
+                return true;
+        }
+        m_patrolStep = (m_patrolStep + 1) % pointCount;
+    }
+    return false;
 }
 
 CHuntNavigation::Result CHuntNavigation::Approach(const CICMonster& target, const NavPlace& center, float radius)
@@ -325,9 +443,7 @@ CHuntNavigation::Result CHuntNavigation::Approach(const CICMonster& target, cons
 
     if (m_sent)
     {
-        const NavPlace& waypoint = m_route[m_waypoint];
-        const float distance = DistanceXZ(player, waypoint);
-        if (distance <= ARRIVAL_DISTANCE && SameSurface(player, waypoint))
+        if (DistanceXZ(player, m_destination) <= ARRIVAL_DISTANCE && SameSurface(player, m_destination))
         {
             m_sent = false;
             m_route.resize(m_waypoint);
@@ -335,12 +451,7 @@ CHuntNavigation::Result CHuntNavigation::Approach(const CICMonster& target, cons
         }
         else
         {
-            if (distance < m_bestDistance - MIN_PROGRESS)
-            {
-                m_bestDistance = distance;
-                m_progressAt = now;
-            }
-            if (now - m_progressAt < PROGRESS_TIMEOUT)
+            if (HasWaypointProgress(player, now))
                 return WALKING;
             const unsigned replans = m_replans + 1;
             Cancel();
@@ -377,12 +488,9 @@ CHuntNavigation::Result CHuntNavigation::Approach(const CICMonster& target, cons
         if (DistanceXZ(player, point) > MAX_WAYPOINT_DISTANCE ||
             CheckApproach(player, point, clearance) != CLEAR)
             continue;
-        if (g_pCGInterface->GetMovementController()->TryMoveToHuntWaypoint(point))
+        if (SendWaypoint(player, point, now))
         {
             m_waypoint = i;
-            m_bestDistance = DistanceXZ(player, point);
-            m_progressAt = now;
-            m_sent = true;
             return WALKING;
         }
         break;

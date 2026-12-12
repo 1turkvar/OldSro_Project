@@ -208,20 +208,21 @@ bool CICMonster::IsHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float
     return vOffset.x*vOffset.x+vOffset.z*vOffset.z <= fRange*fRange;
 }
 
-DWORD CICMonster::FindHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange,
-                                   const DWORD* skippedTargets, unsigned skippedCount)
+unsigned CICMonster::FindHuntingTargets(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange,
+                                        const DWORD* skippedTargets, unsigned skippedCount,
+                                        CICMonster** candidates)
 {
     if (!g_pLocalPlayer)
         return 0;
 
     const D3DXVECTOR3 vPlayer = g_pLocalPlayer->m_vWorldPos;
-    float fNearest = fRange * fRange * 4.0f;
-    DWORD dwTarget = 0;
+    float distances[HUNT_CANDIDATE_COUNT];
+    unsigned count = 0;
     typedef CClassLink<CICMonster> MonsterLink;
     for (MonsterLink* pLink = MonsterLink::IterFirst(); pLink; pLink = MonsterLink::IterNext())
     {
         CICMonster* pMonster = FromLink(pLink);
-        if (!pMonster->IsHuntingTarget(wRegion, vCenter, fRange))
+        if (!pMonster->m_dwGID || !pMonster->IsHuntingTarget(wRegion, vCenter, fRange))
             continue;
         unsigned skipped = 0;
         while (skipped < skippedCount && skippedTargets[skipped] != pMonster->m_dwGID)
@@ -230,13 +231,23 @@ DWORD CICMonster::FindHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, fl
             continue;
         const D3DXVECTOR3 vOffset = pMonster->m_vWorldPos - vPlayer;
         const float fDistance = vOffset.x*vOffset.x+vOffset.z*vOffset.z;
-        if (fDistance <= fNearest)
+        unsigned slot = 0;
+        while (slot < count && (distances[slot] < fDistance ||
+               (distances[slot] == fDistance && candidates[slot]->m_dwGID < pMonster->m_dwGID)))
+            ++slot;
+        if (slot == HUNT_CANDIDATE_COUNT)
+            continue;
+        if (count < HUNT_CANDIDATE_COUNT)
+            ++count;
+        for (unsigned i=count-1; i>slot; --i)
         {
-            fNearest = fDistance;
-            dwTarget = pMonster->m_dwGID;
+            candidates[i] = candidates[i-1];
+            distances[i] = distances[i-1];
         }
+        candidates[slot] = pMonster;
+        distances[slot] = fDistance;
     }
-    return dwTarget;
+    return count;
 }
 
 // --- slots ---------------------------------------------------------------------------------------------

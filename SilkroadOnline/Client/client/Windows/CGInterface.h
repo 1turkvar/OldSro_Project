@@ -422,7 +422,7 @@ public:
     void  ToggleMentorMatchWnd(BYTE bOpen);                                 // 0x79C420 (153)
     void  ToggleGuildSummonReqWnd(BYTE bOpen);                              // 0x79C510 (132)
     void  ToggleAutoPotionWnd(BYTE bOpen);                                  // 0x79C750 (135)
-    void  ToggleMacroWnd(bool bOpen);
+    void  ToggleMacroWnd(bool bOpen, bool show = true);
     void  OpenAutoPotionPanel(bool bToggle);
     void  UseMacroGuide(bool bToggleRun);
     bool  IsMacroRunning();

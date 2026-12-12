@@ -2692,7 +2692,7 @@ void CGInterface::OpenAutoPotionPanel(bool bToggle)
         macro->ShowAutoPotion();
 }
 
-void CGInterface::ToggleMacroWnd(bool bOpen)
+void CGInterface::ToggleMacroWnd(bool bOpen, bool show)
 {
     CGWnd* pChild = GetChildById(WND_MACRO);
     if ( pChild && !pChild->IsKindOf(&g_CNIFMacroWndRuntimeClass) )
@@ -2707,7 +2707,7 @@ void CGInterface::ToggleMacroWnd(bool bOpen)
     }
     if ( !CUIWindowSwitch::Instance().bSroMacroBot || !g_pLocalPlayer || !m_pAutoPotion )
         return;
-    if (pWnd && pWnd->IsVisible())
+    if (show && pWnd && pWnd->IsVisible())
     {
         pWnd->ShowMenu();
         return;
@@ -2724,16 +2724,18 @@ void CGInterface::ToggleMacroWnd(bool bOpen)
             CGWnd::CreateWnd(this, &g_CNIFMacroWndRuntimeClass, &rc, WND_MACRO, 0));
         if ( !pWnd )
             return;
-        if ( !pWnd->OpenSettings() )
+        if ( !pWnd->OpenSettings(show) )
         {
             CGWnd::DestroyWnd(pWnd);
             return;
         }
     }
-    else if ( !pWnd->OpenSettings() )
+    else if ( !pWnd->OpenSettings(show) )
     {
         return;
     }
+    if (!show)
+        return;
     // Macro is a regular window. Top-level children block the main HUD input tree.
     pWnd->RequestTailReorder();
     ToggleAutoPotionWnd(0);
@@ -7555,7 +7557,10 @@ void CGInterface::InitializeGameWindows()
     m_pAutoPotion->ApplyPackedSettings(g_wPlayerUnknownEF1B70, g_wPlayerUnknownEF1B72, g_wPlayerUnknownEF1B74,
                                        g_byPlayerUnknownEF1B76);
     if ( CUIWindowSwitch::Instance().bSroMacroBot )
+    {
         LoadPetPotionSettings();
+        ToggleMacroWnd(true,false);
+    }
     // The server dropped the quick-bar list: tell it the bar was reset.
     if ( g_bPendingQuickSlotsDiscarded )
     {

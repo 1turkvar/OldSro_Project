@@ -28,7 +28,7 @@ public:
 
     static CNIFMacroWnd* CreateObject();
     static void DestroyObject(CNIFMacroWnd* pWnd);
-    bool OpenSettings();
+    bool OpenSettings(bool show = true);
     bool IsRunning() const { return m_buffEnabled || m_huntEnabled; }
     bool IsHunting() const { return m_huntEnabled; }
     void ShowAutoHunt();
@@ -165,6 +165,7 @@ private:
     D3DXVECTOR3 m_vHuntingCenter;
     NavPlace m_huntCenterPlace;
     CHuntNavigation m_huntNavigation;
+    DWORD m_huntSelection;
     float m_fHuntingRange;
     bool m_bReady;
     bool m_hasLayout;

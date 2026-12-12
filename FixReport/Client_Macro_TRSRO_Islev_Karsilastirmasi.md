@@ -89,4 +89,10 @@ Geliştirmenin ilk adımında beceri göndericisi, isteğin gönderim yoluna al�
 
 `SetMacroStatus` önceden ayar sayfasının durum metnini ve anahtarın araç ipucunu güncelliyordu. Bu yol sağ alttaki `CIFSystemMessage` penceresine satır eklemiyordu. İstemci artık açma, kapatma, kaydetme ve sunucu reddi gibi bildirimleri mevcut sistem mesajı arabirimine gönderiyor. Her av çevriminde yenilenen hedef arama ve bekleme durumları Macro durum alanında kalıyor. [Macro durum işleyicisi](../SilkroadOnline/Client/client/Windows/CNIFMacroWnd.cpp) · [Sistem mesajı arabirimi](../SilkroadOnline/Client/client/Windows/CGInterface.cpp)
 
+## Yeniden girişte iksir ve beyaz av okları
+
+GameServer iksir anahtarının durumunu karakter profilinin sonundaki bir baytta saklar. Eski 296 baytlık kayıtlar okunur ve iksir ilk seferde kapalı kabul edilir. İstemci profil eşitlemesini oyuna girişte, Macro paneli gizliyken başlatır. Beceri ve Auto Hunt oturum açıldığında kapalı başlar. Geçici profil testi eski kaydı, iksirin açık ve kapalı olarak yeniden yüklenmesini ve diğer ayarları kaydederken iksir durumunun korunmasını doğruladı.
+
+Av başlarken açılır liste okları kilitlenir. Düğme devre dışı çizime geçtiğinde boş doku nedeniyle ok beyaz görünüyordu. Macro listeleri normal ok dokusunu devre dışı çizime de atar. Bu doğrulama ekran görüntüsündeki beyaz liste kutularını kapsar. Canlı oyun testi bekliyor. [Macro kontrolleri](../SilkroadOnline/Client/client/Windows/CNIFMacroWnd.cpp) · [GameServer profil kaydı](../SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp)
+
 Yalnızca Av yarıçapı listesi, oluşturulduktan sonra `.2dt` ölçüleriyle yeniden boyutlandırılıyordu. `CNIFComboBox::SetExtentAlias` normal ok dokusunu yeniden yüklerken devre dışı doku atamasını geçersiz kılıyordu. Macro, yarıçap okunun devre dışı dokusunu son yerleşimden hemen sonra yeniden atar. [Yarıçap yerleşimi](../SilkroadOnline/Client/client/Windows/CNIFMacroWnd.cpp) · [Liste boyutlandırması](../SilkroadOnline/Client/client/Windows/CNIFComboBox.cpp)
