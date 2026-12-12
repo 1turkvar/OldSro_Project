@@ -50,6 +50,7 @@ public:
     void OnPotionTab();
     void OnPotionThreshold(const MSG* pMsg, HWND hWnd);
     void AssignPotionItem(int control, CGWnd* source);
+    void DropPotionItem(CGWnd* source, int x, int y);
     static void ReceiveMacro(CMsgStreamBuffer* msg);
     void OnStart();
     void OnStop();

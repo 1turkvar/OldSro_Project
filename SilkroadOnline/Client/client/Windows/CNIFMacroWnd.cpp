@@ -178,12 +178,17 @@ namespace
     class CNIFMacroDragCell : public CNIFStatic
     {
     public:
-        CNIFMacroDragCell() : m_startX(0), m_startY(0), m_firstRelease(false), m_moved(false) {}
+        CNIFMacroDragCell() : m_startX(0), m_startY(0), m_firstRelease(false),
+                            m_moved(false), m_removePressed(false) {}
 
         virtual int SetVisible(unsigned char visible)
         {
-            if (!visible && s_pDragWindow==this)
-                SetDragWindow(NULL);
+            if (!visible)
+            {
+                m_removePressed=false;
+                if (s_pDragWindow==this)
+                    SetDragWindow(NULL);
+            }
             return CNIFStatic::SetVisible(visible);
         }
 
@@ -195,8 +200,15 @@ namespace
                 m_startY=y;
                 m_firstRelease=true;
                 m_moved=false;
+                m_removePressed=false;
                 SetDragWindow(this);
             }
+            return 1;
+        }
+
+        virtual int StubReturnZero32(int, int, int)
+        {
+            m_removePressed=!s_pDragWindow;
             return 1;
         }
 
@@ -231,12 +243,19 @@ namespace
 
     protected:
         virtual void DropAt(int x, int y)=0;
+        bool TakeRemoveClick()
+        {
+            const bool pressed=m_removePressed;
+            m_removePressed=false;
+            return pressed;
+        }
 
     private:
         int m_startX;
         int m_startY;
         bool m_firstRelease;
         bool m_moved;
+        bool m_removePressed;
     };
 
     class CNIFMacroSkillCell : public CNIFMacroDragCell
@@ -319,7 +338,8 @@ namespace
 
         virtual int StubReturnZero33(int, int, int)
         {
-            static_cast<CNIFMacroWnd*>(GetParent())->RemoveSlot(GetControlId());
+            if (TakeRemoveClick())
+                static_cast<CNIFMacroWnd*>(GetParent())->RemoveSlot(GetControlId());
             return 1;
         }
 
@@ -727,7 +747,8 @@ namespace
         }
         virtual int StubReturnZero33(int, int, int)
         {
-            static_cast<CNIFMacroWnd*>(GetParent())->AssignPotionItem(GetControlId(),NULL);
+            if (TakeRemoveClick())
+                static_cast<CNIFMacroWnd*>(GetParent())->AssignPotionItem(GetControlId(),NULL);
             return 1;
         }
     };
@@ -1658,6 +1679,24 @@ void CNIFMacroWnd::RefreshPotionIcons()
     }
 }
 
+void CNIFMacroWnd::DropPotionItem(CGWnd* source, int x, int y)
+{
+    if (!IsVisible() || m_showMenu || m_nPage!=PAGE_POTION)
+        return;
+    const int first=m_petPotionPage ? PET_ICON : POTION_ICON;
+    const int count=m_petPotionPage ? int(PET_OPTION_COUNT) : int(AUTO_POTION_COUNT);
+    for (int i=0;i<count;++i)
+    {
+        CNIFWnd* target=static_cast<CNIFWnd*>(GetChildById(first+i));
+        if (target && target->IsVisible() && target->ContainsPoint(x,y))
+        {
+            if (target!=source)
+                AssignPotionItem(first+i,source);
+            return;
+        }
+    }
+}
+
 void CNIFMacroWnd::AssignPotionItem(int control, CGWnd* source)
 {
     if (m_showMenu || m_nPage!=PAGE_POTION)
@@ -1671,17 +1710,37 @@ void CNIFMacroWnd::AssignPotionItem(int control, CGWnd* source)
         refId=0;
     else
     {
-        if (!source->IsKindOf(&g_CIFSlotWithHelpRuntimeClass))
-            return;
         CIFMainPopup* popup=g_pCGInterface ? g_pCGInterface->GetMainPopup() : NULL;
         CIFInventory* bag=popup ? popup->GetInventory() : NULL;
-        const int slot=static_cast<CIFSlotWithHelp*>(source)->GetSourceIndex();
-        if (!bag || slot<0 || slot>=bag->GetItemListSize() || bag->GetSlotWnd(slot)!=source)
+        CSOItem* item=NULL;
+        if (source->IsKindOf(&potionCellClass) && source->GetParent()==this)
         {
-            m_pStatus->SetText(MacroText(L"UIIT_OLDSRO_MACRO_ESYAYI_DOGRUDAN_CANTADAN_SURUKLEYIN", L"E\u015fyay\u0131 do\u011frudan \u00e7antadan s\u00fcr\u00fckleyin."));
-            return;
+            const int from=source->GetControlId()-(pet ? PET_ICON : POTION_ICON);
+            if (!bag || from<0 || from>=(pet ? int(PET_OPTION_COUNT) : int(AUTO_POTION_COUNT)))
+                return;
+            const DWORD carried=pet ? m_petItems[from] : m_characterItems[from];
+            for (int i=0;carried && i<bag->GetItemListSize();++i)
+            {
+                CSOItem* candidate=bag->GetItemAt(i);
+                if (candidate && candidate->IsValid() && candidate->GetRefItemId()==carried)
+                {
+                    item=candidate;
+                    break;
+                }
+            }
         }
-        CSOItem* item=bag->GetItemAt(slot);
+        else if (source->IsKindOf(&g_CIFSlotWithHelpRuntimeClass))
+        {
+            const int slot=static_cast<CIFSlotWithHelp*>(source)->GetSourceIndex();
+            if (!bag || slot<0 || slot>=bag->GetItemListSize() || bag->GetSlotWnd(slot)!=source)
+            {
+                m_pStatus->SetText(MacroText(L"UIIT_OLDSRO_MACRO_ESYAYI_DOGRUDAN_CANTADAN_SURUKLEYIN", L"E\u015fyay\u0131 do\u011frudan \u00e7antadan s\u00fcr\u00fckleyin."));
+                return;
+            }
+            item=bag->GetItemAt(slot);
+        }
+        else
+            return;
         if (!item || !IsMacroPotionItem(*item,pet,index))
         {
             m_pStatus->SetText(MacroText(L"UIIT_OLDSRO_MACRO_BU_ESYA_SECILEN_YUVAYA_UYGUN_DEGIL", L"Bu e\u015fya se\u00e7ilen yuvaya uygun de\u011fil."));
