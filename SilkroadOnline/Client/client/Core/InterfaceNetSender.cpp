@@ -2061,6 +2061,11 @@ namespace
 // 0x81BA10
 void CInterfaceNetSender::RequestActionOnTarget(DWORD dwSkillId, int bFromQuickBar)
 {
+    RequestActionOnTarget(dwSkillId, bFromQuickBar, false);
+}
+
+void CInterfaceNetSender::RequestActionOnTarget(DWORD dwSkillId, int bFromQuickBar, bool bSelfTarget)
+{
     if ( g_pCGInterface->IsUiBlockingInput(0) )
         return;
     if ( g_pLocalPlayer->m_byVisibilityMode == VISIBILITY_HIDDEN_ACTION )
@@ -2112,6 +2117,8 @@ void CInterfaceNetSender::RequestActionOnTarget(DWORD dwSkillId, int bFromQuickB
     }
 
     DWORD dwTargetId = g_pCGInterface->GetSelectedObjectId();
+    if (bSelfTarget)
+        dwTargetId = g_pLocalPlayer->m_dwGID;
     CIGIDObject* pTarget = CIGIDObject::GetGidObject(dwTargetId);
     if ( pTarget && !CheckSkillTarget(pTarget, pSkill, pRecord) )
         return;

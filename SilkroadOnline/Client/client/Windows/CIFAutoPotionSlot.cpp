@@ -99,8 +99,7 @@ char CIFAutoPotionSlot::OnCreate(int /*nParam*/)
 
     m_pShortcutBar->SetMaxVisibleItems(COMBO_VISIBLE_ROWS);
     m_pShortcutBar->SetLayoutValue1(1);
-    for ( int i = 1; i <= SHORTCUT_BARS; ++i )
-        m_pShortcutBar->AppendItem(FormatToStaticWString(L"F%d", i));
+    FillShortcutPages(m_pShortcutBar);
     m_pShortcutBar->SetCurrentSelection(0);
 
     m_pShortcutSlot->SetMaxVisibleItems(COMBO_VISIBLE_ROWS);
@@ -152,12 +151,26 @@ void CIFAutoPotionSlot::SetShortcut(BYTE byShortcut)
     }
 }
 
+void CIFAutoPotionSlot::FillShortcutPages(CIFComboBox* pBar)
+{
+    // The second extension uses its own page buttons, not F9..F12.
+    for ( int i = 1; i <= SHORTCUT_BARS; ++i )
+        pBar->AppendItem(FormatToStaticWString(i <= 8 ? L"F%d" : L"E%d", i <= 8 ? i : i - 8));
+}
+
+BYTE CIFAutoPotionSlot::ReadShortcut(CIFComboBox* pBar, CIFComboBox* pSlot)
+{
+    const int page = pBar->GetSelection();
+    const int position = pSlot->GetSelection();
+    if ( page < 0 || page >= SHORTCUT_BARS || position < 0 || position >= SHORTCUT_SLOTS )
+        return 0;
+    return (BYTE)(page * SHORTCUT_SLOTS + position + 1);
+}
+
 // 0x741D80
 BYTE CIFAutoPotionSlot::GetShortcut()
 {
-    const BYTE byBar = (BYTE)m_pShortcutBar->GetSelection();
-    const int nShortcut = (BYTE)(m_pShortcutSlot->GetSelection() + 1) + SHORTCUT_SLOTS * byBar;
-    return (BYTE)(nShortcut >= SHORTCUT_MAX ? SHORTCUT_MAX : nShortcut);
+    return ReadShortcut(m_pShortcutBar, m_pShortcutSlot);
 }
 
 // 0x741DC0

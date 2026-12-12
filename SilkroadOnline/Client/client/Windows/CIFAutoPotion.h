@@ -76,9 +76,9 @@ public:
     // 0x7412C0: deleting destructor (slot 2, flags 1) on a non-null object.
     static void DestroyObject(CIFAutoPotion* pObject);
 
-    // 0x7413D0: the abnormal-state quick slot 1 .. 40 shown as F-key bar and slot.
+    // 0x7413D0: the abnormal-state quick slot 1 .. 120 shown as page and slot.
     void SetAbnormalShortcut(BYTE byShortcut);
-    // 0x741420: the chosen abnormal-state quick slot 1 .. 40.
+    // 0x741420: the chosen abnormal-state quick slot 1 .. 120.
     BYTE GetAbnormalShortcut();
     // 0x741880: the controls from the CAutoPotion settings.
     void LoadSettings();

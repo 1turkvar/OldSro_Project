@@ -377,6 +377,7 @@ public:
     // TypeID3 each one is called for.
     void  AppendItemSkillHelp(CIFHelperBubbleWindow* pBubble);           // 0x67A480 (the skill an item casts)
     void  AppendSkillDetails(CIFHelperBubbleWindow* pBubble);            // 0x67A970
+    static void AppendSkillDetailsForId(CIFHelperBubbleWindow* pBubble, DWORD skillId, bool showRequirements);
     void  AppendEquipmentSetHelp(CIFHelperBubbleWindow* pBubble);        // 0x67A330
     void  AppendSpecialEquipmentHelp(CIFHelperBubbleWindow* pBubble);    // 0x67B460 (TypeID3 14)
     void  AppendJobSuitHelp(CIFHelperBubbleWindow* pBubble);             // 0x6821F0 (TypeID3 7; index BuildEquipmentTooltip)

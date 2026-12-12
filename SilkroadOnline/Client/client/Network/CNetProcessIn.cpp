@@ -2,6 +2,7 @@
 #include "MsgStreamBuffer.h"
 #include "CGame.h"                      // BeginNetRequest / SendNetMessage
 #include "CGInterface.h"                // g_pCGInterface
+#include "CNIFMacroWnd.h"
 #include "CGWnd.h"                      // SetDragWindow
 #include "CPSMission.h"                 // g_pGameProcess
 #include "BSLib/BSDebug.h"              // BSDebugOutput
@@ -20,6 +21,7 @@ namespace
     };
     const SPacketHandlerEntry kPacketHandlers[] =
     {
+        { SroMacro::Answer, &CNetProcessIn::OnMacroResponse },
         { 0x3027, &CNetProcessIn::OnLocalTime },
         { 0x3809, &CNetProcessIn::OnWeather },
         { 0x3055, &CNetProcessIn::OnResetClient },
@@ -240,7 +242,7 @@ namespace
         { 0xB05E, &CNetProcessIn::OnFortressAnswer },
         { 0x3078, &CNetProcessIn::OnItemRemainTime },
     };
-    C_ASSERT(sizeof(kPacketHandlers) / sizeof(kPacketHandlers[0]) == 219);
+    C_ASSERT(sizeof(kPacketHandlers) / sizeof(kPacketHandlers[0]) == 220);
 }
 
 // 0x871800
@@ -293,6 +295,11 @@ void CNetProcessIn::ShowResultError(CMsgStreamBuffer* pMsg, int nType)
 }
 
 // nullsub_6 / nullsub_7 / nullsub_8
+void CNetProcessIn::OnMacroResponse(CMsgStreamBuffer* msg)
+{
+    CNIFMacroWnd::ReceiveMacro(msg);
+}
+
 void CNetProcessIn::OnIgnore(CMsgStreamBuffer* /*pMsg*/)
 {
 }

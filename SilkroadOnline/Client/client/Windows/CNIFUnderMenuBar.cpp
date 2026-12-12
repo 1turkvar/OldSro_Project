@@ -695,13 +695,15 @@ void CNIFUnderMenuBar::ResizeMenuToFitText()
 // 0x60B1D0
 bool CNIFUnderMenuBar::CanUseItemShortcut(int nIndex)
 {
+    if ( nIndex < 0 || nIndex >= QUICKSLOT_COUNT || !m_apSlotHost[nIndex] )
+        return false;
     CIFInventory* pInventory = GetInventoryWnd();
     CIFSlotWithHelp* pSlot = GetSlot(nIndex);
-    if ( pSlot->m_primaryTextureName.empty() || pSlot->GetSubKind() != CIFSlotWithHelp::SLOT_KIND_REUSE_ITEM
+    if ( !pInventory || !pSlot || pSlot->m_primaryTextureName.empty() || pSlot->GetSubKind() != CIFSlotWithHelp::SLOT_KIND_REUSE_ITEM
       || !pSlot->GetSlotObject() )
         return false;
     CSOItem* pItem = pInventory->GetItemAt(pSlot->GetSourceSlot());
-    return STypeID(pItem->GetRefObjData()->wTypeBits).IsTypeId_3_3_1or2();
+    return pItem && pItem->IsValid() && STypeID(pItem->GetRefObjData()->wTypeBits).IsTypeId_3_3_1or2();
 }
 
 // 0x60B260
@@ -1056,7 +1058,7 @@ void CNIFUnderMenuBar::OnMenuButtonClick()
     case 114: g_pCGInterface->ToggleEnchantWnd(1);           break;
     case 117: g_pCGInterface->OnHotkeyCommand(100, kHotkeyCommandMenu); break;
     case 120: g_pCGInterface->ToggleStallNetworkWnd(1);      break;
-    case 123: g_pCGInterface->ToggleAutoPotionWnd(1);        break;
+    case 123: g_pCGInterface->OpenAutoPotionPanel(false);    break;
     case 126:
         g_pCGInterface->FindWindow98()->SetVisible(1);
         g_pCGInterface->FindWindow98()->RequestTailReorder();

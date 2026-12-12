@@ -6,3 +6,7 @@
 // 50 world units of the local player that nobody is picking up; 0 when there is none (CGInterface's
 // pick-up hotkey).
 DWORD FindNearestItemId();
+
+struct D3DXVECTOR3;
+DWORD FindHuntItem(WORD region, const D3DXVECTOR3& center, float radius, DWORD skipId);
+bool RequestGroundPickup(DWORD id);

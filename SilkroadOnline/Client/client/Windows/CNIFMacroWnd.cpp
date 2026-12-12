@@ -1,0 +1,2736 @@
+#include "CNIFMacroWnd.h"
+#include "CGInterface.h"
+#include "CICMonster.h"
+#include "CICPlayer.h"
+#include "CIFMainPopup.h"
+#include "CIFInventory.h"
+#include "CIFEquipment.h"
+#include "CIFMessageBox.h"
+#include "ItemReuseDelayManager.h"
+#include "CMessageBoxManager.h"
+#include "NearestItemSearch.h"
+#include "CSOItem.h"
+#include "Data/CItemData.h"
+#include "TypeID.h"
+#include "CIFSkill.h"
+#include "CIFMagicStateBoard.h"
+#include "SMagicState.h"
+#include "CTextStringManager.h"
+#include "CIFSlotWithHelp.h"
+#include "CIFHelperBubbleWindow.h"
+#include "CIFUnderBar.h"
+#include "CNIFButton.h"
+#include "CNIFFrame.h"
+#include "CNIFNormalTile.h"
+#include "CNIFCheckBox.h"
+#include "CNIFComboBox.h"
+#include "CNIFSpinButtonCtrl.h"
+#include "CNIFSliderCtrl.h"
+#include "CNIFDragableArea.h"
+#include "CNIFUnderMenuBar.h"
+#include "CRStateMgr.h"
+#include "IFDrawHelpers.h"
+#include "CNGFontCharManager.h"
+#include "CGlobalDataManager.h"
+#include "CInterfaceNetSender.h"
+#include "Data/CSkillData.h"
+#include "CUIWindowSwitch.h"
+#include "SGWndRuntimeClass.h"
+#include "SkillCoolTimeManager.h"
+#include "CGame.h"
+#include "MsgStreamBuffer.h"
+#include "CGFXMainFrame.h"
+#include "SNInterfaceFileRecord.h"
+#include "GFXFileManager/FileManager.h"
+#include <vector>
+#include "EngineCommon/MemPoolManager.h"
+#include <new>
+#include <stdio.h>
+
+SGWndRuntimeClass g_CNIFMacroWndRuntimeClass("CNIFMacroWnd", CNIFMacroWnd::CreateObject,
+    CNIFMacroWnd::DestroyObject, &g_CNIFMainFrameRuntimeClass, sizeof(CNIFMacroWnd), 0);
+
+namespace
+{
+    enum
+    {
+        PAGE_POTION = 10,
+        PAGE_SKILL,
+        PAGE_HUNTING,
+        CONTROL_APPLY,
+        CONTROL_ADVANCED,
+        CONTROL_DESCRIPTION,
+        CONTROL_STATUS,
+        CONTROL_THRESHOLD_TITLE,
+        CONTROL_SHORTCUT_TITLE,
+        CONTROL_PANEL,
+        CONTROL_POTION_ROW = 30,
+        POTION_ROW_CONTROL_COUNT = 4,
+        CONTROL_SKILL_TITLE = 50,
+        CONTROL_SKILL_SLOT = 51,
+        CONTROL_RANGE_TITLE = 60,
+        CONTROL_RANGE,
+        CONTROL_START,
+        CONTROL_STOP,
+        TIMER_MACRO = 1,
+        MACRO_TICK_MS = 750,
+        DEFAULT_RANGE_TENS = 7,
+        MAX_RANGE_TENS = 10,
+        STATE_ALIVE = 1,
+        STATE_DEAD = 2,
+        HUNT_OPTION = 400,
+        HUNT_LABEL = 420,
+        HUNT_MODE = 430
+    };
+
+    enum { MENU_POTION = 110, MENU_SKILL, MENU_HUNT, MENU_HUNT_SWITCH,
+           MENU_POTION_SWITCH, MENU_SKILL_SWITCH, MENU_LAST = MENU_SKILL_SWITCH, MENU_LABEL = 120,
+           MENU_BOX = 125, MENU_ICON_BG = 128, MENU_OUTER = 131, MENU_TITLE, MENU_CLOSE, MENU_DRAG };
+    enum { GRID_ATTACK = 200, GRID_BUFF, GRID_PREV, GRID_NEXT, GRID_LEARNED_LABEL,
+           GRID_CATALOG = 220, GRID_ORDER = 260 };
+    enum { MENU_TILE = 300, MENU_FRAME, SETTINGS_TILE, SETTINGS_FRAME, DESCRIPTION_FRAME,
+           POTION_FRAME, SKILL_FRAME, LEARNED_FRAME, ORDER_FRAME, HUNT_TILE, HUNT_FRAME };
+
+    enum { SETTINGS_OUTER = 440, SETTINGS_TITLE, SETTINGS_CLOSE, SAVE_PAGE, CANCEL_PAGE,
+           GUIDE_TEXT, POTION_TAB, PET_TAB, POTION_ICON = 450, POTION_BG = 455,
+           POTION_SLOT_HEADER = 465, HUNT_HEADING = 470, HUNT_CARD = 471, HUNT_CARD_TITLE = 473,
+           SETTINGS_DRAG = 485, EQUIP_BG = 490, EQUIP_ICON = 492, EQUIP_NAME = 494, EQUIP_PANEL = 496,
+           GRID_BORDER = 500, POTION_SLIDER = 564, POTION_PERCENT = 566,
+           PET_FIRST = 570, PET_CHECK = 581, PET_SLIDER = 586, PET_PERCENT = 588,
+           PET_LAST = 594, PET_ICON = 590, LAST_WIDGET = PET_LAST };
+
+    const DWORD kHuntReturnHours[]={0,1,3,5,10};
+    // TRSRO macro range uses 300, 500, 700 and 1000 world units for 30, 50, 70 and 100 m.
+    const float kHuntRangeUnitsPerStep=100.0f;
+
+    bool MacroProfilePath(wchar_t* path, size_t capacity, bool createDirectory, const wchar_t* file)
+    {
+        if (!g_pMainFrame)
+            return false;
+        wchar_t program[MAX_PATH], directory[MAX_PATH];
+        if (!MultiByteToWideChar(CP_ACP,0,g_pMainFrame->m_szProgramDir,-1,program,_countof(program)) ||
+            swprintf_s(directory,_countof(directory),L"%s\\Setting",program)<0)
+            return false;
+        if (createDirectory && !CreateDirectoryW(directory,NULL) && GetLastError()!=ERROR_ALREADY_EXISTS)
+            return false;
+        return swprintf_s(path,capacity,L"%s\\%s",directory,file)>=0;
+    }
+
+    bool DecodeSkillProfile(const wchar_t* text, DWORD* ids, size_t count)
+    {
+        if (wcslen(text)!=count*9-1)
+            return false;
+        for (size_t i=0;i<count;++i)
+        {
+            DWORD id=0;
+            for (int n=0;n<8;++n)
+            {
+                const wchar_t c=*text++;
+                if (c>=L'0' && c<=L'9')
+                    id=(id<<4)+(c-L'0');
+                else if (c>=L'A' && c<=L'F')
+                    id=(id<<4)+(c-L'A'+10);
+                else
+                    return false;
+            }
+            ids[i]=id;
+            if (i+1<count && *text++!=L',')
+                return false;
+        }
+        return true;
+    }
+
+    const wchar_t* MacroText(const wchar_t* key, const wchar_t* fallback)
+    {
+        const LWString* text=g_TextStringManager.GetText(key);
+        return text && !text->empty() ? text->c_str() : fallback;
+    }
+
+    SPlayerSkillLists* LearnedSkills()
+    {
+        CIFMainPopup* popup = g_pCGInterface ? g_pCGInterface->GetMainPopup() : NULL;
+        CIFSkill* wnd = popup ? popup->GetSkillWnd() : NULL;
+        return wnd ? &wnd->m_skillLists : NULL;
+    }
+
+    int SkillKind(DWORD id)
+    {
+        SPlayerSkillLists* list = LearnedSkills();
+        if (!list || !id || list->skills.find(id) == list->skills.end())
+            return 0;
+        CSkillData* skill = g_GlobalDataManager.FindSkillDataOnDemand(id);
+        if (!skill || skill->m_params.pTele || skill->m_params.pTel2)
+            return 0;
+        const SSkillRecord* r = skill->GetRecord();
+        if (r->strUIIconFile.empty() || r->strUIIconFile == "xxx" || !r->byBasicActivity || r->byTargetTypeLand || r->byTargetEtcSelectDeadBody)
+            return 0;
+        if (r->byTargetRequired && r->byTargetGroupEnemyM)
+            return GRID_ATTACK;
+        if (skill->m_params.pDura && *skill->m_params.pDura && !skill->HasActiveEffects() &&
+            !r->byTargetGroupEnemyM && !r->byTargetGroupEnemyP &&
+            (!r->byTargetRequired || r->byTargetGroupSelf))
+            return GRID_BUFF;
+        return 0;
+    }
+
+    enum { MACRO_HOVER_ENTER = 0x4009, MACRO_HOVER_LEAVE = 0x400A, SKILL_DRAG_THRESHOLD = 3 };
+
+    class CNIFMacroSkillCell : public CNIFStatic
+    {
+    public:
+        CNIFMacroSkillCell() : m_skill(0), m_startX(0), m_startY(0) {}
+        virtual ~CNIFMacroSkillCell() { HideDetails(); }
+        static CNIFMacroSkillCell* CreateObject()
+        {
+            void* p=MemCacheAlloc(sizeof(CNIFMacroSkillCell));
+            return p ? new (p) CNIFMacroSkillCell() : NULL;
+        }
+        static void DestroyObject(CNIFMacroSkillCell* p)
+        {
+            if (p)
+            {
+                p->~CNIFMacroSkillCell();
+                MemCacheFree(p);
+            }
+        }
+        virtual void* GetClassMetadataAddress();
+        virtual int GetClassMetadataValue();
+        void SetSkill(DWORD skill) { m_skill=skill; }
+
+        virtual int DispatchEnabledPhases()
+        {
+            const int id=GetControlId();
+            if ((id!=EQUIP_ICON && id!=EQUIP_ICON+1) || (m_dwStyle & STYLE_NO_DRAW))
+                return CNIFStatic::DispatchEnabledPhases();
+
+            const SItemRecord* record=UpdateEquipmentPreview(id==EQUIP_ICON+1);
+            const int result=CNIFStatic::DispatchEnabledPhases();
+            if (record && CSOItem::IsRarity2Or6(record) && m_bTextureReady)
+                DrawEquipmentSeal();
+            return result;
+        }
+
+        virtual int SetVisible(unsigned char visible)
+        {
+            if (!visible)
+            {
+                HideDetails();
+                if (s_pDragWindow==this)
+                    SetDragWindow(NULL);
+                if (IsCapture())
+                    ReleaseCapture();
+            }
+            return CNIFStatic::SetVisible(visible);
+        }
+
+        virtual void OnWndMessage(const MSG* message)
+        {
+            if (message->message==MACRO_HOVER_ENTER)
+                ShowDetails();
+            else if (message->message==MACRO_HOVER_LEAVE)
+                HideDetails();
+            else
+                CNIFStatic::OnWndMessage(message);
+        }
+
+        virtual int StubReturnZero30(int, int x, int y)
+        {
+            CNIFMacroWnd* owner=static_cast<CNIFMacroWnd*>(GetParent());
+            if (m_skill && !owner->IsRunning() && !s_pDragWindow)
+            {
+                m_startX=x;
+                m_startY=y;
+                HideDetails();
+                SetCapture();
+            }
+            return 1;
+        }
+
+        virtual int StubReturnZero35(int, int x, int y)
+        {
+            if (IsCapture() && (abs(x-m_startX)>=SKILL_DRAG_THRESHOLD || abs(y-m_startY)>=SKILL_DRAG_THRESHOLD))
+            {
+                ReleaseCapture();
+                SetDragWindow(this);
+            }
+            return 1;
+        }
+
+        virtual int StubReturnZero29(int, int x, int y)
+        {
+            if (IsCapture())
+            {
+                ReleaseCapture();
+                static_cast<CNIFMacroWnd*>(GetParent())->DropSkill(this,x,y);
+            }
+            return 1;
+        }
+
+        virtual char RejectMessageArgument(const MSG* message)
+        {
+            if (message->message==WM_LBUTTONUP)
+            {
+                static_cast<CNIFMacroWnd*>(GetParent())->DropSkill(this,message->pt.x,message->pt.y);
+                SetDragWindow(NULL);
+                return 1;
+            }
+            return CNIFStatic::RejectMessageArgument(message);
+        }
+
+        virtual char DefaultReject(CGWnd* source, int, int)
+        {
+            const int id=GetControlId();
+            if (id<GRID_ORDER || id>=GRID_ORDER+CNIFMacroWnd::ORDER_SIZE)
+                return 0;
+            static_cast<CNIFMacroWnd*>(GetParent())->DropSkillOnCell(source,id);
+            return 1;
+        }
+
+        virtual int StubReturnZero33(int, int, int)
+        {
+            static_cast<CNIFMacroWnd*>(GetParent())->RemoveSlot(GetControlId());
+            return 1;
+        }
+
+    private:
+        const SItemRecord* UpdateEquipmentPreview(bool shield)
+        {
+            CIFMainPopup* popup=g_pCGInterface ? g_pCGInterface->GetMainPopup() : NULL;
+            CIFEquipment* equipment=popup ? popup->GetEquipment() : NULL;
+            const int slot=shield ? CIFEquipment::EQUIP_SLOT_SHIELD : CIFEquipment::EQUIP_SLOT_WEAPON;
+            CSOItem* item=equipment ? equipment->GetEquipSlotObject(slot) : NULL;
+            const SItemRecord* record=item && item->IsValid() ? item->GetRefObjData() : NULL;
+            if (record && !(shield ? STypeID(record->wTypeBits).IsShield() : record->IsWeapon()))
+                record=NULL;
+
+            if (record && m_primaryTextureName!=record->strAssocFileIcon)
+                SetPrimaryTextureName(record->strAssocFileIcon,0,0);
+            else if (!record && !m_primaryTextureName.empty())
+                SetPrimaryTextureName(LString(),0,0);
+            return record;
+        }
+
+        void DrawEquipmentSeal()
+        {
+            if (m_auxTextureName.empty())
+                SetAuxTextureByName(LString("icon\\item\\etc\\icon_edge_rare.ddj"));
+            if (!m_auxCachedTexture)
+                return;
+
+            // The inventory seal sheet has 32 frames (8 columns by 4 rows) at 40 ms per frame.
+            const DWORD frame=(GetTickCount()/40)%32;
+            const float u=(frame%8)/8.0f;
+            const float v=(frame/8)/4.0f;
+            SIFVertex quad[4]={m_aVertices[0],m_aVertices[1],m_aVertices[2],m_aVertices[3]};
+            quad[0].u=u;        quad[0].v=v;
+            quad[1].u=u+0.125f; quad[1].v=v;
+            quad[2].u=u+0.125f; quad[2].v=v+0.25f;
+            quad[3].u=u;        quad[3].v=v+0.25f;
+
+            ApplyTextRenderState(0);
+            g_RStateMgr.SetFVF(IFDraw::IF_FVF);
+            g_RStateMgr.SetTexture(0,static_cast<IDirect3DBaseTexture9*>(m_auxCachedTexture));
+            IFDraw::DrawQuadFan(quad);
+            RestoreTextRenderState();
+        }
+
+        void HideDetails()
+        {
+            if (s_detailsOwnerId!=GetWindowId() || !s_detailsOwnerId)
+                return;
+            s_detailsOwnerId=0;
+            CIFHelperBubbleWindow* bubble=g_pCGInterface ? g_pCGInterface->GetHelperBubble() : NULL;
+            if (bubble && !bubble->m_pTargetWnd)
+                bubble->SetVisible(0);
+        }
+
+        void ShowDetails()
+        {
+            if (!g_pCGInterface || s_pDragWindow || IsCapture())
+                return;
+            CIFHelperBubbleWindow* bubble=g_pCGInterface->GetHelperBubble();
+            if (!bubble || !bubble->m_pTextBox)
+                return;
+            const int id=GetControlId();
+            CIFSlotWithHelp* equipmentSlot=NULL;
+            if (id==EQUIP_ICON || id==EQUIP_ICON+1)
+            {
+                CIFMainPopup* popup=g_pCGInterface->GetMainPopup();
+                CIFEquipment* equipment=popup ? popup->GetEquipment() : NULL;
+                const bool shield=id==EQUIP_ICON+1;
+                const int slot=shield ? CIFEquipment::EQUIP_SLOT_SHIELD : CIFEquipment::EQUIP_SLOT_WEAPON;
+                CSOItem* item=equipment ? equipment->GetEquipSlotObject(slot) : NULL;
+                SItemRecord* record=item && item->IsValid() ? item->GetRefObjData() : NULL;
+                if (!record || !(shield ? STypeID(record->wTypeBits).IsShield() : record->IsWeapon()))
+                    return;
+                equipmentSlot=equipment->GetEquipSlotWnd(slot);
+                if (!equipmentSlot || !equipmentSlot->GetSlotObject() ||
+                    !equipmentSlot->GetSlotObject()->IsSameItem(item))
+                    return;
+            }
+            else if (!m_skill)
+                return;
+
+            bubble->SetVisible(0);
+            bubble->m_pTargetWnd=NULL;
+            bubble->m_pTextBox->SetExtentAlias(200,1);
+            bubble->ResetBubble();
+            if (equipmentSlot)
+                equipmentSlot->AppendItemHelp(bubble);
+            else
+                CIFSlotWithHelp::AppendSkillDetailsForId(bubble,m_skill,true);
+            bubble->ResizeToText();
+            if (!bubble->m_nTextWidth)
+                return;
+            RECT rect;
+            GetRect(&rect);
+            bubble->PositionNear(&rect,0);
+            bubble->RequestTailReorder();
+            bubble->SetVisible(1);
+            s_detailsOwnerId=GetWindowId();
+        }
+
+        DWORD m_skill;
+        int m_startX;
+        int m_startY;
+        static DWORD s_detailsOwnerId;
+    };
+    DWORD CNIFMacroSkillCell::s_detailsOwnerId=0;
+    SGWndRuntimeClass cellClass("CNIFMacroSkillCell", CNIFMacroSkillCell::CreateObject,
+        CNIFMacroSkillCell::DestroyObject, &g_CNIFStaticRuntimeClass, sizeof(CNIFMacroSkillCell), 0);
+    void* CNIFMacroSkillCell::GetClassMetadataAddress() { return &cellClass; }
+    int CNIFMacroSkillCell::GetClassMetadataValue() { return (int)cellClass.pParent; }
+    struct MacroLayout
+    {
+        std::vector<SNInterfaceFileRecord> records;
+        bool Read(const char* path)
+        {
+            IFileManager* fm = g_Game.m_pMediaFM;
+            if (!fm)
+                return false;
+            HANDLE file = fm->Open(path, GENERIC_READ, 0);
+            if (file == INVALID_HANDLE_VALUE)
+            {
+                OutputDebugStringA("Macro layout missing: ");
+                OutputDebugStringA(path);
+                OutputDebugStringA("\n");
+                return false;
+            }
+            DWORD count = 0, bytes = 0;
+            fm->Read(file, &count, sizeof(count), &bytes);
+            bool valid = bytes == sizeof(count) && count && count <= 256 &&
+                fm->GetFileSize(file, NULL) == sizeof(count) + count * sizeof(SNInterfaceFileRecord);
+            if (valid)
+            {
+                records.resize(count);
+                const DWORD size = count * sizeof(SNInterfaceFileRecord);
+                fm->Read(file, &records[0], size, &bytes);
+                valid = bytes == size;
+            }
+            fm->Close(file);
+            if (!valid)
+                records.clear();
+            OutputDebugStringA(valid ? "Macro layout loaded: " : "Macro layout invalid: ");
+            OutputDebugStringA(path);
+            OutputDebugStringA("\n");
+            return valid;
+        }
+        // The files use absolute editor coordinates, including the two detached pages.
+        bool CreateSurface(CNIFWnd* owner, int parent, int id, int localId, int x = 0, int y = 0) const
+        {
+            RECT rect;
+            if (!Rect(parent, id, rect))
+                return false;
+            for (size_t i = 0; i < records.size(); ++i)
+            {
+                const SNInterfaceFileRecord& row = records[i];
+                if (row.nParentId != parent || row.nControlId != id)
+                    continue;
+                if ((row.nType != 1 && row.nType != 2) || !row.szFrameTexture[0] ||
+                    !memchr(row.szFrameTexture, 0, sizeof(row.szFrameTexture)))
+                    return false;
+                rect.left += x;
+                rect.top += y;
+                SGWndRuntimeClass* type = row.nType == 1 ? &g_CNIFFrameRuntimeClass : &g_CNIFNormalTileRuntimeClass;
+                CNIFTileWnd* surface = static_cast<CNIFTileWnd*>(CGWnd::CreateWnd(owner, type, &rect, localId, 0));
+                if (!surface || owner->GetChildById(localId) != surface)
+                    return false;
+                surface->LoadFrameTextures(LString(row.szFrameTexture));
+                surface->RebuildGeometry();
+                surface->SetVisible(0);
+                return true;
+            }
+            return false;
+        }
+        const SNInterfaceFileRecord* Find(int parent, int id, int grandParent = -1) const
+        {
+            for (size_t i = 0; i < records.size(); ++i)
+                if (records[i].nParentId == parent && records[i].nControlId == id &&
+                    (grandParent < 0 || records[i].nGrandParentId == grandParent))
+                    return &records[i];
+            return NULL;
+        }
+
+        const char* Texture(int parent, int id, int grandParent = -1) const
+        {
+            const SNInterfaceFileRecord* record = Find(parent, id, grandParent);
+            return record && record->szTexture[0] &&
+                memchr(record->szTexture, 0, sizeof(record->szTexture)) ? record->szTexture : NULL;
+        }
+
+        bool Rect(int parent, int id, RECT& rect, int grandParent = -1) const
+        {
+            const SNInterfaceFileRecord* record = Find(parent, id, grandParent);
+            if (!record)
+                return false;
+            rect = record->rc;
+            rect.left -= records[0].rc.left;
+            rect.top -= records[0].rc.top;
+            return rect.right > 0 && rect.right <= 2048 && rect.bottom > 0 && rect.bottom <= 2048;
+        }
+    };
+
+    void PlaceControl(CNIFWnd* control, const RECT& rect, const POINT& origin)
+    {
+        control->SetExtent(rect.right, rect.bottom);
+        control->MoveTo(origin.x + rect.left, origin.y + rect.top);
+    }
+
+    void SetDefaultFont(CNIFWnd* pWnd)
+    {
+        SNGFont* pFont = g_NGFontCharManager.m_fonts[0];
+        pWnd->m_fontContextHandle = reinterpret_cast<DWORD>(pFont);
+        pWnd->m_font.SetFont(pFont);
+    }
+
+    CNIFComboBox* CreateHuntCombo(CGWnd* owner, int id, const RECT& rect)
+    {
+        RECT bounds=rect;
+        CNIFComboBox* combo=static_cast<CNIFComboBox*>(
+            CGWnd::CreateWnd(owner,&g_CNIFComboBoxRuntimeClass,&bounds,id,0));
+        if (combo)
+        {
+            SetDefaultFont(combo);
+            SetDefaultFont(combo->m_pLabel);
+        }
+        return combo;
+    }
+
+    void CloseComboList(CNIFComboBox* range)
+    {
+        CGWnd* popup=range ? range->GetChildById(CNIFComboBox::CONTROL_DROPDOWN) : NULL;
+        if (popup && popup->IsVisible())
+        {
+            popup->SetVisible(0);
+            CGWnd::ScheduleWindowDelete(popup);
+        }
+    }
+
+    CNIFStatic* CreateLabel(CGWnd* pParent, int nId, int x, int y, int cx, const wchar_t* pszText)
+    {
+        RECT rc = { x, y, cx, 18 };
+        CNIFStatic* pLabel = static_cast<CNIFStatic*>(
+            CGWnd::CreateWnd(pParent, &g_CNIFStaticRuntimeClass, &rc, nId, 0));
+        if (pLabel)
+        {
+            SetDefaultFont(pLabel);
+            pLabel->SetText(pszText);
+        }
+        return pLabel;
+    }
+
+    class CNIFMacroButton : public CNIFButton
+    {
+    public:
+        static CNIFMacroButton* CreateObject()
+        {
+            void* block=MemCacheAlloc(sizeof(CNIFMacroButton));
+            return block ? new (block) CNIFMacroButton() : NULL;
+        }
+
+        static void DestroyObject(CNIFMacroButton* button)
+        {
+            if (button)
+            {
+                button->~CNIFMacroButton();
+                MemCacheFree(button);
+            }
+        }
+
+        virtual void* GetClassMetadataAddress();
+        virtual int GetClassMetadataValue();
+        virtual int DispatchEnabledPhases()
+        {
+            const DWORD overlay=m_dwPostOverlayColor;
+            if (m_bButtonEnabled && IsCapture() && (m_byState & STATE_PRESSED))
+                m_dwPostOverlayColor=0x50000000;
+            const int result=CNIFButton::DispatchEnabledPhases();
+            m_dwPostOverlayColor=overlay;
+            return result;
+        }
+    };
+
+    SGWndRuntimeClass macroButtonClass("CNIFMacroButton", CNIFMacroButton::CreateObject,
+        CNIFMacroButton::DestroyObject, &g_CNIFButtonRuntimeClass, sizeof(CNIFMacroButton), 0);
+    void* CNIFMacroButton::GetClassMetadataAddress() { return &macroButtonClass; }
+    int CNIFMacroButton::GetClassMetadataValue() { return (int)macroButtonClass.pParent; }
+
+    CNIFButton* CreateButton(CGWnd* pParent, int nId, int x, int y, int cx, const wchar_t* pszText)
+    {
+        RECT rc = { x, y, cx, 24 };
+        CNIFButton* pButton = static_cast<CNIFButton*>(
+            CGWnd::CreateWnd(pParent, &macroButtonClass, &rc, nId, 0));
+        if (pButton)
+        {
+            SetDefaultFont(pButton);
+            pButton->SetPrimaryTextureName(LString("interface\\ifcommon\\com_button.ddj"), 0, 0);
+            pButton->SetText(pszText);
+        }
+        return pButton;
+    }
+
+    void Skin(CNIFButton* button, const LString& name)
+    {
+        if (!button || button->m_primaryTextureName == name)
+            return;
+        // These static textures have no _press, _focus or _disable variants.
+        button->CNIFTextBoard::SetPrimaryTextureName(name, 0, 0);
+        button->m_savedPrimaryTexture = button->m_currentPrimaryTexture;
+        button->SetAuxTextureByName(name);
+        button->SetPressedTexture(name);
+        button->SetDisabledTexture(name);
+    }
+
+    CNIFStatic* Picture(CGWnd* parent, int id, RECT rc, const char* path)
+    {
+        CNIFStatic* pic = static_cast<CNIFStatic*>(CGWnd::CreateWnd(parent, &g_CNIFStaticRuntimeClass, &rc, id, 0));
+        if (pic && path)
+            pic->SetPrimaryTextureName(LString(path), 0, 0);
+        return pic;
+    }
+
+    enum { POTION_ARROW_SIZE = 20, POTION_THUMB_WIDTH = 14, POTION_RAIL_INSET = POTION_ARROW_SIZE+2 };
+
+    CNIFSliderCtrl* CreatePotionSlider(CGWnd* parent, int id, RECT track)
+    {
+        CNIFSliderCtrl* slider = static_cast<CNIFSliderCtrl*>(CGWnd::CreateWnd(
+            parent, &g_CNIFSliderCtrlRuntimeClass, &track, id, 0));
+        if (!slider)
+            return NULL;
+        // The 336px classic rail already contains end buttons. Draw only its middle section.
+        RECT railRect = {POTION_ARROW_SIZE, 0, track.right-2*POTION_ARROW_SIZE, track.bottom};
+        CNIFStatic* rail = Picture(slider,13,railRect,"interface\\recovery\\re_selectbar.ddj");
+        if (!rail)
+            return NULL;
+        const float first = 24.0f/336.0f;
+        const float last = 312.0f/336.0f;
+        rail->SetUVRect(first,0.0f,last,0.0f,last,1.0f,first,1.0f);
+        rail->m_bConsumeMouse=FALSE;
+        rail->RequestHeadReorder();
+        Skin(slider->m_pDecButton,LString("interface\\ifcommon\\com_qst_lefttarrow_button.ddj"));
+        Skin(slider->m_pIncButton,LString("interface\\ifcommon\\com_qst_rightarrow_button.ddj"));
+        Skin(slider->GetThumb(),LString("interface\\ifcommon\\com_scroll_button.ddj"));
+        slider->m_pDecButton->SetPressedTexture(LString("interface\\ifcommon\\com_qst_lefttarrow_button_press.ddj"));
+        slider->m_pIncButton->SetPressedTexture(LString("interface\\ifcommon\\com_qst_rightarrow_button_press.ddj"));
+        slider->GetThumb()->SetPressedTexture(LString("interface\\ifcommon\\com_scroll_button_press.ddj"));
+        POINT pos;
+        slider->GetPosition(&pos);
+        const int arrowY=pos.y+(track.bottom-POTION_ARROW_SIZE)/2;
+        slider->m_pDecButton->SetExtent(POTION_ARROW_SIZE,POTION_ARROW_SIZE);
+        slider->m_pIncButton->SetExtent(POTION_ARROW_SIZE,POTION_ARROW_SIZE);
+        slider->GetThumb()->SetExtent(POTION_THUMB_WIDTH,16);
+        slider->m_pDecButton->MoveTo(pos.x,arrowY);
+        slider->m_pIncButton->MoveTo(pos.x+track.right-POTION_ARROW_SIZE,arrowY);
+        slider->GetThumb()->MoveTo(pos.x+POTION_RAIL_INSET,pos.y+(track.bottom-16)/2);
+        slider->m_nThumbBase=POTION_RAIL_INSET;
+        const int travel = track.right-2*POTION_RAIL_INSET-POTION_THUMB_WIDTH;
+        slider->SetTrackLength(travel > 0 ? travel : 1);
+        slider->SetRange(1, 100, 1, FALSE);
+        return slider;
+    }
+
+    CNIFStatic* CreateThresholdLabel(CGWnd* owner, int id, const RECT& caption)
+    {
+        CNIFStatic* label=CreateLabel(owner,id,caption.left+caption.right+8,caption.top,42,L"");
+        if (label)
+        {
+            label->m_dwPreOverlayColor=0xFF202328;
+            label->m_bConsumeMouse=FALSE;
+        }
+        return label;
+    }
+
+    void UpdateThresholdLabel(CNIFSliderCtrl& slider, CNIFStatic& label)
+    {
+        wchar_t value[12];
+        swprintf_s(value,_countof(value),L"%d%%",slider.GetPos());
+        label.SetText(value);
+    }
+
+    class CNIFMacroPotionCell : public CNIFStatic
+    {
+    public:
+        static CNIFMacroPotionCell* CreateObject()
+        {
+            void* block = MemCacheAlloc(sizeof(CNIFMacroPotionCell));
+            return block ? new (block) CNIFMacroPotionCell() : NULL;
+        }
+        static void DestroyObject(CNIFMacroPotionCell* cell)
+        {
+            if (cell)
+            {
+                cell->~CNIFMacroPotionCell();
+                MemCacheFree(cell);
+            }
+        }
+        virtual void* GetClassMetadataAddress();
+        virtual int GetClassMetadataValue();
+        virtual char DefaultReject(CGWnd* source, int, int)
+        {
+            static_cast<CNIFMacroWnd*>(GetParent())->AssignPotionItem(GetControlId(),source);
+            return 1;
+        }
+        virtual int StubReturnZero33(int, int, int)
+        {
+            static_cast<CNIFMacroWnd*>(GetParent())->AssignPotionItem(GetControlId(),NULL);
+            return 1;
+        }
+    };
+
+    SGWndRuntimeClass potionCellClass("CNIFMacroPotionCell", CNIFMacroPotionCell::CreateObject,
+        CNIFMacroPotionCell::DestroyObject, &g_CNIFStaticRuntimeClass, sizeof(CNIFMacroPotionCell), 0);
+    void* CNIFMacroPotionCell::GetClassMetadataAddress() { return &potionCellClass; }
+    int CNIFMacroPotionCell::GetClassMetadataValue() { return (int)potionCellClass.pParent; }
+
+    bool CreatePotionCell(CGWnd* owner, int id, RECT rect)
+    {
+        CNIFWnd* cell=static_cast<CNIFWnd*>(CGWnd::CreateWnd(owner,&potionCellClass,&rect,id,0));
+        if (!cell)
+            return false;
+        cell->AddStyle(CNIFWnd::STYLE_TOOLTIP);
+        return true;
+    }
+
+    bool OuterFrame(CGWnd* owner, int id, RECT rc)
+    {
+        rc.left = rc.top = 0;
+        CNIFFrame* frame = static_cast<CNIFFrame*>(CGWnd::CreateWnd(owner, &g_CNIFFrameRuntimeClass, &rc, id, 0));
+        if (!frame)
+            return false;
+        frame->m_bConsumeMouse = FALSE;
+        frame->LoadFrameTextures(LString("interface\\frame\\mframe_wnd_"));
+        frame->RebuildGeometry();
+        return true;
+    }
+
+    CNIFSpinButtonCtrl* CreateSpinner(CGWnd* pParent, int nId, int x, int y, int nMaximum)
+    {
+        RECT rc = { x, y, 50, 16 };
+        CNIFSpinButtonCtrl* pSpinner = static_cast<CNIFSpinButtonCtrl*>(
+            CGWnd::CreateWnd(pParent, &g_CNIFSpinButtonCtrlRuntimeClass, &rc, nId, 0));
+        if (pSpinner)
+        {
+            // CNIFSpinButtonCtrl displays m_nValue + 1.
+            pSpinner->m_nMin = -1;
+            pSpinner->m_nMax = nMaximum - 1;
+            SetDefaultFont(pSpinner->m_pLabel);
+        }
+        return pSpinner;
+    }
+
+    void SetSpinner(CNIFSpinButtonCtrl* pSpinner, DWORD dwValue)
+    {
+        const DWORD dwMaximum = static_cast<DWORD>(pSpinner->m_nMax + 1);
+        if (dwValue > dwMaximum)
+            dwValue = dwMaximum;
+        pSpinner->m_nValue = static_cast<int>(dwValue) - 1;
+        wchar_t szValue[12];
+        swprintf_s(szValue, _countof(szValue), L"%u", static_cast<unsigned int>(dwValue));
+        pSpinner->m_pLabel->SetText(szValue);
+    }
+}
+
+BEGIN_MSGMAP(CNIFMacroWnd, CNIFMainFrame)
+    MSGMAP_ENTRY(0x1, 0x0, POTION_TAB, PET_TAB, MSGSIG_V, CNIFMacroWnd::OnPotionTab)
+    MSGMAP_ENTRY(0x2, 0x806C, POTION_SLIDER, POTION_SLIDER+1, MSGSIG_V_MESSAGE_HWND, CNIFMacroWnd::OnPotionThreshold)
+    MSGMAP_ENTRY(0x2, 0x806C, PET_SLIDER, PET_SLIDER+1, MSGSIG_V_MESSAGE_HWND, CNIFMacroWnd::OnPotionThreshold)
+    MSGMAP_ENTRY(0x1, 0x0, SAVE_PAGE, SAVE_PAGE, MSGSIG_V, CNIFMacroWnd::OnSavePage)
+    MSGMAP_ENTRY(0x1, 0x0, CANCEL_PAGE, CANCEL_PAGE, MSGSIG_V, CNIFMacroWnd::OnCancelPage)
+    MSGMAP_ENTRY(0x1, 0x0, SETTINGS_CLOSE, SETTINGS_CLOSE, MSGSIG_V, CNIFMacroWnd::OnCancelPage)
+    MSGMAP_ENTRY(0x1, 0x0, MENU_CLOSE, MENU_CLOSE, MSGSIG_V, CNIFMacroWnd::OnCloseMenu)
+    MSGMAP_ENTRY(0x1, 0x0, GRID_ATTACK, GRID_NEXT, MSGSIG_V, CNIFMacroWnd::OnGridAction)
+    MSGMAP_ENTRY(0x1, 0x0, MENU_POTION, MENU_LAST, MSGSIG_V, CNIFMacroWnd::OnMenuAction)
+    MSGMAP_ENTRY(0x1, 0x0, PAGE_POTION, PAGE_HUNTING, MSGSIG_V, CNIFMacroWnd::OnSelectPage)
+    MSGMAP_ENTRY(0x1, 0x0, CONTROL_APPLY, CONTROL_APPLY, MSGSIG_V, CNIFMacroWnd::OnApply)
+    MSGMAP_ENTRY(0x1, 0x0, CONTROL_START, CONTROL_START, MSGSIG_V, CNIFMacroWnd::OnStart)
+    MSGMAP_ENTRY(0x1, 0x0, CONTROL_STOP, CONTROL_STOP, MSGSIG_V, CNIFMacroWnd::OnStop)
+END_MSGMAP()
+
+CNIFMacroWnd::CNIFMacroWnd()
+    : m_pThresholdTitle(NULL), m_pDescription(NULL), m_pStatus(NULL),
+      m_pApply(NULL), m_pSkillTitle(NULL), m_pRangeTitle(NULL),
+      m_pRange(NULL), m_pStart(NULL), m_pStop(NULL), m_nPage(PAGE_POTION),
+      m_buffEnabled(false), m_huntEnabled(false), m_dwOwner(0), m_wHuntingRegion(0),
+      m_vHuntingCenter(0.0f, 0.0f, 0.0f), m_fHuntingRange(0.0f), m_bReady(false),
+      m_hasLayout(false), m_showMenu(false)
+{
+    m_synced=false;
+    m_applyingReply=false;
+    m_syncOwner=0;
+    m_requestTime=0;
+    m_pending=-1;
+    m_gridOwner = 0;
+    ZeroMemory(m_nNextSkill,sizeof(m_nNextSkill));
+    m_petPotionPage = false;
+    ZeroMemory(m_characterItems,sizeof(m_characterItems));
+    ZeroMemory(m_petItems,sizeof(m_petItems));
+    ZeroMemory(m_thresholdSliders, sizeof(m_thresholdSliders));
+    ZeroMemory(m_savedOrder, sizeof(m_savedOrder));
+    ZeroMemory(&m_savedHunt,sizeof(m_savedHunt));
+    ZeroMemory(&m_activeHunt,sizeof(m_activeHunt));
+    m_savedHunt.range=DEFAULT_RANGE_TENS;
+    m_huntOwner=0;
+    m_huntStartTime=0;
+    m_huntSwitchTime=GetTickCount()-3000U;
+    m_energyAttemptTime=0;
+    m_energyAttempted=false;
+    m_catalogPage = 0;
+    m_buffCatalog = false;
+    m_gridReady = false;
+    ZeroMemory(m_catalog, sizeof(m_catalog));
+    ZeroMemory(m_order, sizeof(m_order));
+    ZeroMemory(m_huntOptions, sizeof(m_huntOptions));
+    ZeroMemory(m_huntModes, sizeof(m_huntModes));
+}
+
+CNIFMacroWnd::~CNIFMacroWnd()
+{
+}
+
+CNIFMacroWnd* CNIFMacroWnd::CreateObject()
+{
+    void* pBlock = MemCacheAlloc(sizeof(CNIFMacroWnd));
+    return pBlock ? new (pBlock) CNIFMacroWnd() : NULL;
+}
+
+void CNIFMacroWnd::DestroyObject(CNIFMacroWnd* pWnd)
+{
+    if (pWnd)
+    {
+        pWnd->~CNIFMacroWnd();
+        MemCacheFree(pWnd);
+    }
+}
+
+void* CNIFMacroWnd::GetClassMetadataAddress()
+{
+    return &g_CNIFMacroWndRuntimeClass;
+}
+
+int CNIFMacroWnd::GetClassMetadataValue()
+{
+    return reinterpret_cast<int>(g_CNIFMacroWndRuntimeClass.pParent);
+}
+
+void* CNIFMacroWnd::GetSharedDispatchMetadata()
+{
+    return &g_CNIFMacroWndMessageMap;
+}
+
+char CNIFMacroWnd::OnCreate(int nParam)
+{
+    if (g_NGFontCharManager.m_fonts.empty() || !g_NGFontCharManager.m_fonts[0] ||
+        !CNIFMainFrame::OnCreate(nParam))
+        return 0;
+
+    SetText(MacroText(L"UIIT_OLDSRO_MACRO_TITLE", L"SRO Macro"));
+    RECT rcPanel = { 12, 32, 396, 210 };
+    CNIFStatic* pPanel = static_cast<CNIFStatic*>(
+        CGWnd::CreateWnd(this, &g_CNIFStaticRuntimeClass, &rcPanel, CONTROL_PANEL, 0));
+    if (!pPanel)
+        return 0;
+    pPanel->m_dwPreOverlayColor = 0xEE18232F;
+
+    MacroLayout menu, settings, skills, hunt, timeLayout;
+    const bool hasMenu = menu.Read("res_ui\\macro_start.2dt");
+    const bool hasTime = timeLayout.Read("res_ui\\macro_1_time.2dt");
+    if (!settings.Read("res_ui\\macro_1.2dt") && hasTime)
+        settings = timeLayout;
+    const bool hasSkills = skills.Read("res_ui\\macro_2.2dt");
+    const bool hasHunt = hunt.Read("res_ui\\macro_3.2dt");
+    RECT anchor;
+    const bool hasAnchor = settings.Rect(240, 95, anchor);
+    if (hasMenu && hasAnchor)
+    {
+        if (!menu.Rect(0, 90, m_menuRoot) || !settings.Rect(0, 240, m_settingsRoot) ||
+            !OuterFrame(this, MENU_OUTER, m_menuRoot) || !OuterFrame(this, SETTINGS_OUTER, m_settingsRoot))
+            return 0;
+        if (!menu.CreateSurface(this, 90, 3, MENU_TILE) ||
+            !menu.CreateSurface(this, 90, 2, MENU_FRAME) ||
+            !settings.CreateSurface(this, 240, 8, SETTINGS_TILE) ||
+            !settings.CreateSurface(this, 240, 2, SETTINGS_FRAME) ||
+            !settings.CreateSurface(this, 240, 9, DESCRIPTION_FRAME) ||
+            !settings.CreateSurface(this, 95, 12, POTION_FRAME))
+            return 0;
+        if (hasSkills && (!skills.CreateSurface(this, 215, 242, SKILL_FRAME, anchor.left, anchor.top) ||
+            !skills.CreateSurface(this, 215, 32, LEARNED_FRAME, anchor.left, anchor.top) ||
+            !skills.CreateSurface(this, 215, 33, ORDER_FRAME, anchor.left, anchor.top)))
+            return 0;
+        if (hasHunt && (!hunt.CreateSurface(this, 98, 99, HUNT_TILE, anchor.left, anchor.top) ||
+            !hunt.CreateSurface(this, 47, 45, HUNT_FRAME, anchor.left, anchor.top)))
+            return 0;
+    }
+
+    if (hasMenu && hasAnchor)
+    {
+        m_pTitle->SetVisible(0);
+        m_pCloseButton->SetVisible(0);
+        m_pDragArea->SetVisible(0);
+        for (int j=0; j<2; ++j)
+        {
+            const int width = j ? m_settingsRoot.right : m_menuRoot.right;
+            RECT caption = { 8, 4, width-36, 29 };
+            CNIFWnd* drag = static_cast<CNIFWnd*>(CGWnd::CreateWnd(
+                this, &g_CNIFDragableAreaRuntimeClass, &caption, j ? SETTINGS_DRAG : MENU_DRAG, 0));
+            CNIFButton* close = CreateButton(this, j ? SETTINGS_CLOSE : MENU_CLOSE, width-26, 10, 16, L"");
+            CNIFStatic* title = CreateLabel(this, j ? SETTINGS_TITLE : MENU_TITLE, 10, 8, width-21, MacroText(L"UIIT_OLDSRO_MACRO_TITLE", L"SRO Macro"));
+            if (!drag || !close || !title)
+                return 0;
+            title->m_bConsumeMouse = FALSE;
+            close->SetExtent(16,16);
+            close->SetPrimaryTextureName(LString("interface\\ifcommon\\com_windowclose.ddj"),0,0);
+        }
+        for (int i=0; i<3; ++i)
+        {
+            RECT box, bg, item, icon;
+            const int parent = i==2 ? 61 : 103+i;
+            if (!menu.Rect(21+i,5,box) || !menu.Rect(21+i,9,bg) ||
+                !settings.Rect(parent,16,item) || !settings.Rect(parent,17,icon) ||
+                !Picture(this,MENU_BOX+i,box,"interface\\macro\\macro_box.ddj") ||
+                !Picture(this,MENU_ICON_BG+i,bg,"interface\\macro\\macro_iconbg.ddj") ||
+                !Picture(this,POTION_BG+i,item,settings.Texture(parent,16)) ||
+                !CreatePotionCell(this,POTION_ICON+i,icon))
+                return 0;
+        }
+    }
+    else
+    {
+        LoadFrameTextures(LString("interface\\frame\\mframe_wnd_"));
+        RebuildGeometry();
+    }
+    if (!CreateButton(this, PAGE_POTION, 16, 36, 124, MacroText(L"UIIT_OLDSRO_MACRO_TAB_POTION", L"Otomatik iksir")) ||
+        !CreateButton(this, PAGE_SKILL, 148, 36, 124, MacroText(L"UIIT_OLDSRO_MACRO_TAB_SKILL", L"Otomatik beceri")) ||
+        !CreateButton(this, PAGE_HUNTING, 280, 36, 124, MacroText(L"UIIT_OLDSRO_MACRO_TAB_HUNT", L"Otomatik av")))
+        return 0;
+
+    m_pDescription = CreateLabel(this, CONTROL_DESCRIPTION, 20, 74, 380, L"");
+    m_pThresholdTitle = CreateLabel(this, CONTROL_THRESHOLD_TITLE, 170, 101, 90, MacroText(L"UIIT_OLDSRO_MACRO_ESIK", L"E\u015fik (%)"));
+    m_pStatus = CreateLabel(this, CONTROL_STATUS, 20, 199, 380, L"");
+    m_pApply = CreateButton(this, CONTROL_APPLY, 294, 218, 108, MacroText(L"UIIT_OLDSRO_MACRO_APPLY", L"Uygula"));
+    if (!m_pDescription || !m_pThresholdTitle || !m_pStatus || !m_pApply)
+        return 0;
+
+    const wchar_t* const aPotionNames[AUTO_POTION_COUNT] = { MacroText(L"UIIT_OLDSRO_MACRO_CHARACTER_HP", L"HP iksiri"), MacroText(L"UIIT_OLDSRO_MACRO_CHARACTER_MP", L"MP iksiri"), MacroText(L"UIIT_OLDSRO_MACRO_CHARACTER_CURE", L"Tedavi") };
+    for (int i = 0; i < AUTO_POTION_COUNT; ++i)
+    {
+        SPotionControls& row = m_aPotion[i];
+        const int nId = CONTROL_POTION_ROW + i * POTION_ROW_CONTROL_COUNT;
+        const int y = 122 + i * 24;
+        RECT rcEnabled = { 20, y, 16, 16 };
+        row.pName = CreateLabel(this, nId, 44, y, 110, aPotionNames[i]);
+        row.pEnabled = static_cast<CNIFCheckBox*>(
+            CGWnd::CreateWnd(this, &g_CNIFCheckBoxRuntimeClass, &rcEnabled, nId + 1, 0));
+        row.pThreshold = i == AUTO_POTION_CURE ? NULL : CreateSpinner(this, nId + 2, 174, y, 100);
+        if (!row.pName || !row.pEnabled || (i != AUTO_POTION_CURE && !row.pThreshold))
+            return 0;
+    }
+
+    if (!hasMenu || !hasAnchor)
+    {
+        for (int k=0;k<AUTO_POTION_COUNT;++k)
+        {
+            RECT icon={304,118+k*24,22,22};
+            if (!CreatePotionCell(this,POTION_ICON+k,icon))
+                return 0;
+        }
+    }
+
+    m_pSkillTitle = CreateLabel(this, CONTROL_SKILL_TITLE, 20, 102, 370, MacroText(L"UIIT_OLDSRO_MACRO_SALDIRI_BECERISI_KISAYOLLARI_0_BOS", L"Sald\u0131r\u0131 becerisi k\u0131sayollar\u0131 (0: bo\u015f)"));
+    m_pRangeTitle = CreateLabel(this, CONTROL_RANGE_TITLE, 20, 166, 220, MacroText(L"UIIT_OLDSRO_MACRO_HUNT_RADIUS_METRES", L"Av yar\u0131\u00e7ap\u0131 (m)"));
+    RECT range={250,163,128,22};
+    m_pRange = CreateHuntCombo(this,CONTROL_RANGE,range);
+    m_pStart = CreateButton(this, CONTROL_START, 174, 218, 108, MacroText(L"UIIT_OLDSRO_MACRO_START", L"Ba\u015flat"));
+    m_pStop = CreateButton(this, CONTROL_STOP, 294, 218, 108, MacroText(L"UIIT_OLDSRO_MACRO_STOP", L"Durdur"));
+    if (!m_pSkillTitle || !m_pRangeTitle || !m_pRange || !m_pStart || !m_pStop)
+        return 0;
+
+    // The fallback skill picker uses absolute slots, independent of packed potion settings.
+    const int nLastAttackSlot = CUIWindowSwitch::Instance().bNewExtQuickSlot
+        ? CNIFUnderMenuBar::QUICKSLOT_COUNT - 1
+        : (CNIFUnderMenuBar::PAGE_COUNT + 1) * CNIFUnderMenuBar::SLOTS_PER_PAGE;
+    for (int i = 0; i < ATTACK_SLOT_COUNT; ++i)
+    {
+        m_apAttackSlot[i] = CreateSpinner(this, CONTROL_SKILL_SLOT + i, 24 + 84 * i, 130,
+                                         nLastAttackSlot);
+        if (!m_apAttackSlot[i])
+            return 0;
+        SetSpinner(m_apAttackSlot[i], 0);
+    }
+    for (int step=1; step<=MAX_RANGE_TENS; ++step)
+    {
+        wchar_t value[8];
+        swprintf_s(value,_countof(value),L"%d m",step*10);
+        m_pRange->AppendItem(value);
+    }
+    m_pRange->SetSelection(DEFAULT_RANGE_TENS-1);
+    RECT options[3], labels[3], tabs[3], huntSwitch, actions[2];
+    if (hasMenu && hasAnchor &&
+        menu.Rect(0, 90, m_menuRoot) && settings.Rect(0, 240, m_settingsRoot) &&
+        menu.Rect(23, 10, huntSwitch) && settings.Rect(240, 3, actions[0]) &&
+        settings.Rect(240, 4, actions[1]))
+    {
+        m_hasLayout = true;
+        for (int i = 0; i < 3; ++i)
+            if (!menu.Rect(21+i, 8, options[i]) || !menu.Rect(21+i, 6, labels[i]) ||
+                !settings.Rect(240, 5+i, tabs[i]))
+                m_hasLayout = false;
+        if (m_hasLayout)
+        {
+            POINT origin;
+            GetPosition(&origin);
+            const wchar_t* titles[] = { MacroText(L"UIIT_OLDSRO_MACRO_MENU_POTION", L"\u0130ksir"), MacroText(L"UIIT_OLDSRO_MACRO_MENU_SKILL", L"Beceri"), MacroText(L"UIIT_OLDSRO_MACRO_MENU_HUNT", L"Auto Hunt") };
+            for (int i = 0; i < 3; ++i)
+            {
+                const RECT& r = options[i];
+                if (!CreateButton(this, MENU_POTION+i, r.left, r.top, r.right, MacroText(L"UIIT_OLDSRO_MACRO_OPTIONS", L"Ayarlar")) ||
+                    !CreateLabel(this, MENU_LABEL+i, labels[i].left, labels[i].top, labels[i].right, titles[i]))
+                    return 0;
+                PlaceControl(static_cast<CNIFWnd*>(GetChildById(PAGE_POTION+i)), tabs[i], origin);
+            }
+            const int switches[] = { MENU_POTION_SWITCH, MENU_SKILL_SWITCH, MENU_HUNT_SWITCH };
+            for (int k=0; k<3; ++k)
+            {
+                RECT r;
+                if (!menu.Rect(21+k,10,r))
+                    return 0;
+                CNIFButton* toggle = CreateButton(this,switches[k],r.left,r.top,r.right,L"");
+                if (!toggle)
+                    return 0;
+                PlaceControl(toggle,r,origin);
+            }
+            RECT panel;
+            if (settings.Rect(240, 2, panel))
+                PlaceControl(pPanel, panel, origin);
+            RECT heading = {25,77,651,18}, status = {30,148,640,20};
+            if (hasTime)
+                timeLayout.Rect(240,12,status);
+            PlaceControl(m_pDescription,heading,origin);
+            PlaceControl(m_pStatus,status,origin);
+            if (!CreateLabel(this,GUIDE_TEXT,30,106,640,L"") ||
+                !CreateLabel(this,POTION_SLOT_HEADER,30,132,636,MacroText(L"UIIT_OLDSRO_MACRO_SILMEK_ICIN_ESYA_YUVASINA_SAG_TIKLAYIN", L"Silmek i\u00e7in e\u015fya yuvas\u0131na sa\u011f t\u0131klay\u0131n.")))
+                return 0;
+            static_cast<CNIFStatic*>(GetChildById(POTION_SLOT_HEADER))->SetLayoutValue1(0);
+            RECT characterTab, petTab, characterPage, petPage;
+            if (!settings.Rect(95,14,characterTab,240) || !settings.Rect(95,15,petTab,240) ||
+                !settings.Rect(95,71,characterPage,240) || !settings.Rect(95,72,petPage,240))
+                return 0;
+            CNIFButton* pt = CreateButton(this,POTION_TAB,characterTab.left,characterTab.top,characterTab.right,MacroText(L"UIIT_OLDSRO_MACRO_CHARACTER", L"Karakter"));
+            CNIFButton* pet = CreateButton(this,PET_TAB,petTab.left,petTab.top,petTab.right,MacroText(L"UIIT_OLDSRO_MACRO_PET", L"Pet"));
+            if (!pt || !pet)
+                return 0;
+            PlaceControl(pt,characterTab,origin);
+            PlaceControl(pet,petTab,origin);
+            for (int k=0; k<AUTO_POTION_COUNT; ++k)
+            {
+                const int parent = k==AUTO_POTION_CURE ? 61 : 103+k;
+                const int group = k==AUTO_POTION_CURE ? 105 : 71;
+                RECT enabled, name;
+                if (!settings.Rect(parent,22,enabled,group) || !settings.Rect(parent,46,name,group))
+                    return 0;
+                SPotionControls& row = m_aPotion[k];
+                PlaceControl(row.pEnabled,enabled,origin);
+                PlaceControl(row.pName,name,origin);
+                if (k==AUTO_POTION_CURE)
+                    continue;
+                RECT track;
+                if (!settings.Rect(parent,23,track,group))
+                    return 0;
+                m_thresholdSliders[k]=CreatePotionSlider(this,POTION_SLIDER+k,track);
+                if (!m_thresholdSliders[k] || !CreateThresholdLabel(this,POTION_PERCENT+k,name))
+                    return 0;
+            }
+
+            // Potion page 72 is stored outside the frame in the editor.
+            const int petX=characterPage.left-petPage.left;
+            const int petY=characterPage.top-petPage.top;
+            if (!CreateLabel(this,PET_FIRST,characterPage.left,characterPage.top+220,610,
+                MacroText(L"UIIT_OLDSRO_MACRO_CAGIRMA_VE_DIRILTME_ICIN_CANTADA_TEK_BIR_SAVAS_P", L"\u00c7a\u011f\u0131rma ve diriltme i\u00e7in \u00e7antada tek bir sava\u015f peti olmal\u0131.")))
+                return 0;
+            const int petRecords[] = {103,104,80,81,82};
+            const wchar_t* petOptions[] = { MacroText(L"UIIT_OLDSRO_MACRO_HP", L"HP"), MacroText(L"UIIT_OLDSRO_MACRO_PET_HUNGER", L"A\u00e7l\u0131k"), MacroText(L"UIIT_OLDSRO_MACRO_PET_CURE", L"Anormal durum"), MacroText(L"UIIT_OLDSRO_MACRO_PET_REVIVE", L"Diriltme"), MacroText(L"UIIT_OLDSRO_MACRO_PET_SUMMON", L"\u00c7a\u011f\u0131rma") };
+            for (int k=0;k<PET_OPTION_COUNT;++k)
+            {
+                const int parent=petRecords[k];
+                const int group=k<2 ? 72 : 105;
+                const int labelId=k==PET_FEED ? 47 : 46;
+                RECT icon, item, label, check;
+                if (!settings.Rect(parent,16,icon,group) || !settings.Rect(parent,17,item,group) ||
+                    !settings.Rect(parent,labelId,label,group) || !settings.Rect(parent,22,check,group))
+                    return 0;
+                icon.left+=petX;
+                icon.top+=petY;
+                check.left+=petX;
+                check.top+=petY;
+                item.left+=petX;
+                item.top+=petY;
+                if (!Picture(this,PET_FIRST+1+k,icon,settings.Texture(parent,16,group)) ||
+                    !CreatePotionCell(this,PET_ICON+k,item) ||
+                    !CreateLabel(this,PET_FIRST+6+k,label.left+petX,label.top+petY,label.right,petOptions[k]) ||
+                    !CGWnd::CreateWnd(this,&g_CNIFCheckBoxRuntimeClass,&check,PET_CHECK+k,0))
+                    return 0;
+                if (k>=2)
+                    continue;
+                RECT track;
+                if (!settings.Rect(parent,23,track,group))
+                    return 0;
+                track.left+=petX;
+                track.top+=petY;
+                label.left+=petX;
+                label.top+=petY;
+                if (!CreatePotionSlider(this,PET_SLIDER+k,track) ||
+                    !CreateThresholdLabel(this,PET_PERCENT+k,label))
+                    return 0;
+            }
+            CNIFButton* save=CreateButton(this,SAVE_PAGE,0,0,112,MacroText(L"UIIT_OLDSRO_MACRO_SAVE", L"Kaydet"));
+            CNIFButton* cancel=CreateButton(this,CANCEL_PAGE,0,0,112,MacroText(L"UIIT_OLDSRO_MACRO_CANCEL", L"\u0130ptal"));
+            if (!save || !cancel)
+                return 0;
+            PlaceControl(save,actions[0],origin);
+            PlaceControl(cancel,actions[1],origin);
+            const char* saveSkin=settings.Texture(240,3);
+            const char* cancelSkin=settings.Texture(240,4);
+            if (saveSkin)
+                save->SetPrimaryTextureName(LString(saveSkin),0,0);
+            if (cancelSkin)
+                cancel->SetPrimaryTextureName(LString(cancelSkin),0,0);
+            RECT run={535,485,112,24};
+            PlaceControl(m_pStart,run,origin);
+            PlaceControl(m_pStop,run,origin);
+            RECT label, slots, learned, attackTab, buffTab, leftLabel;
+            if (hasSkills &&
+                skills.Rect(215, 35, label) && skills.Rect(215, 49, slots) &&
+                skills.Rect(215, 42, learned) && skills.Rect(215, 243, attackTab) &&
+                skills.Rect(215, 244, buffTab) && skills.Rect(215, 34, leftLabel))
+            {
+                label.left += anchor.left;
+                label.top += anchor.top;
+                PlaceControl(m_pSkillTitle, label, origin);
+                m_pSkillTitle->SetText(MacroText(L"UIIT_OLDSRO_MACRO_KULLANIM_SIRASI", L"Kullan\u0131m s\u0131ras\u0131"));
+                if (!CreateButton(this, GRID_ATTACK, anchor.left+attackTab.left, anchor.top+attackTab.top, attackTab.right, MacroText(L"UIIT_OLDSRO_MACRO_SALDIRI", L"Sald\u0131r\u0131")) ||
+                    !CreateButton(this, GRID_BUFF, anchor.left+buffTab.left, anchor.top+buffTab.top, buffTab.right, MacroText(L"UIIT_OLDSRO_MACRO_BUFF", L"Buff")) ||
+                    !CreateLabel(this, GRID_LEARNED_LABEL, anchor.left+leftLabel.left, anchor.top+leftLabel.top, leftLabel.right, MacroText(L"UIIT_OLDSRO_MACRO_OGRENILMIS_BECERILER", L"\u00d6\u011frenilmi\u015f beceriler")) ||
+                    !CreateButton(this, GRID_PREV, anchor.left+312, anchor.top+learned.top+3, 18, L"<") ||
+                    !CreateButton(this, GRID_NEXT, anchor.left+312, anchor.top+learned.top+150, 18, L">"))
+                    return 0;
+                RECT eq;
+                if (!skills.Rect(215,53,eq))
+                    return 0;
+                eq.left+=anchor.left;
+                eq.top+=anchor.top;
+                if (!Picture(this,EQUIP_PANEL,eq,"interface\\ifcommon\\bg_tile\\com_bg_tile_a.ddj"))
+                    return 0;
+                for (int k=0; k<2; ++k)
+                {
+                    RECT bg, icon, text;
+                    if (!skills.Rect(215,k ? 54 : 51,bg) || !skills.Rect(215,17+k,icon) ||
+                        !skills.Rect(215,k ? 56 : 50,text))
+                        return 0;
+                    bg.left+=anchor.left;
+                    bg.top+=anchor.top;
+                    icon.left+=anchor.left;
+                    icon.top+=anchor.top;
+                    if (!Picture(this,EQUIP_BG+k,bg,"interface\\messagebox\\msgbox_itemwindow.ddj") ||
+                        !CGWnd::CreateWnd(this,&cellClass,&icon,EQUIP_ICON+k,0) ||
+                        !CreateLabel(this,EQUIP_NAME+k,anchor.left+text.left,anchor.top+text.top,text.right,k ? MacroText(L"UIIT_OLDSRO_MACRO_KALKAN", L"Kalkan") : MacroText(L"UIIT_OLDSRO_MACRO_SILAH", L"Silah")))
+                        return 0;
+                }
+                for (int i = 0; i < CATALOG_SIZE + ORDER_SIZE; ++i)
+                {
+                    const bool source = i < CATALOG_SIZE;
+                    const int n = source ? i : i-CATALOG_SIZE;
+                    RECT cell;
+                    // The editor stores the two middle cells of row two in reverse ID order.
+                    int record = (source ? 116 : 160)+n;
+                    if (record == 171 || record == 172)
+                        record = 343-record;
+                    if (!skills.Rect(215,record,cell))
+                        return 0;
+                    cell.left+=anchor.left;
+                    cell.top+=anchor.top;
+                    RECT border = {cell.left-2,cell.top-2,36,36};
+                    if (!Picture(this,GRID_BORDER+i,border,"interface\\messagebox\\msgbox_itemwindow.ddj"))
+                        return 0;
+                    CNIFWnd* wnd = static_cast<CNIFWnd*>(CGWnd::CreateWnd(this, &cellClass, &cell,
+                        (source ? GRID_CATALOG : GRID_ORDER)+n, 0));
+                    if (!wnd)
+                        return 0;
+                    SetDefaultFont(wnd);
+                    wnd->m_dwPreOverlayColor = 0xF0070707;
+                    wnd->AddStyle(CNIFWnd::STYLE_TOOLTIP);
+                }
+                m_gridReady = true;
+            }
+            RECT huntArea;
+            if (hasHunt && hunt.Rect(98,99,huntArea))
+            {
+                const int x=anchor.left+huntArea.left+16;
+                const int y=anchor.top+huntArea.top;
+                const int cardWidth=(huntArea.right-48)/2;
+                const int cardX[]={x,x+cardWidth+16};
+                CNIFStatic* heading=CreateLabel(this,HUNT_HEADING,x,y-34,cardWidth,
+                    MacroText(L"UIIT_OLDSRO_MACRO_OTOMATIK_AV_AYARLARI",L"Otomatik av ayarlar\u0131"));
+                if (!heading)
+                    return 0;
+                heading->SetLayoutValue1(0);
+                const RECT rangeTitle={x,y+12,204,22};
+                const RECT rangeBox={x+210,y+12,128,22};
+                PlaceControl(m_pRangeTitle,rangeTitle,origin);
+                PlaceControl(m_pRange,rangeBox,origin);
+                m_pRangeTitle->SetLayoutValue1(0);
+                const wchar_t* cardTitles[]={
+                    MacroText(L"UIIT_OLDSRO_MACRO_HUNT_COMBAT",L"Av davran\u0131\u015f\u0131"),
+                    MacroText(L"UIIT_OLDSRO_MACRO_HUNT_SUPPLIES",L"Malzeme ve d\u00f6n\u00fc\u015f")
+                };
+                for (int i=0;i<2;++i)
+                {
+                    CNIFStatic* card=CreateLabel(this,HUNT_CARD+i,cardX[i],y+53,cardWidth,L"");
+                    CNIFStatic* title=CreateLabel(this,HUNT_CARD_TITLE+i,cardX[i]+14,y+65,cardWidth-28,cardTitles[i]);
+                    if (!card || !title)
+                        return 0;
+                    card->SetExtent(cardWidth,152);
+                    card->m_dwPreOverlayColor=0xD0222930;
+                    card->m_bConsumeMouse=FALSE;
+                    title->SetLayoutValue1(0);
+                }
+                const int columns[OPTION_COUNT]={0,0,1,1,1,1,0,0};
+                const int rows[OPTION_COUNT]={0,1,0,1,3,2,3,2};
+                const wchar_t* names[OPTION_COUNT] = {
+                    MacroText(L"UIIT_OLDSRO_MACRO_HUNT_BERSERK",L"Berserk"),
+                    MacroText(L"UIIT_OLDSRO_MACRO_HUNT_REVIVE",L"Dirilme"),
+                    MacroText(L"UIIT_OLDSRO_MACRO_HUNT_TIMED_RETURN",L"S\u00fcreli d\u00f6n\u00fc\u015f"),
+                    MacroText(L"UIIT_OLDSRO_MACRO_HUNT_REPAIR",L"Tamir (%10)"),
+                    MacroText(L"UIIT_OLDSRO_MACRO_CANTA_DOLUNCA_SEHRE_DON",L"\u00c7anta dolunca \u015fehre d\u00f6n"),
+                    MacroText(L"UIIT_OLDSRO_MACRO_HP_MP_IKSIRI_BITINCE_SEHRE_DON",L"HP/MP iksiri bitince \u015fehre d\u00f6n"),
+                    MacroText(L"UIIT_OLDSRO_MACRO_OTOMATIK_TOPLAMA",L"Otomatik toplama"),
+                    MacroText(L"UIIT_STT_SRO_MACRO_AUTO_HUNTING_WHAN_POTION",L"Energy of Life kullan")
+                };
+                for (int i = 0; i < OPTION_COUNT; ++i)
+                {
+                    const int rowX=cardX[columns[i]]+14;
+                    const int rowY=y+87+rows[i]*27;
+                    const bool list=i<MODE_COUNT;
+                    const int labelX=list ? rowX : rowX+24;
+                    const int labelWidth=list ? 104 : cardWidth-52;
+                    CNIFStatic* title=CreateLabel(this,HUNT_LABEL+i,labelX,rowY,labelWidth,names[i]);
+                    if (!title)
+                        return 0;
+                    title->SetLayoutValue1(0);
+                    title->SetVisible(0);
+                    if (list)
+                    {
+                        RECT select={rowX+106,rowY-2,cardWidth-134,22};
+                        m_huntModes[i]=CreateHuntCombo(this,HUNT_MODE+i,select);
+                        if (!m_huntModes[i])
+                            return 0;
+                        m_huntModes[i]->AppendItem(MacroText(L"UIIT_OLDSRO_MACRO_HUNT_OFF",L"Kapal\u0131"));
+                        m_huntModes[i]->SetSelection(MODE_OFF);
+                        m_huntModes[i]->SetVisible(0);
+                        continue;
+                    }
+                    RECT box={rowX,rowY+1,16,16};
+                    m_huntOptions[i] = static_cast<CNIFCheckBox*>(CGWnd::CreateWnd(this,
+                        &g_CNIFCheckBoxRuntimeClass, &box, HUNT_OPTION+i, 0));
+                    if (!m_huntOptions[i])
+                        return 0;
+                    m_huntOptions[i]->SetChecked(0);
+                    m_huntOptions[i]->SetVisible(0);
+                }
+                m_huntModes[BERSERK]->AppendItem(MacroText(L"UIIT_OLDSRO_MACRO_BERSERK_5_KURE",L"5 k\u00fcrede kullan"));
+                m_huntModes[REVIVE]->AppendItem(MacroText(L"UIIT_STT_SRO_MACRO_AUTO_HUNTING_AUTO_REVIVAL_USE_SCROLL",L"Dirilme par\u015f\u00f6meni"));
+                m_huntModes[REVIVE]->AppendItem(MacroText(L"UIIT_STT_SRO_MACRO_AUTO_HUNTING_AUTO_REVIVAL_STANBY",L"Dirilmeyi bekle"));
+                const wchar_t* returnKeys[]={L"UIIT_STT_SRO_MACRO_AUTO_HUNTING_AUTO_RETURN_1TIME",
+                    L"UIIT_STT_SRO_MACRO_AUTO_HUNTING_AUTO_RETURN_3TIME",L"UIIT_STT_SRO_MACRO_AUTO_HUNTING_AUTO_RETURN_5TIME",
+                    L"UIIT_STT_SRO_MACRO_AUTO_HUNTING_AUTO_RETURN_10TIME"};
+                for (size_t i=1;i<_countof(kHuntReturnHours);++i)
+                {
+                    wchar_t hours[32];
+                    swprintf_s(hours,_countof(hours),L"%lu saat sonra",kHuntReturnHours[i]);
+                    m_huntModes[RETURN_TIME]->AppendItem(MacroText(returnKeys[i-1],hours));
+                }
+                m_huntModes[REPAIR]->AppendItem(MacroText(L"UIIT_STT_SRO_MACRO_AUTO_HUNTING_AUTO_REPAIR_USE_HAMMER",L"Tamir \u00e7ekici kullan"));
+                m_huntModes[REPAIR]->AppendItem(MacroText(L"UIIT_STT_SRO_MACRO_AUTO_HUNTING_AUTO_REPAIR_TOWN",L"\u015eehre d\u00f6n"));
+            }
+        }
+    }
+    if (m_hasLayout)
+    {
+        if (m_gridReady)
+        {
+            for (int i = 0; i < CATALOG_SIZE + ORDER_SIZE; ++i)
+            {
+                const int id = i < CATALOG_SIZE ? GRID_CATALOG + i : GRID_ORDER + i - CATALOG_SIZE;
+                CGWnd* cell = GetChildById(id);
+                if (!cell || !cell->IsKindOf(&cellClass))
+                    return 0;
+            }
+            OutputDebugStringA("Macro: learned and ordered skill grids created.\n");
+        }
+        if (GetCurrentDisplayConfig()->nScreenWidth >= m_menuRoot.right+m_settingsRoot.right)
+        {
+            // Keep both sets of controls in the same message map while docking their frames.
+            for (int id=PAGE_POTION; id<=LAST_WIDGET; ++id)
+            {
+                if ((id>=MENU_POTION && id<=MENU_DRAG) || id==MENU_TILE || id==MENU_FRAME)
+                    continue;
+                if (CGWnd* child = GetChildById(id))
+                {
+                    POINT pos;
+                    child->GetPosition(&pos);
+                    static_cast<CNIFWnd*>(child)->MoveTo(pos.x+m_menuRoot.right,pos.y);
+                }
+            }
+            m_settingsRoot.right+=m_menuRoot.right;
+        }
+        OutputDebugStringA("Macro: menu and settings created from Media.pk2 layouts.\n");
+    }
+    m_bReady = true;
+    return 1;
+}
+
+bool CNIFMacroWnd::OpenSettings()
+{
+    CAutoPotion* pAutoPotion = g_pCGInterface ? g_pCGInterface->GetAutoPotionManager() : NULL;
+    if (!m_bReady || !pAutoPotion)
+        return false;
+
+    SyncProfile();
+    LoadPotionRows();
+    if (m_hasLayout)
+    {
+        if (m_gridReady)
+            RefreshSkillGrid();
+        ShowMenu();
+    }
+    else
+        SelectPage(PAGE_POTION);
+    SetVisible(1);
+    return true;
+}
+
+bool CNIFMacroWnd::SendMacro(BYTE op,BYTE feature,const void* data,unsigned size)
+{
+    if (!g_pLocalPlayer || m_syncOwner!=g_pLocalPlayer->m_dwGID)
+        return false;
+    if (op!=SroMacro::Sync && (!m_synced || (m_pending>=0 && GetTickCount()-m_requestTime>=5000)))
+    {
+        m_synced=false;
+        SyncProfile();
+        SetMacroStatus(PAGE_POTION+feature,L"Macro profili sunucudan bekleniyor.");
+        return false;
+    }
+    if (m_pending>=0 || !BeginNetRequest(SroMacro::Request,FALSE))
+    {
+        SetMacroStatus(PAGE_POTION+feature,L"Sunucu yan\u0131t\u0131 bekleniyor.");
+        return false;
+    }
+    CMsgStreamBuffer msg(SroMacro::Request);
+    msg << op << feature;
+    if (op!=SroMacro::Toggle) msg << BYTE(SroMacro::Version);
+    msg.WriteBytes(data,size);
+    if (op==SroMacro::Toggle)
+        m_requestedState=*static_cast<const BYTE*>(data);
+    if (op==SroMacro::Save)
+        CopyMemory(SroMacro::Section(m_pendingProfile,feature),data,size);
+    m_pending=op*3+feature;
+    m_requestTime=GetTickCount();
+    SendNetMessage(&msg);
+    return true;
+}
+
+void CNIFMacroWnd::SyncProfile()
+{
+    if (!g_pLocalPlayer || !g_pCGInterface || !g_pCGInterface->GetAutoPotionManager()) return;
+    const DWORD owner=g_pLocalPlayer->m_dwGID;
+    if (m_syncOwner==owner)
+    {
+        if (m_pending>=0 && GetTickCount()-m_requestTime<5000) return;
+        if (m_synced && m_pending<0) return;
+    }
+    m_syncOwner=owner;
+    m_pending=-1;
+    m_synced=false;
+    LoadSkillOrders();
+    LoadHuntSettings();
+    SroMacro::Profile seed={0};
+    CopyMemory(seed.skill.order,m_savedOrder,sizeof(m_savedOrder));
+    CopyMemory(&seed.hunt,&m_savedHunt,sizeof(seed.hunt));
+    CAutoPotion* pot=g_pCGInterface->GetAutoPotionManager();
+    for (int i=0;i<AUTO_POTION_COUNT;++i)
+    {
+        seed.potion.item[i]=GetMacroPotionItem(i);
+        seed.potion.enabled[i]=seed.potion.item[i] && pot->GetPotionConfig(i)->bEnabled;
+        seed.potion.percent[i]=pot->GetPotionConfig(i)->byPercent;
+    }
+    SPetPotionSettings pet=GetPetPotionSettings();
+    CopyMemory(seed.potion.petItem,pet.item,sizeof(pet.item));
+    seed.potion.petMask=pet.enabled;
+    // Older pet records can contain an enabled slot without an item reference.
+    for (int i=0;i<PET_OPTION_COUNT;++i)
+        if (!pet.item[i]) seed.potion.petMask&=~(1U<<i);
+    seed.potion.petHp=pet.hpPercent;
+    seed.potion.petHunger=pet.hungerPercent;
+    SendMacro(SroMacro::Sync,SroMacro::Potion,&seed,sizeof(seed));
+}
+
+void CNIFMacroWnd::ApplySection(BYTE feature,SroMacro::Profile& profile)
+{
+    if (feature==SroMacro::Potion)
+    {
+        SroMacro::PotionSettings& p=profile.potion;
+        SPetPotionSettings pet={0};
+        CopyMemory(pet.item,p.petItem,sizeof(pet.item));
+        pet.enabled=p.petMask;
+        pet.hpPercent=p.petHp;
+        pet.hungerPercent=p.petHunger;
+        BYTE flags[3],pct[3];
+        for (int i=0;i<3;++i) { flags[i]=(BYTE)p.enabled[i]; pct[i]=(BYTE)p.percent[i]; }
+        ApplyMacroPotionProfile(*g_pCGInterface->GetAutoPotionManager(),p.item,flags,pct,pet);
+        LoadPotionRows();
+    }
+    else if (feature==SroMacro::Skill)
+    {
+        CopyMemory(m_savedOrder,profile.skill.order,sizeof(m_savedOrder));
+        CopyMemory(m_order,m_savedOrder,sizeof(m_order));
+        RefreshSkillGrid();
+    }
+    else
+    {
+        CopyMemory(&m_savedHunt,&profile.hunt,sizeof(m_savedHunt));
+        ApplyHuntSettings();
+    }
+}
+
+void CNIFMacroWnd::SetServerState(int page,bool active)
+{
+    if (page==PAGE_POTION)
+        SetMacroPotionPaused(!active);
+    else if (active!=IsModeRunning(page))
+    {
+        m_applyingReply=true;
+        if (active) StartMacro(page);
+        else
+        {
+            if (page==PAGE_HUNTING) m_huntSwitchTime=GetTickCount();
+            StopMode(page,L"Macro durduruldu.");
+        }
+        m_applyingReply=false;
+        if (active && !IsModeRunning(page))
+        {
+            // Local resource/timer failure after server acceptance.
+            CMsgStreamBuffer stop(SroMacro::Request);
+            stop << BYTE(SroMacro::Toggle) << BYTE(page-PAGE_POTION) << BYTE(0);
+            SendNetMessage(&stop);
+        }
+    }
+    RefreshMenuIcons();
+}
+
+void CNIFMacroWnd::ReceiveMacro(CMsgStreamBuffer* msg)
+{
+    CGWnd* wnd=g_pCGInterface ? g_pCGInterface->GetChildById(CNIFMacroWnd::WINDOW_ID) : NULL;
+    if (wnd && wnd->IsKindOf(&g_CNIFMacroWndRuntimeClass))
+        static_cast<CNIFMacroWnd*>(wnd)->ApplyReply(*msg);
+    msg->m_nRead=msg->m_nWritten;
+}
+
+void CNIFMacroWnd::ApplyReply(CMsgStreamBuffer& msg)
+{
+    using namespace SroMacro;
+    if (!g_pLocalPlayer || !m_syncOwner || m_syncOwner!=g_pLocalPlayer->m_dwGID ||
+        !g_pCGInterface->GetAutoPotionManager() || msg.m_nWritten-msg.m_nRead<4)
+        return;
+    BYTE op,feature;
+    WORD result;
+    msg >> op >> feature >> result;
+    if (feature>Hunt || op>Sync || m_pending!=op*3+feature) return;
+    if (result!=1)
+    {
+        m_pending=-1;
+        SetMacroStatus(PAGE_POTION+feature,L"GameServer Macro iste\u011fini reddetti.");
+        return;
+    }
+    int left=msg.m_nWritten-msg.m_nRead;
+    Profile profile={0};
+    if (op==Toggle && left==1)
+    {
+        BYTE state;
+        msg >> state;
+        if (state!=m_requestedState) return;
+        m_pending=-1;
+        SetServerState(PAGE_POTION+feature,state!=0);
+    }
+    else if (op==Save && left==0)
+    {
+        m_pending=-1;
+        ApplySection(feature,m_pendingProfile);
+        SetMacroStatus(PAGE_POTION+feature,L"Ayarlar GameServer'a kaydedildi.");
+    }
+    else if (op==Sync && left==1+sizeof(Profile))
+    {
+        BYTE active;
+        msg >> active;
+        msg.ReadBytes(&profile,sizeof(profile));
+        if (active>7 || !Valid(profile)) return;
+        m_pending=-1;
+        for (int i=Potion;i<=Hunt;++i) ApplySection((BYTE)i,profile);
+        m_synced=true;
+        for (int i=Hunt;i>=Potion;--i)
+            if (!(active&(1U<<i))) SetServerState(PAGE_POTION+i,false);
+        for (int i=Potion;i<=Hunt;++i)
+            if (active&(1U<<i)) SetServerState(PAGE_POTION+i,true);
+    }
+}
+
+void CNIFMacroWnd::LoadPotionRows()
+{
+    CAutoPotion* pAutoPotion = g_pCGInterface ? g_pCGInterface->GetAutoPotionManager() : NULL;
+    if (!pAutoPotion)
+        return;
+    for (BYTE i = 0; i < AUTO_POTION_COUNT; ++i)
+    {
+        const SAutoPotionConfig* pConfig = pAutoPotion->GetPotionConfig(i);
+        SPotionControls& row = m_aPotion[i];
+        row.pEnabled->SetChecked(pConfig->bEnabled);
+        if (row.pThreshold)
+            SetSpinner(row.pThreshold, pConfig->byPercent);
+        if (i<AUTO_POTION_CURE && m_thresholdSliders[i])
+            m_thresholdSliders[i]->SetPos(pConfig->byPercent,FALSE);
+        m_characterItems[i]=GetMacroPotionItem(i);
+    }
+    if (GetChildById(PET_SLIDER))
+    {
+        const SPetPotionSettings saved=GetPetPotionSettings();
+        CopyMemory(m_petItems,saved.item,sizeof(m_petItems));
+        for (int k=0;k<PET_OPTION_COUNT;++k)
+            static_cast<CNIFCheckBox*>(GetChildById(PET_CHECK+k))->SetChecked((saved.enabled & (1U<<k)) != 0);
+        static_cast<CNIFSliderCtrl*>(GetChildById(PET_SLIDER))->SetPos(saved.hpPercent,FALSE);
+        static_cast<CNIFSliderCtrl*>(GetChildById(PET_SLIDER+1))->SetPos(saved.hungerPercent,FALSE);
+    }
+    RefreshPotionIcons();
+}
+
+void CNIFMacroWnd::ShowAutoHunt()
+{
+    if (m_showMenu || m_nPage != PAGE_HUNTING)
+        SelectPage(PAGE_HUNTING);
+}
+
+void CNIFMacroWnd::ShowAutoPotion()
+{
+    m_petPotionPage = false;
+    SelectPage(PAGE_POTION);
+}
+
+bool CNIFMacroWnd::IsAutoPotionShown() const
+{
+    return IsVisible() && !m_showMenu && m_nPage == PAGE_POTION;
+}
+
+void CNIFMacroWnd::OnSelectPage()
+{
+    SelectPage(GetMessageSenderControlId());
+}
+
+void CNIFMacroWnd::SetLayoutSize(const RECT& root)
+{
+    SetExtent(root.right, root.bottom);
+    const SDisplayConfig* display = GetCurrentDisplayConfig();
+    int x = (display->nScreenWidth - root.right) / 2;
+    int y = (display->nScreenHeight - root.bottom) / 2;
+    MoveTo(x > 0 ? x : 0, y > 0 ? y : 0);
+    RebuildGeometry();
+}
+
+void CNIFMacroWnd::ShowMenu()
+{
+    if (!m_bReady || !m_hasLayout)
+        return;
+    CloseHuntLists();
+    m_showMenu = true;
+    for (int id=PAGE_POTION; id<=LAST_WIDGET; ++id)
+        if (CGWnd* child=GetChildById(id))
+            child->SetVisible((id>=MENU_POTION && id<=MENU_DRAG) || id==MENU_TILE || id==MENU_FRAME);
+    RefreshMenuIcons();
+    SetLayoutSize(m_menuRoot);
+}
+
+void CNIFMacroWnd::RefreshMenuIcons()
+{
+    if (!m_hasLayout || !g_pCGInterface || !g_pCGInterface->GetAutoPotionManager())
+        return;
+    const bool enabled=!IsMacroPotionPaused();
+    const int ids[]={MENU_POTION_SWITCH,MENU_SKILL_SWITCH,MENU_HUNT_SWITCH};
+    const char* names[]={"potion","skill","hunting"};
+    const bool active[]={enabled,m_buffEnabled,m_huntEnabled};
+    for (int i=0; i<3; ++i)
+    {
+        char path[100];
+        sprintf_s(path,sizeof(path),"interface\\macro\\macro_icon_%s_%s.ddj",names[i],active[i] ? "on" : "off");
+        Skin(static_cast<CNIFButton*>(GetChildById(ids[i])),LString(path));
+    }
+}
+
+void CNIFMacroWnd::RefreshPotionIcons()
+{
+    for (int i=0;i<AUTO_POTION_COUNT+PET_OPTION_COUNT;++i)
+    {
+        const bool pet=i>=AUTO_POTION_COUNT;
+        const int index=pet ? i-AUTO_POTION_COUNT : i;
+        CNIFStatic* icon=static_cast<CNIFStatic*>(GetChildById((pet ? PET_ICON : POTION_ICON)+index));
+        if (!icon)
+            continue;
+        const DWORD refId=pet ? m_petItems[index] : m_characterItems[index];
+        CItemData* item=refId ? g_GlobalDataManager.FindItemDataOnDemand(refId) : NULL;
+        icon->SetPrimaryTextureName(item ? item->GetRecord()->strAssocFileIcon : LString(),0,0);
+        LWString tip = MacroText(L"UIIT_OLDSRO_MACRO_UYGUN_ESYAYI_CANTADAN_BIRAKIN", L"Uygun e\u015fyay\u0131 \u00e7antadan b\u0131rak\u0131n.");
+        if (item)
+            tip=*g_TextStringManager.GetText(item->GetRecord()->strNameStrID);
+        icon->SetTooltipText(&tip);
+    }
+}
+
+void CNIFMacroWnd::AssignPotionItem(int control, CGWnd* source)
+{
+    if (m_showMenu || m_nPage!=PAGE_POTION)
+        return;
+    const bool pet=control>=PET_ICON && control<PET_ICON+PET_OPTION_COUNT;
+    const int index=control-(pet ? PET_ICON : POTION_ICON);
+    if (pet!=m_petPotionPage || index<0 || index>=(pet ? int(PET_OPTION_COUNT) : int(AUTO_POTION_COUNT)))
+        return;
+    DWORD& refId=pet ? m_petItems[index] : m_characterItems[index];
+    if (!source)
+        refId=0;
+    else
+    {
+        if (!source->IsKindOf(&g_CIFSlotWithHelpRuntimeClass))
+            return;
+        CIFMainPopup* popup=g_pCGInterface ? g_pCGInterface->GetMainPopup() : NULL;
+        CIFInventory* bag=popup ? popup->GetInventory() : NULL;
+        const int slot=static_cast<CIFSlotWithHelp*>(source)->GetSourceIndex();
+        if (!bag || slot<0 || slot>=bag->GetItemListSize() || bag->GetSlotWnd(slot)!=source)
+        {
+            m_pStatus->SetText(MacroText(L"UIIT_OLDSRO_MACRO_ESYAYI_DOGRUDAN_CANTADAN_SURUKLEYIN", L"E\u015fyay\u0131 do\u011frudan \u00e7antadan s\u00fcr\u00fckleyin."));
+            return;
+        }
+        CSOItem* item=bag->GetItemAt(slot);
+        if (!item || !IsMacroPotionItem(*item,pet,index))
+        {
+            m_pStatus->SetText(MacroText(L"UIIT_OLDSRO_MACRO_BU_ESYA_SECILEN_YUVAYA_UYGUN_DEGIL", L"Bu e\u015fya se\u00e7ilen yuvaya uygun de\u011fil."));
+            return;
+        }
+        refId=item->GetRefItemId();
+    }
+    RefreshPotionIcons();
+    m_pStatus->SetText(MacroText(L"UIIT_OLDSRO_MACRO_DEGISIKLIGI_UYGULAMAK_ICIN_KAYDET_E_BASIN", L"De\u011fi\u015fikli\u011fi uygulamak i\u00e7in Kaydet'e bas\u0131n."));
+}
+
+void CNIFMacroWnd::OnMenuAction()
+{
+    const int id=GetMessageSenderControlId();
+    if (id==MENU_POTION_SWITCH)
+    {
+        CAutoPotion* potion=g_pCGInterface ? g_pCGInterface->GetAutoPotionManager() : NULL;
+        if (!potion || (IsMacroPotionPaused() && !HasMacroPotionSetup(*potion)))
+        {
+            SetMacroStatus(PAGE_POTION,MacroText(L"UIIT_OLDSRO_MACRO_AYARLARDAN_EN_AZ_BIR_IKSIR_ATAYIP_ETKINLESTIRIN", L"Ayarlardan en az bir iksir atay\u0131p etkinle\u015ftirin."));
+            return;
+        }
+        BYTE desired=IsMacroPotionPaused() ? 1 : 0;
+        SendMacro(SroMacro::Toggle,SroMacro::Potion,&desired,1);
+        return;
+    }
+    if (id<=MENU_HUNT)
+    {
+        SelectPage(PAGE_POTION+id-MENU_POTION);
+        return;
+    }
+    const int page=id==MENU_HUNT_SWITCH ? PAGE_HUNTING : PAGE_SKILL;
+    if (IsModeRunning(page))
+        RequestStop(page);
+    else
+        StartMacro(page);
+}
+
+void CNIFMacroWnd::CloseHuntLists()
+{
+    CloseComboList(m_pRange);
+    for (int i=0;i<MODE_COUNT;++i)
+        CloseComboList(m_huntModes[i]);
+}
+
+CNIFMacroWnd::SHuntSettings CNIFMacroWnd::ReadHuntControls() const
+{
+    SHuntSettings settings=m_savedHunt;
+    const int selection=m_pRange->GetSelection();
+    if (selection>=0 && selection<MAX_RANGE_TENS)
+        settings.range=selection+1;
+    for (int i=0;i<MODE_COUNT;++i)
+        if (m_huntModes[i] && m_huntModes[i]->GetSelection()>=0)
+            settings.option[i]=m_huntModes[i]->GetSelection();
+    for (int i=MODE_COUNT;i<OPTION_COUNT;++i)
+        if (m_huntOptions[i])
+            settings.option[i]=m_huntOptions[i]->IsChecked() ? 1 : 0;
+    return settings;
+}
+
+void CNIFMacroWnd::ApplyHuntSettings()
+{
+    m_pRange->SetSelection(m_savedHunt.range-1);
+    for (int i=0;i<MODE_COUNT;++i)
+        if (m_huntModes[i])
+            m_huntModes[i]->SetSelection(m_savedHunt.option[i]);
+    for (int i=MODE_COUNT;i<OPTION_COUNT;++i)
+        if (m_huntOptions[i])
+            m_huntOptions[i]->SetChecked(m_savedHunt.option[i]!=0);
+}
+
+void CNIFMacroWnd::LoadHuntSettings()
+{
+    const DWORD owner=g_pLocalPlayer ? g_pLocalPlayer->m_dwGID : 0;
+    const LWString name=g_pLocalPlayer ? g_pLocalPlayer->GetCharName() : LWString();
+    if (owner==m_huntOwner && name==m_huntOwnerName)
+        return;
+    m_huntOwner=owner;
+    m_huntOwnerName=name;
+    m_energyAttempted=false;
+    ZeroMemory(&m_savedHunt,sizeof(m_savedHunt));
+    m_savedHunt.range=DEFAULT_RANGE_TENS;
+    wchar_t path[MAX_PATH], value[(OPTION_COUNT+1)*9+1];
+    DWORD fields[OPTION_COUNT+1];
+    if (!name.empty() && MacroProfilePath(path,_countof(path),false,L"MacroHunt.ini") &&
+        GetPrivateProfileStringW(L"Auto Hunt v1",name.c_str(),L"",value,_countof(value),path) &&
+        DecodeSkillProfile(value,fields,_countof(fields)))
+    {
+        if (fields[0]>=1 && fields[0]<=MAX_RANGE_TENS)
+            m_savedHunt.range=fields[0];
+        for (int i=0;i<MODE_COUNT;++i)
+            if (m_huntModes[i] && fields[i+1]<static_cast<DWORD>(m_huntModes[i]->GetItemCount()))
+                m_savedHunt.option[i]=fields[i+1];
+        for (int i=MODE_COUNT;i<OPTION_COUNT;++i)
+            m_savedHunt.option[i]=m_huntOptions[i] && fields[i+1]==1;
+    }
+    ApplyHuntSettings();
+}
+
+void CNIFMacroWnd::OnSavePage()
+{
+    if (m_nPage==PAGE_POTION)
+    {
+        OnApply();
+        RefreshMenuIcons();
+        RefreshPotionIcons();
+        return;
+    }
+    if (m_nPage==PAGE_SKILL && m_gridReady)
+        SendMacro(SroMacro::Save,SroMacro::Skill,m_order,sizeof(m_order));
+    if (m_nPage==PAGE_HUNTING)
+    {
+        SHuntSettings draft=ReadHuntControls();
+        SendMacro(SroMacro::Save,SroMacro::Hunt,&draft,sizeof(draft));
+    }
+}
+
+void CNIFMacroWnd::OnCancelPage()
+{
+    CopyMemory(m_order,m_savedOrder,sizeof(m_order));
+    ApplyHuntSettings();
+    LoadPotionRows();
+    m_petPotionPage=false;
+    ShowMenu();
+}
+
+void CNIFMacroWnd::OnCloseMenu()
+{
+    HidePanel();
+}
+
+void CNIFMacroWnd::SelectPage(int nPage)
+{
+    if (nPage==PAGE_HUNTING)
+        LoadHuntSettings();
+    if (m_hasLayout)
+    {
+        if (m_showMenu)
+        {
+            SetLayoutSize(m_settingsRoot);
+        }
+        m_showMenu=false;
+        const bool docked=m_settingsRoot.right>700;
+        GetChildById(SETTINGS_DRAG)->SetVisible(1);
+        for (int id=MENU_POTION;id<=MENU_DRAG;++id)
+            if (CGWnd* child=GetChildById(id))
+                child->SetVisible(docked);
+        for (int id=PAGE_POTION;id<=PAGE_HUNTING;++id)
+        {
+            CNIFButton* tab=static_cast<CNIFButton*>(GetChildById(id));
+            tab->SetVisible(1);
+            Skin(tab,LString(id==nPage ? "interface\\option\\opt_long_tab_on.ddj" : "interface\\option\\opt_long_tab_off.ddj"));
+        }
+        for (int id=MENU_TILE;id<=HUNT_FRAME;++id)
+        {
+            CGWnd* surface=GetChildById(id);
+            if (!surface)
+                continue;
+            const bool shared=id>=SETTINGS_TILE && id<=DESCRIPTION_FRAME;
+            const bool potion=id==POTION_FRAME && nPage==PAGE_POTION;
+            const bool skill=id>=SKILL_FRAME && id<=ORDER_FRAME && nPage==PAGE_SKILL;
+            const bool hunt=id>=HUNT_TILE && nPage==PAGE_HUNTING;
+            surface->SetVisible(shared || potion || skill || hunt || (id<=MENU_FRAME && docked));
+        }
+        for (int id=SETTINGS_OUTER;id<=GUIDE_TEXT;++id)
+            GetChildById(id)->SetVisible(1);
+        for (int id=POTION_TAB;id<=HUNT_CARD_TITLE+1;++id)
+            if (CGWnd* item=GetChildById(id))
+                item->SetVisible(nPage==(id<HUNT_HEADING ? PAGE_POTION : PAGE_HUNTING));
+        m_pDescription->SetVisible(1);
+        m_pStatus->SetVisible(1);
+        if (nPage==PAGE_POTION)
+            RefreshPotionIcons();
+    }
+    m_nPage=nPage;
+    const BYTE bPotion = nPage == PAGE_POTION;
+    if (!m_hasLayout)
+        for (int i=0;i<AUTO_POTION_COUNT;++i)
+            GetChildById(POTION_ICON+i)->SetVisible(bPotion);
+    m_pThresholdTitle->SetVisible(bPotion && !m_hasLayout);
+    m_pApply->SetVisible(bPotion && !m_hasLayout);
+    for (int i = 0; i < AUTO_POTION_COUNT; ++i)
+    {
+        SPotionControls& row = m_aPotion[i];
+        row.pName->SetVisible(bPotion);
+        row.pEnabled->SetVisible(bPotion);
+        if (row.pThreshold)
+            row.pThreshold->SetVisible(bPotion && !m_thresholdSliders[i]);
+    }
+    m_pStatus->SetText(L"");
+    if (bPotion)
+        m_pDescription->SetText(MacroText(L"UIIT_OLDSRO_MACRO_CANTADAN_UYGUN_IKSIRI_YUVAYA_BIRAKIN", L"\u00c7antadan uygun iksiri yuvaya b\u0131rak\u0131n."));
+    else if (nPage == PAGE_SKILL)
+        m_pDescription->SetText(MacroText(L"UIIT_OLDSRO_MACRO_YALNIZCA_SECILI_CANAVARA_SIRADAKI_BECERIYI_KULLA", L"Yaln\u0131zca se\u00e7ili canavara s\u0131radaki beceriyi kullan."));
+    else
+        m_pDescription->SetText(MacroText(L"UIIT_OLDSRO_MACRO_BASLANGIC_KONUMU_CEVRESINDE_CANAVAR_SEC_VE_SALDI", L"Ba\u015flang\u0131\u00e7 konumu \u00e7evresinde canavar se\u00e7 ve sald\u0131r."));
+    if (m_hasLayout)
+    {
+        CNIFStatic* guide=static_cast<CNIFStatic*>(GetChildById(GUIDE_TEXT));
+        guide->SetLayoutValue1(nPage==PAGE_SKILL ? 1 : 0);
+        guide->SetText(bPotion ? MacroText(L"UIIT_OLDSRO_MACRO_HP_VE_MP_ESIGINI_AYARLAYIN_TEDAVI_ICIN_DURUM_IKS", L"HP ve MP e\u015fi\u011fini ayarlay\u0131n. Tedavi i\u00e7in durum iksiri se\u00e7in.") :
+            nPage==PAGE_SKILL ? MacroText(L"UIIT_OLDSRO_MACRO_SALDIRI_VE_BUFF_BECERILERINI_KULLANIM_SIRASINA_S", L"Sald\u0131r\u0131 ve buff becerilerini kullan\u0131m s\u0131ras\u0131na s\u00fcr\u00fckleyin. Sa\u011f t\u0131kla kald\u0131r\u0131n.") :
+            MacroText(L"UIIT_OLDSRO_MACRO_AV_MERKEZINDE_BASLATIN_DONUS_VE_DIRILME_ICIN_ILG", L"Av merkezinde ba\u015flat\u0131n. D\u00f6n\u00fc\u015f ve dirilme i\u00e7in ilgili par\u015f\u00f6men gerekir."));
+    }
+    if (bPotion && m_hasLayout)
+        RefreshPotionPage();
+    else if (m_hasLayout)
+    {
+        for (int id=POTION_SLIDER; id<=PET_LAST; ++id)
+            if (CGWnd* child=GetChildById(id))
+                child->SetVisible(0);
+    }
+    RefreshActionControls();
+}
+
+void CNIFMacroWnd::OnPotionTab()
+{
+    m_petPotionPage=GetMessageSenderControlId()==PET_TAB;
+    m_pStatus->SetText(L"");
+    RefreshPotionPage();
+}
+
+void CNIFMacroWnd::OnPotionThreshold(const MSG*, HWND)
+{
+    for (int i=0;i<AUTO_POTION_CURE;++i)
+    {
+        CNIFStatic* label=static_cast<CNIFStatic*>(GetChildById(POTION_PERCENT+i));
+        if (label && m_thresholdSliders[i])
+            UpdateThresholdLabel(*m_thresholdSliders[i],*label);
+        CNIFSliderCtrl* pet=static_cast<CNIFSliderCtrl*>(GetChildById(PET_SLIDER+i));
+        CNIFStatic* petLabel=static_cast<CNIFStatic*>(GetChildById(PET_PERCENT+i));
+        if (pet && petLabel)
+            UpdateThresholdLabel(*pet,*petLabel);
+    }
+}
+
+void CNIFMacroWnd::RefreshPotionPage()
+{
+    const bool character=!m_petPotionPage;
+    Skin(static_cast<CNIFButton*>(GetChildById(POTION_TAB)),LString(character ?
+        "interface\\option\\opt_video_tab_long01_on.ddj" : "interface\\option\\opt_video_tab_long01_off.ddj"));
+    Skin(static_cast<CNIFButton*>(GetChildById(PET_TAB)),LString(character ?
+        "interface\\option\\opt_video_tab_long01_off.ddj" : "interface\\option\\opt_video_tab_long01_on.ddj"));
+    m_pDescription->SetText(MacroText(L"UIIT_OLDSRO_MACRO_POTION_TITLE", L"Otomatik iksir ayarlar\u0131"));
+    static_cast<CNIFStatic*>(GetChildById(GUIDE_TEXT))->SetText(character ?
+        MacroText(L"UIIT_OLDSRO_MACRO_POTION_HELP", L"\u00c7antadan iksiri yuvas\u0131na s\u00fcr\u00fckleyip HP ve MP e\u015fi\u011fini belirleyin.") :
+        MacroText(L"UIIT_OLDSRO_MACRO_PET_HELP", L"Pet i\u00e7in iyile\u015ftirme, besleme ve di\u011fer otomatik i\u015flemler."));
+    GetChildById(POTION_SLOT_HEADER)->SetVisible(character);
+    GetChildById(SAVE_PAGE)->SetVisible(1);
+    for (int i=0;i<AUTO_POTION_COUNT;++i)
+    {
+        SPotionControls& row=m_aPotion[i];
+        row.pName->SetVisible(character);
+        row.pEnabled->SetVisible(character);
+        GetChildById(POTION_ICON+i)->SetVisible(character);
+        GetChildById(POTION_BG+i)->SetVisible(character);
+        if (i<AUTO_POTION_CURE)
+        {
+            m_thresholdSliders[i]->SetVisible(character);
+            GetChildById(POTION_PERCENT+i)->SetVisible(character);
+        }
+    }
+    for (int id=PET_FIRST; id<=PET_LAST; ++id)
+        GetChildById(id)->SetVisible(!character);
+    OnPotionThreshold(NULL,NULL);
+}
+
+void CNIFMacroWnd::OnApply()
+{
+    CAutoPotion* pAutoPotion = g_pCGInterface ? g_pCGInterface->GetAutoPotionManager() : NULL;
+    if (!pAutoPotion || m_showMenu || m_nPage!=PAGE_POTION)
+        return;
+
+    BYTE enabled[AUTO_POTION_COUNT], thresholds[AUTO_POTION_COUNT];
+    for (BYTE i=0;i<AUTO_POTION_COUNT;++i)
+    {
+        const SPotionControls& row=m_aPotion[i];
+        enabled[i]=row.pEnabled->IsChecked();
+        if (enabled[i] && !m_characterItems[i])
+        {
+            m_pStatus->SetText(MacroText(L"UIIT_OLDSRO_MACRO_ETKIN_YUVALARA_CANTADAN_UYGUN_IKSIR_BIRAKIN", L"Etkin yuvalara \u00e7antadan uygun iksir b\u0131rak\u0131n."));
+            return;
+        }
+        thresholds[i]=pAutoPotion->GetPotionConfig(i)->byPercent;
+        if (row.pThreshold)
+            thresholds[i]=static_cast<BYTE>(m_thresholdSliders[i] ? m_thresholdSliders[i]->GetPos()
+                                                               : row.pThreshold->m_nValue+1);
+    }
+    SPetPotionSettings pet=GetPetPotionSettings();
+    if (GetChildById(PET_SLIDER))
+    {
+        CopyMemory(pet.item,m_petItems,sizeof(m_petItems));
+        pet.enabled=0;
+        for (int k=0;k<PET_OPTION_COUNT;++k)
+        {
+            if (!static_cast<CNIFCheckBox*>(GetChildById(PET_CHECK+k))->IsChecked())
+                continue;
+            if (!pet.item[k])
+            {
+                m_pStatus->SetText(MacroText(L"UIIT_OLDSRO_MACRO_ETKIN_PET_YUVALARINA_UYGUN_ESYA_BIRAKIN", L"Etkin pet yuvalar\u0131na uygun e\u015fya b\u0131rak\u0131n."));
+                return;
+            }
+            pet.enabled |= 1U<<k;
+        }
+        pet.hpPercent=static_cast<CNIFSliderCtrl*>(GetChildById(PET_SLIDER))->GetPos();
+        pet.hungerPercent=static_cast<CNIFSliderCtrl*>(GetChildById(PET_SLIDER+1))->GetPos();
+    }
+    SroMacro::PotionSettings draft;
+    CopyMemory(draft.item,m_characterItems,sizeof(draft.item));
+    CopyMemory(draft.petItem,pet.item,sizeof(draft.petItem));
+    for (int i=0;i<AUTO_POTION_COUNT;++i)
+    {
+        draft.enabled[i]=enabled[i];
+        draft.percent[i]=thresholds[i];
+    }
+    draft.petMask=pet.enabled;
+    draft.petHp=pet.hpPercent;
+    draft.petHunger=pet.hungerPercent;
+    SendMacro(SroMacro::Save,SroMacro::Potion,&draft,sizeof(draft));
+}
+
+void CNIFMacroWnd::RefreshActionControls()
+{
+    RefreshMenuIcons();
+    RefreshSkillGrid();
+    const bool editHunt = !m_showMenu && m_nPage == PAGE_HUNTING;
+    for (int i=0;i<MODE_COUNT;++i)
+    {
+        if (!m_huntModes[i])
+            continue;
+        m_huntModes[i]->SetVisible(editHunt);
+        m_huntModes[i]->m_pArrowButton->SetEnabled(!m_huntEnabled);
+        GetChildById(HUNT_LABEL+i)->SetVisible(editHunt);
+    }
+    for (int i=MODE_COUNT;i<OPTION_COUNT;++i)
+    {
+        if (!m_huntOptions[i])
+            continue;
+        m_huntOptions[i]->SetVisible(editHunt);
+        m_huntOptions[i]->SetEnabled(!m_huntEnabled);
+        GetChildById(HUNT_LABEL+i)->SetVisible(editHunt);
+    }
+    if (m_showMenu)
+        return;
+    const BYTE bCombat = m_nPage != PAGE_POTION;
+    const BYTE bEditing = bCombat;
+    m_pSkillTitle->SetVisible(bEditing && (!m_gridReady || m_nPage == PAGE_SKILL));
+    for (int i = 0; i < ATTACK_SLOT_COUNT; ++i)
+        m_apAttackSlot[i]->SetVisible(bEditing && !m_gridReady);
+    m_pRangeTitle->SetVisible(bEditing && m_nPage == PAGE_HUNTING);
+    m_pRange->SetVisible(bEditing && m_nPage == PAGE_HUNTING);
+    if (!editHunt || m_huntEnabled)
+        CloseHuntLists();
+    m_pRange->m_pArrowButton->SetEnabled(!m_huntEnabled);
+    m_pStart->SetVisible(bEditing && !IsModeRunning(m_nPage));
+    m_pStop->SetVisible(bCombat && IsModeRunning(m_nPage));
+}
+
+void CNIFMacroWnd::LoadSkillOrders()
+{
+    const DWORD owner=g_pLocalPlayer ? g_pLocalPlayer->m_dwGID : 0;
+    const LWString name=g_pLocalPlayer ? g_pLocalPlayer->GetCharName() : LWString();
+    if (m_gridOwner==owner && m_gridOwnerName==name)
+        return;
+    m_gridOwner=owner;
+    m_gridOwnerName=name;
+    m_catalogPage=0;
+    ZeroMemory(m_order,sizeof(m_order));
+    ZeroMemory(m_savedOrder,sizeof(m_savedOrder));
+    if (name.empty())
+        return;
+
+    wchar_t path[MAX_PATH], value[ORDER_COUNT*ORDER_SIZE*9+1];
+    DWORD ids[ORDER_COUNT*ORDER_SIZE];
+    if (!MacroProfilePath(path,_countof(path),false,L"MacroSkills.ini") ||
+        !GetPrivateProfileStringW(L"SkillOrder v1",name.c_str(),L"",value,_countof(value),path) ||
+        !DecodeSkillProfile(value,ids,_countof(ids)))
+        return;
+    CopyMemory(m_savedOrder,ids,sizeof(m_savedOrder));
+    CopyMemory(m_order,m_savedOrder,sizeof(m_order));
+}
+
+void CNIFMacroWnd::RefreshSkillGrid()
+{
+    if (!m_gridReady)
+        return;
+    const bool visible = !m_showMenu && m_nPage == PAGE_SKILL;
+    LoadSkillOrders();
+    const DWORD* order=m_order[m_buffCatalog ? BUFF_ORDER : ATTACK_ORDER];
+    const int expectedKind=m_buffCatalog ? GRID_BUFF : GRID_ATTACK;
+    std::vector<DWORD> ids;
+    SPlayerSkillLists* list = visible ? LearnedSkills() : NULL;
+    if (list)
+        for (SPlayerSkillLists::EntryMap::iterator it=list->skills.begin(); it!=list->skills.end(); ++it)
+            if (SkillKind(it->first) == (m_buffCatalog ? GRID_BUFF : GRID_ATTACK))
+                ids.push_back(it->first);
+    if (visible)
+    {
+        const int last = ids.empty() ? 0 : (static_cast<int>(ids.size())-1)/CATALOG_SIZE;
+        if (m_catalogPage > last)
+            m_catalogPage = last;
+        m_pDescription->SetText(MacroText(L"UIIT_OLDSRO_MACRO_SKILL_TITLE", L"Otomatik beceri ayarlar\u0131"));
+        if (ids.empty() && !IsRunning())
+            m_pStatus->SetText(m_buffCatalog ? MacroText(L"UIIT_OLDSRO_MACRO_KULLANILABILIR_BUFF_BECERISI_YOK", L"Kullan\u0131labilir buff becerisi yok.") : MacroText(L"UIIT_OLDSRO_MACRO_OGRENILMIS_SALDIRI_BECERISI_YOK", L"\u00d6\u011frenilmi\u015f sald\u0131r\u0131 becerisi yok."));
+        else if (!IsRunning())
+            m_pStatus->SetText(L"");
+        for (int k=0;k<2;++k)
+        {
+            CNIFButton* tab=static_cast<CNIFButton*>(GetChildById(GRID_ATTACK+k));
+            tab->SetExtent(232,28);
+            Skin(tab,LString(k==int(m_buffCatalog) ? "interface\\option\\opt_video_tab_long01_on.ddj" :
+                "interface\\option\\opt_video_tab_long01_off.ddj"));
+        }
+    }
+    for (int id=EQUIP_BG;id<=EQUIP_PANEL;++id)
+        GetChildById(id)->SetVisible(visible);
+    for (int id=GRID_ATTACK; id<=GRID_LEARNED_LABEL; ++id)
+        GetChildById(id)->SetVisible(visible);
+    GetChildById(GRID_PREV)->SetVisible(visible && m_catalogPage>0);
+    GetChildById(GRID_NEXT)->SetVisible(visible && (m_catalogPage+1)*CATALOG_SIZE<static_cast<int>(ids.size()));
+    for (int i=0; i<CATALOG_SIZE+ORDER_SIZE; ++i)
+    {
+        const bool source = i<CATALOG_SIZE;
+        const int n = source ? i : i-CATALOG_SIZE;
+        CNIFMacroSkillCell* cell = static_cast<CNIFMacroSkillCell*>(GetChildById((source ? GRID_CATALOG : GRID_ORDER)+n));
+        GetChildById(GRID_BORDER+i)->SetVisible(visible);
+        cell->SetVisible(visible);
+        if (!visible)
+            continue;
+        if (source)
+        {
+            const size_t offset = m_catalogPage*CATALOG_SIZE+n;
+            m_catalog[n] = offset<ids.size() ? ids[offset] : 0;
+        }
+        const DWORD skill = source ? m_catalog[n] : order[n];
+        CSkillData* data = SkillKind(skill)==expectedKind ? g_GlobalDataManager.FindSkillDataOnDemand(skill) : NULL;
+        cell->SetPrimaryTextureName(data ? data->GetRecord()->strUIIconFile : LString(""), 0, 0);
+        cell->SetText(L"");
+        cell->SetSkill(data ? skill : 0);
+    }
+}
+
+void CNIFMacroWnd::OnGridAction()
+{
+    const int id = GetMessageSenderControlId();
+    if (id == GRID_NEXT)
+        ++m_catalogPage;
+    else if (id == GRID_PREV)
+    {
+        if (m_catalogPage > 0)
+            --m_catalogPage;
+    }
+    else
+    {
+        m_buffCatalog = id == GRID_BUFF;
+        m_catalogPage = 0;
+    }
+    RefreshSkillGrid();
+}
+
+void CNIFMacroWnd::RemoveSlot(int id)
+{
+    if (IsRunning() || id<GRID_ORDER || id>=GRID_ORDER+ORDER_SIZE)
+        return;
+    DWORD* order=m_order[m_buffCatalog ? BUFF_ORDER : ATTACK_ORDER];
+    for (int i=id-GRID_ORDER; i+1<ORDER_SIZE; ++i)
+        order[i] = order[i+1];
+    order[ORDER_SIZE-1] = 0;
+    RefreshSkillGrid();
+}
+
+void CNIFMacroWnd::DropSkill(CGWnd* source, int x, int y)
+{
+    for (int i=0;i<ORDER_SIZE;++i)
+    {
+        CNIFWnd* target=static_cast<CNIFWnd*>(GetChildById(GRID_ORDER+i));
+        if (target && target->IsVisible() && target->ContainsPoint(x,y))
+        {
+            DropSkillOnCell(source,GRID_ORDER+i);
+            return;
+        }
+    }
+}
+
+void CNIFMacroWnd::DropSkillOnCell(CGWnd* source, int control)
+{
+    if (!source || control<GRID_ORDER || control>=GRID_ORDER+ORDER_SIZE ||
+        !IsVisible() || IsRunning() || m_showMenu || m_nPage!=PAGE_SKILL ||
+        !g_pLocalPlayer || m_gridOwner!=g_pLocalPlayer->m_dwGID)
+        return;
+    DWORD* selectedOrder=m_order[m_buffCatalog ? BUFF_ORDER : ATTACK_ORDER];
+    const int expectedKind=m_buffCatalog ? GRID_BUFF : GRID_ATTACK;
+    DWORD skill=0;
+    if (source->IsKindOf(&cellClass) && source->GetParent()==this)
+    {
+        const int id=source->GetControlId();
+        if (id>=GRID_CATALOG && id<GRID_CATALOG+CATALOG_SIZE)
+            skill=m_catalog[id-GRID_CATALOG];
+        else if (id>=GRID_ORDER && id<GRID_ORDER+ORDER_SIZE)
+            skill=selectedOrder[id-GRID_ORDER];
+    }
+    else if (source->IsKindOf(&g_CIFSlotWithHelpRuntimeClass))
+    {
+        CIFSlotWithHelp* slot=static_cast<CIFSlotWithHelp*>(source);
+        const DWORD kind=slot->GetSlotKind()==CIFSlotWithHelp::SLOT_KIND_QUICKBAR ?
+            slot->GetSubKind() : slot->GetSlotKind();
+        if (kind==CIFSlotWithHelp::SLOT_KIND_SKILL || kind==CIFSlotWithHelp::SLOT_KIND_SKILL_2)
+            skill=slot->GetHelpTargetId();
+    }
+    if (SkillKind(skill)!=expectedKind)
+        return;
+    int target=control-GRID_ORDER;
+    std::vector<DWORD> order;
+    for (int i=0; i<ORDER_SIZE; ++i)
+        if (selectedOrder[i] && selectedOrder[i]!=skill)
+            order.push_back(selectedOrder[i]);
+    if (order.size()==ORDER_SIZE)
+    {
+        m_pStatus->SetText(MacroText(L"UIIT_OLDSRO_MACRO_BECERI_SIRASI_DOLU", L"Beceri s\u0131ras\u0131 dolu."));
+        return;
+    }
+    if (target>static_cast<int>(order.size()))
+        target = static_cast<int>(order.size());
+    order.insert(order.begin()+target, skill);
+    ZeroMemory(selectedOrder, ORDER_SIZE*sizeof(DWORD));
+    for (size_t i=0; i<order.size(); ++i)
+        selectedOrder[i] = order[i];
+    RefreshSkillGrid();
+}
+
+DWORD CNIFMacroWnd::GetAttackSkill(int nShortcut) const
+{
+    if (nShortcut <= 0 || nShortcut >= CNIFUnderMenuBar::QUICKSLOT_COUNT)
+        return 0;
+
+    CIFSlotWithHelp* pSlot = NULL;
+    if (CUIWindowSwitch::Instance().bOldUnderBar)
+    {
+        CGWnd* pOldBar = g_pCGInterface->GetChildById(12);
+        if (pOldBar && pOldBar->IsKindOf(&g_CIFUnderBarRuntimeClass) &&
+            nShortcut < CIFUnderBar::QUICKSLOT_COUNT)
+            pSlot = static_cast<CIFUnderBar*>(pOldBar)->m_apSlots[nShortcut];
+    }
+    else if (CNIFUnderMenuBar* pBar = g_pCGInterface->GetUnderMenuBar())
+    {
+        if (pBar->m_apSlotHost[nShortcut])
+            pSlot = pBar->GetSlot(nShortcut);
+    }
+
+    if (!pSlot || pSlot->GetSubKind() != CIFSlotWithHelp::SLOT_KIND_SKILL_2 ||
+        pSlot->m_primaryTextureName.empty())
+        return 0;
+
+    const DWORD dwSkill = pSlot->GetHelpTargetId();
+    CSkillData* pSkill = g_GlobalDataManager.FindSkillDataOnDemand(dwSkill);
+    CIFMainPopup* pPopup = g_pCGInterface->GetMainPopup();
+    CIFSkill* pSkillWnd = pPopup ? pPopup->GetSkillWnd() : NULL;
+    if (!pSkill || !pSkillWnd || !pSkillWnd->m_skillLists.IsSkillOrHigherKnown(dwSkill) ||
+        pSkill->m_params.pTele || pSkill->m_params.pTel2)
+        return 0;
+
+    const SSkillRecord* pRecord = pSkill->GetRecord();
+    return pRecord->byBasicActivity && pRecord->byTargetRequired &&
+        pRecord->byTargetGroupEnemyM && !pRecord->byTargetTypeLand ? dwSkill : 0;
+}
+
+void CNIFMacroWnd::OnStart()
+{
+    if (!IsModeRunning(m_nPage))
+        StartMacro(m_nPage);
+}
+
+bool CNIFMacroWnd::IsModeRunning(int page) const
+{
+    return page==PAGE_SKILL ? m_buffEnabled : page==PAGE_HUNTING && m_huntEnabled;
+}
+
+void CNIFMacroWnd::SetMacroStatus(int page, const wchar_t* text)
+{
+    if (!m_showMenu && m_nPage==page)
+        m_pStatus->SetText(text);
+    const int id=page==PAGE_POTION ? MENU_POTION_SWITCH :
+        (page==PAGE_SKILL ? MENU_SKILL_SWITCH : MENU_HUNT_SWITCH);
+    CNIFWnd* button=static_cast<CNIFWnd*>(GetChildById(id));
+    if (button)
+    {
+        LWString tooltip(text);
+        button->SetTooltipText(&tooltip);
+        button->AddStyle(CNIFWnd::STYLE_TOOLTIP);
+    }
+}
+
+void CNIFMacroWnd::StartMacro(int page)
+{
+    if ((page!=PAGE_SKILL && page!=PAGE_HUNTING) || !m_bReady || !g_pCGInterface ||
+        !g_pLocalPlayer || !(g_pLocalPlayer->m_wActiveStates & STATE_ALIVE))
+    {
+        SetMacroStatus(page,MacroText(L"UIIT_OLDSRO_MACRO_MAKRO_BASLATILAMADI", L"Makro ba\u015flat\u0131lamad\u0131."));
+        return;
+    }
+
+    const int order=page==PAGE_SKILL ? BUFF_ORDER : ATTACK_ORDER;
+    if (m_gridReady)
+        LoadSkillOrders();
+    if (page==PAGE_HUNTING && !m_buffEnabled)
+    {
+        SetMacroStatus(page,MacroText(L"UIIT_OLDSRO_MACRO_ENABLE_SKILLS_FIRST",L"Avdan \u00f6nce Beceri modunu a\u00e7\u0131n."));
+        return;
+    }
+    if (!HasSkillsForMode(order) && !(page==PAGE_SKILL && HasSkillsForMode(ATTACK_ORDER)))
+    {
+        SetMacroStatus(page,order==BUFF_ORDER ?
+            MacroText(L"UIIT_OLDSRO_MACRO_SAVE_SKILL_FIRST",L"Buff veya sald\u0131r\u0131 s\u0131ras\u0131na beceri ekleyip kaydedin.") :
+            MacroText(L"UIIT_OLDSRO_MACRO_EN_AZ_BIR_SALDIRI_BECERISI_SECIN",L"En az bir sald\u0131r\u0131 becerisi se\u00e7in."));
+        return;
+    }
+    if (!m_applyingReply && page==PAGE_HUNTING && !CanSwitchHunt())
+        return;
+    if (!m_applyingReply)
+    {
+        BYTE desired=1;
+        SendMacro(SroMacro::Toggle,(BYTE)(page-PAGE_POTION),&desired,1);
+        return;
+    }
+    if (!IsRunning() && !AddTimer(TIMER_MACRO, MACRO_TICK_MS))
+    {
+        SetMacroStatus(page,MacroText(L"UIIT_OLDSRO_MACRO_MAKRO_ZAMANLAYICISI_BASLATILAMADI", L"Makro zamanlay\u0131c\u0131s\u0131 ba\u015flat\u0131lamad\u0131."));
+        return;
+    }
+
+    if (page==PAGE_HUNTING)
+    {
+        LoadHuntSettings();
+        m_activeHunt=m_savedHunt;
+        m_huntStartTime=GetTickCount();
+        m_huntSwitchTime=m_huntStartTime;
+        m_lastPickup = m_pickupTime = m_deathTime = m_repairTime = 0;
+        m_reviveSent = m_berserkSent = m_repairSent = false;
+        m_hadHP = m_hadMP = false;
+        m_wHuntingRegion=g_pLocalPlayer->m_wRegionId;
+        m_vHuntingCenter=g_pLocalPlayer->m_vWorldPos;
+        m_fHuntingRange=static_cast<float>(m_activeHunt.range)*kHuntRangeUnitsPerStep;
+        m_huntEnabled=true;
+    }
+    else
+        m_buffEnabled=true;
+    m_nNextSkill[order]=0;
+    m_dwOwner = g_pLocalPlayer->m_dwGID;
+    RefreshActionControls();
+    SetMacroStatus(page,MacroText(L"UIIT_OLDSRO_MACRO_STATUS_RUNNING", L"Macro etkin."));
+}
+
+bool CNIFMacroWnd::HasSkillsForMode(int order) const
+{
+    if (m_gridReady)
+    {
+        const int expected=order==BUFF_ORDER ? GRID_BUFF : GRID_ATTACK;
+        for (int i=0;i<ORDER_SIZE;++i)
+            if (SkillKind(m_savedOrder[order][i])==expected)
+                return true;
+        return false;
+    }
+    if (order==BUFF_ORDER)
+        return false;
+    bool found=false;
+    for (int i=0;i<ATTACK_SLOT_COUNT;++i)
+    {
+        const int shortcut=m_apAttackSlot[i]->m_nValue+1;
+        if (!shortcut)
+            continue;
+        if (!GetAttackSkill(shortcut))
+            return false;
+        found=true;
+    }
+    return found;
+}
+
+bool CNIFMacroWnd::TryNextSkill(int order)
+{
+    if (!g_pCGInterface->m_pSkillCoolTime || (!m_gridReady && order==BUFF_ORDER))
+        return false;
+    const int expectedKind=order==BUFF_ORDER ? GRID_BUFF : GRID_ATTACK;
+    const int count = m_gridReady ? ORDER_SIZE : ATTACK_SLOT_COUNT;
+    for (int i = 0; i < count; ++i)
+    {
+        const int nSlot = (m_nNextSkill[order] + i) % count;
+        const DWORD dwSkill = m_gridReady ? m_savedOrder[order][nSlot] : GetAttackSkill(m_apAttackSlot[nSlot]->m_nValue + 1);
+        if (!dwSkill || (m_gridReady && SkillKind(dwSkill)!=expectedKind))
+            continue;
+        if (order==BUFF_ORDER)
+        {
+            CGWnd* wnd = g_pCGInterface->GetChildById(22);
+            if (!wnd || !wnd->IsKindOf(&g_CIFMagicStateBoardRuntimeClass) ||
+                static_cast<CIFMagicStateBoard*>(wnd)->HasState(SMagicState::KIND_SKILL, dwSkill))
+                continue;
+        }
+        if (!dwSkill || g_pCGInterface->m_pSkillCoolTime->GetSkillRemainingTime(dwSkill))
+            continue;
+        CSkillData* data=g_GlobalDataManager.FindSkillDataOnDemand(dwSkill);
+        if (!data)
+            continue;
+        const SSkillRecord* pRecord=data->GetRecord();
+        if (pRecord->nConsumeMP > 0 && g_pLocalPlayer->m_dwMana < static_cast<DWORD>(pRecord->nConsumeMP))
+            continue;
+
+        g_InterfaceNetSender.RequestActionOnTarget(dwSkill, 1, order==BUFF_ORDER);
+        m_nNextSkill[order] = (nSlot + 1) % count;
+        return true;
+    }
+    return false;
+}
+
+namespace
+{
+    struct HuntSupplies
+    {
+        int returnSlot, reviveSlot, repairSlot, energySlot;
+        bool hp, mp;
+
+        explicit HuntSupplies(CIFInventory* bag)
+            : returnSlot(-1), reviveSlot(-1), repairSlot(-1), energySlot(-1), hp(false), mp(false)
+        {
+            for (int i = 0; i < bag->GetItemListSize(); ++i)
+            {
+                CSOItem* item = bag->GetItemAt(i);
+                if (!item || !item->IsValid())
+                    continue;
+                SItemRecord* record = item->GetRefObjData();
+                if (!record)
+                    continue;
+                const STypeID type(record->wTypeBits);
+                const BYTE sub = type.GetTID4();
+                if (type.IsTypeId_3_3_1())
+                {
+                    hp = hp || sub == 1 || sub == 3;
+                    mp = mp || sub == 2 || sub == 3;
+                }
+                else if (type.IsTypeId_3_3_3() && sub == 1 && returnSlot < 0)
+                    returnSlot = i;
+                else if (type.IsTypeId_3_3_13() && sub == 6 && reviveSlot < 0)
+                    reviveSlot = i;
+                else if (type.IsTypeId_3_3_13() && sub == 7 && repairSlot < 0)
+                    repairSlot = i;
+                else if (type.IsTypeId_3_3_13() && sub == 14 && energySlot < 0 &&
+                    (record->strCodeName==L"ITEM_ETC_SECOND_HWAN_SCROLL_01" ||
+                     record->strCodeName==L"ITEM_ETC_SECOND_HWAN_SCROLL_02" ||
+                     record->strCodeName==L"ITEM_ETC_SECOND_HWAN_SCROLL_03" ||
+                     record->strCodeName==L"ITEM_ETC_SECOND_HWAN_SCROLL_04") &&
+                    item->CheckRequirements(CSOItem::REQ_LEVEL))
+                    energySlot = i;
+            }
+        }
+    };
+
+    bool NeedsRepair(CIFEquipment* equipment)
+    {
+        for (int i = 0; i < CIFEquipment::EQUIP_SLOT_COUNT; ++i)
+        {
+            CSOItem* item = equipment->GetEquipSlotObject(i);
+            if (!item || !item->IsValid() || !item->IsRepairable())
+                continue;
+            const int maximum = item->GetStats()->nDurability;
+            if (maximum > 0 && item->GetDurability() <= static_cast<DWORD>(maximum / 10))
+                return true;
+        }
+        return false;
+    }
+}
+
+bool CNIFMacroWnd::HuntEnabled(HuntOption option) const
+{
+    return m_huntEnabled && m_activeHunt.option[option]!=MODE_OFF;
+}
+
+bool CNIFMacroWnd::TryEnergyOfLife(int slot)
+{
+    if (!HuntEnabled(ENERGY) || slot<0 || !g_pLocalPlayer->m_bHwanMode ||
+        g_pLocalPlayer->m_byHwanCount>=CICPlayer::HWAN_COUNT_MAX ||
+        g_pLocalPlayer->m_byHwanCountTarget>=CICPlayer::HWAN_COUNT_MAX)
+        return false;
+
+    const DWORD now=GetTickCount();
+    if (m_energyAttempted && now-m_energyAttemptTime<15000)
+        return false;
+    CSOItem* item=g_pCGInterface->GetMainPopup()->GetInventory()->GetItemAt(slot);
+    CItemReuseDelayManager* delays=g_pCGInterface->m_pItemReuseDelay;
+    const SItemRecord* record=item && item->IsValid() ? item->GetRefObjData() : NULL;
+    if (!record || !delays)
+        return false;
+    if (record->byCoolTime ? delays->GetGroupRemainTime(record->byCoolTime) :
+        delays->GetItemRemainTime(record->dwID))
+        return false;
+
+    m_energyAttempted=true;
+    m_energyAttemptTime=now;
+    if (!g_pCGInterface->SendUseItemPacket(slot,-1,-1))
+        return false;
+    SetMacroStatus(PAGE_HUNTING,MacroText(L"UIIT_STT_SRO_MACRO_SYSTEM_WHAN_POTION",L"Energy of Life kullan\u0131m\u0131 istendi."));
+    return true;
+}
+
+void CNIFMacroWnd::ProcessDeath()
+{
+    if (!HuntEnabled(REVIVE) || !(g_pLocalPlayer->m_wActiveStates & STATE_DEAD))
+    {
+        StopMode(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_KARAKTER_HAYATTA_DEGIL", L"Karakter hayatta de\u011fil."));
+        return;
+    }
+    if (m_activeHunt.option[REVIVE]==MODE_ALTERNATIVE)
+    {
+        SetMacroStatus(PAGE_HUNTING,MacroText(L"UIIT_STT_SRO_MACRO_AUTO_HUNTING_AUTO_REVIVAL_STANBY",L"Dirilme bekleniyor."));
+        return;
+    }
+    const DWORD now = GetTickCount();
+    if (!m_deathTime)
+        m_deathTime = now;
+    if (now - m_deathTime >= 15000)
+    {
+        StopMode(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_DIRILME_DOGRULANAMADI", L"Dirilme do\u011frulanamad\u0131."));
+        return;
+    }
+    if (m_reviveSent || !g_pCGInterface->GetMainPopup())
+        return;
+    CIFMessageBox* box = g_pCGInterface->GetMessageBoxManager()->FindMessageBox(CIFMessageBox::MSGBOX_REBIRTH);
+    if (!box || !box->IsVisible() || box->m_dwTargetId != m_dwOwner)
+        return;
+    CIFInventory* bag = g_pCGInterface->GetMainPopup()->GetInventory();
+    if (!bag)
+        return;
+    const HuntSupplies supplies(bag);
+    if (supplies.reviveSlot < 0)
+    {
+        StopMode(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_DIRILME_PARSOMENI_YOK", L"Dirilme par\u015f\u00f6meni yok."));
+        return;
+    }
+    m_reviveSent = true;
+    m_deathTime = now;
+    SetMacroStatus(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_DIRILME_BEKLENIYOR", L"Dirilme bekleniyor."));
+    if (!g_pCGInterface->SendUseItemPacket(supplies.reviveSlot, -1, -1))
+        StopMode(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_DIRILME_PARSOMENI_KULLANILAMADI", L"Dirilme par\u015f\u00f6meni kullan\u0131lamad\u0131."));
+}
+
+bool CNIFMacroWnd::ReturnToTown(int slot)
+{
+    const wchar_t* status=slot<0 ?
+        MacroText(L"UIIT_OLDSRO_MACRO_AV_DURDU_DONUS_PARSOMENI_YOK",L"Av durdu. D\u00f6n\u00fc\u015f par\u015f\u00f6meni yok.") :
+        MacroText(L"UIIT_OLDSRO_MACRO_AV_DURDU_DONUS_ISTENDI",L"Av durdu. D\u00f6n\u00fc\u015f istendi.");
+    if (slot>=0 && !g_pCGInterface->SendUseItemPacket(slot,-1,-1))
+        status=MacroText(L"UIIT_OLDSRO_MACRO_DONUS_PARSOMENI_KULLANILAMADI",L"D\u00f6n\u00fc\u015f par\u015f\u00f6meni kullan\u0131lamad\u0131.");
+    StopMode(PAGE_HUNTING,status);
+    return true;
+}
+
+bool CNIFMacroWnd::ProcessSupplies()
+{
+    if (!HuntEnabled(RETURN_FULL) && !HuntEnabled(RETURN_POTION) && !HuntEnabled(REPAIR) &&
+        !HuntEnabled(RETURN_TIME) && !HuntEnabled(ENERGY))
+        return false;
+    CIFMainPopup* popup = g_pCGInterface->GetMainPopup();
+    CIFInventory* bag = popup ? popup->GetInventory() : NULL;
+    if (!bag || !bag->GetItemListSize())
+        return false;
+    const HuntSupplies supplies(bag);
+    const bool depleted = (m_hadHP && !supplies.hp) || (m_hadMP && !supplies.mp);
+    m_hadHP = supplies.hp;
+    m_hadMP = supplies.mp;
+    const DWORD timeMode=m_activeHunt.option[RETURN_TIME];
+    const bool timedReturn=timeMode && GetTickCount()-m_huntStartTime>=kHuntReturnHours[timeMode]*3600000UL;
+    if (timedReturn || (HuntEnabled(RETURN_FULL) && !bag->CountEmptySlots()) ||
+        (HuntEnabled(RETURN_POTION) && depleted))
+        return ReturnToTown(supplies.returnSlot);
+    if (!HuntEnabled(REPAIR) || !popup->GetEquipment() || !NeedsRepair(popup->GetEquipment()))
+    {
+        m_repairSent = false;
+        return TryEnergyOfLife(supplies.energySlot);
+    }
+    if (m_activeHunt.option[REPAIR]==MODE_ALTERNATIVE)
+        return ReturnToTown(supplies.returnSlot);
+    if (m_repairSent)
+    {
+        if (GetTickCount() - m_repairTime >= 8000)
+            StopMode(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_TAMIR_DOGRULANAMADI", L"Tamir do\u011frulanamad\u0131."));
+        return true;
+    }
+    if (supplies.repairSlot < 0)
+    {
+        StopMode(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_DAYANIKLILIK_DUSUK_TAMIR_CEKICI_YOK", L"Dayan\u0131kl\u0131l\u0131k d\u00fc\u015f\u00fck. Tamir \u00e7ekici yok."));
+        return true;
+    }
+    m_repairTime = GetTickCount();
+    m_repairSent = true;
+    SetMacroStatus(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_TAMIR_BEKLENIYOR", L"Tamir bekleniyor."));
+    if (!g_pCGInterface->SendUseItemPacket(supplies.repairSlot, -1, -1))
+        StopMode(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_TAMIR_CEKICI_KULLANILAMADI", L"Tamir \u00e7ekici kullan\u0131lamad\u0131."));
+    return true;
+}
+
+bool CNIFMacroWnd::ProcessPickup()
+{
+    if (!HuntEnabled(PICKUP) || !g_pCGInterface->GetMainPopup())
+        return false;
+    CIFInventory* bag = g_pCGInterface->GetMainPopup()->GetInventory();
+    if (!bag || !bag->CountEmptySlots())
+        return false;
+    const DWORD now = GetTickCount();
+    const DWORD skip = now - m_pickupTime < 10000 ? m_lastPickup : 0;
+    const DWORD id = FindHuntItem(m_wHuntingRegion, m_vHuntingCenter, m_fHuntingRange, skip);
+    if (!id || !RequestGroundPickup(id))
+        return false;
+    m_lastPickup = id;
+    m_pickupTime = now;
+    SetMacroStatus(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_ESYA_TOPLANIYOR", L"E\u015fya toplan\u0131yor."));
+    return true;
+}
+
+void CNIFMacroWnd::OnTimer(DWORD dwTimerId)
+{
+    if (dwTimerId != TIMER_MACRO || !IsRunning())
+        return;
+    if (!g_pCGInterface || !g_pLocalPlayer || g_pLocalPlayer->m_dwGID != m_dwOwner)
+    {
+        StopMacro(MacroText(L"UIIT_OLDSRO_MACRO_KARAKTER_DURUMU_DEGISTI_MACRO_DURDURULDU", L"Karakter durumu de\u011fi\u015fti. Macro durduruldu."));
+        return;
+    }
+    if (m_huntEnabled && g_pLocalPlayer->m_wRegionId!=m_wHuntingRegion)
+        StopMode(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_KARAKTER_DURUMU_DEGISTI_MACRO_DURDURULDU",L"Karakter durumu de\u011fi\u015fti. Av durduruldu."));
+    if (!(g_pLocalPlayer->m_wActiveStates & STATE_ALIVE))
+    {
+        if (m_huntEnabled)
+            ProcessDeath();
+        return;
+    }
+    m_deathTime = 0;
+    m_reviveSent = false;
+    if (g_pLocalPlayer->m_bMovementFrozen)
+    {
+        StopMacro(MacroText(L"UIIT_OLDSRO_MACRO_HAREKET_ENGELLENDI", L"Hareket engellendi."));
+        return;
+    }
+    if (g_pCGInterface->m_bInputLock || g_pCGInterface->IsTargetingModeActive() ||
+        CGWnd::s_pDragWindow || g_pCGInterface->IsActionLocked())
+    {
+        if (m_huntEnabled)
+            SetMacroStatus(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_HUNT_INPUT_BUSY",L"Av bekliyor: karakter veya aray\u00fcz me\u015fgul."));
+        return;
+    }
+
+    if (m_huntEnabled)
+    {
+        const D3DXVECTOR3 offset=g_pLocalPlayer->m_vWorldPos-m_vHuntingCenter;
+        if (offset.x*offset.x+offset.z*offset.z>m_fHuntingRange*m_fHuntingRange)
+            StopMode(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_AV_ALANININ_DISINA_CIKILDI",L"Av alan\u0131n\u0131n d\u0131\u015f\u0131na \u00e7\u0131k\u0131ld\u0131."));
+        else if (ProcessSupplies())
+            return;
+    }
+    if (m_buffEnabled && TryNextSkill(BUFF_ORDER))
+        return;
+    if (!m_huntEnabled)
+        return;
+
+    if (g_pCGInterface->m_bSelectRequested)
+    {
+        SetMacroStatus(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_HUNT_TARGET_PENDING",L"Hedef se\u00e7imi i\u00e7in sunucu yan\u0131t\u0131 bekleniyor."));
+        return;
+    }
+
+    const DWORD dwSelected = g_pCGInterface->GetSelectedObjectId();
+    CIGIDObject* pObject = dwSelected ? CIGIDObject::GetGidObject(dwSelected) : NULL;
+    CICMonster* pMonster = pObject && pObject->IsKindOf(&g_CICMonsterRuntimeClass)
+        ? static_cast<CICMonster*>(pObject) : NULL;
+    if (g_pLocalPlayer->m_byHwanCount < 5)
+        m_berserkSent = false;
+    if (!pMonster || !pMonster->IsHuntingTarget(m_wHuntingRegion, m_vHuntingCenter, m_fHuntingRange))
+    {
+        if (ProcessPickup())
+            return;
+        const DWORD dwNext = CICMonster::FindHuntingTarget(m_wHuntingRegion, m_vHuntingCenter, m_fHuntingRange);
+        if (dwNext)
+            g_pCGInterface->SendSelectTargetPacket(dwNext);
+        else
+            SetMacroStatus(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_AV_ALANINDA_CANAVAR_BEKLENIYOR",L"Av alan\u0131nda canavar bekleniyor."));
+        return;
+    }
+    if (HuntEnabled(BERSERK) && !m_berserkSent && g_pLocalPlayer->m_byHwanCount >= 5)
+    {
+        m_berserkSent = true;
+        CGInterface::ReleaseHwanIfFull();
+        return;
+    }
+    SetMacroStatus(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_STATUS_RUNNING",L"Macro etkin."));
+    TryNextSkill(ATTACK_ORDER);
+}
+
+bool CNIFMacroWnd::CanSwitchHunt()
+{
+    if (GetTickCount()-m_huntSwitchTime>=3000U)
+        return true;
+    SetMacroStatus(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_HUNT_SWITCH_WAIT",L"Av durumunu tekrar de\u011fi\u015ftirmek i\u00e7in 3 saniye bekleyin."));
+    return false;
+}
+
+void CNIFMacroWnd::RequestStop(int page)
+{
+    if (page==PAGE_HUNTING)
+    {
+        if (!CanSwitchHunt())
+            return;
+    }
+    BYTE desired=0;
+    SendMacro(SroMacro::Toggle,(BYTE)(page-PAGE_POTION),&desired,1);
+}
+
+void CNIFMacroWnd::StopMode(int page, const wchar_t* status)
+{
+    if (!IsModeRunning(page))
+        return;
+    if (page==PAGE_SKILL && m_huntEnabled)
+    {
+        SetMacroStatus(page,MacroText(L"UIIT_OLDSRO_MACRO_STOP_HUNT_FIRST",L"\u00d6nce otomatik av\u0131 durdurun."));
+        return;
+    }
+    if (!m_applyingReply && g_pLocalPlayer && m_syncOwner==g_pLocalPlayer->m_dwGID)
+    {
+        CMsgStreamBuffer stop(SroMacro::Request);
+        stop << BYTE(SroMacro::Toggle) << BYTE(page-PAGE_POTION) << BYTE(0);
+        SendNetMessage(&stop);
+    }
+    if (page==PAGE_SKILL)
+        m_buffEnabled=false;
+    else
+        m_huntEnabled=false;
+    if (!IsRunning())
+        KillTimer(TIMER_MACRO);
+    RefreshActionControls();
+    SetMacroStatus(page,status);
+}
+
+void CNIFMacroWnd::StopMacro(const wchar_t* status)
+{
+    StopMode(PAGE_HUNTING,status);
+    StopMode(PAGE_SKILL,status);
+}
+
+void CNIFMacroWnd::OnStop()
+{
+    RequestStop(m_nPage);
+}
+
+bool CNIFMacroWnd::ContainsWindow(const CGWnd* window) const
+{
+    for (const CGWnd* parent=window; parent; parent=parent->GetParent())
+        if (parent==this)
+            return true;
+    return false;
+}
+
+void CNIFMacroWnd::HidePanel()
+{
+    if (m_bReady)
+    {
+        CopyMemory(m_order,m_savedOrder,sizeof(m_order));
+        ApplyHuntSettings();
+    }
+    CloseHuntLists();
+    CGWnd* capture=GetCaptureWindow();
+    if (ContainsWindow(capture))
+        capture->ReleaseCapture();
+    if (ContainsWindow(s_pDragWindow))
+        SetDragWindow(NULL);
+    if (ContainsWindow(GetHoverWindow()))
+        SetHoverWindow(NULL);
+    CNIFMainFrame::CloseWindow();
+}
+
+char CNIFMacroWnd::CloseWindow()
+{
+    HidePanel();
+    m_applyingReply=true;
+    StopMacro(L"");
+    m_applyingReply=false;
+    if (m_syncOwner && g_pLocalPlayer && m_syncOwner==g_pLocalPlayer->m_dwGID)
+    {
+        // A start acknowledgement can still be in flight during world teardown.
+        for (int feature=SroMacro::Hunt;feature>=SroMacro::Potion;--feature)
+        {
+            CMsgStreamBuffer stop(SroMacro::Request);
+            stop << BYTE(SroMacro::Toggle) << BYTE(feature) << BYTE(0);
+            SendNetMessage(&stop);
+        }
+    }
+    SetMacroPotionPaused(true);
+    m_pending=-1;
+    m_synced=false;
+    m_syncOwner=0;
+    m_gridOwner=0;
+    m_gridOwnerName.clear();
+    m_huntOwner=0;
+    m_huntOwnerName.clear();
+    m_huntSwitchTime=GetTickCount()-3000U;
+    return 1;
+}

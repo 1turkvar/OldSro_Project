@@ -2,6 +2,7 @@
 
 #include <stddef.h>           // offsetof
 #include "CIFWnd.h"
+#include "AutoPotion.h"
 
 class CIFCheckBox;
 class CIFComboBox;
@@ -10,7 +11,7 @@ class CIFSliderCtrl;
 // CIFAutoPotionSlot (RTTI .?AVCIFAutoPotionSlot@@): one HP / MP line of the auto potion window (layout
 // resinfo\ifautopotionslot.txt): the switch (check box, control 1), the caption (2), the percent
 // slider (15, 1 .. 100 %) with its value (6) and scale labels (17 / 18 / 19), and the quick slot of
-// the potion as F-key bar (combo 11, F1 .. F4) and slot (combo 13, 1 .. 0). sizeof 0x388 (registration
+// the potion as page (combo 11, F1 .. F8 and E1 .. E4) and slot (combo 13, 1 .. 0). sizeof 0x388 (registration
 // call 0xD70050, factory 0x741E30, deleter 0x741C20). Runtime-class record 0xEEB98C, base CIFWnd.
 //
 // Primary vtable 0xDB4634 (CIFWnd's 49 slots); overrides:
@@ -33,10 +34,13 @@ public:
         CONTROL_SCALE_MID       = 18,
         CONTROL_SCALE_MAX       = 19,
 
-        SHORTCUT_BARS           = 4,      // F1 .. F4
         SHORTCUT_SLOTS          = 10,     // 1 .. 9, 0
-        SHORTCUT_MAX            = 40,
+        SHORTCUT_MAX            = AUTO_POTION_MAX_SLOT,
+        SHORTCUT_BARS           = SHORTCUT_MAX / SHORTCUT_SLOTS,
     };
+
+    static void FillShortcutPages(CIFComboBox* pBar);
+    static BYTE ReadShortcut(CIFComboBox* pBar, CIFComboBox* pSlot);
 
     // --- CIFWnd slot overrides ---
     // slot 0 (0x741C90): the CIFAutoPotionSlot runtime-class record (0xEEB98C).
@@ -65,9 +69,9 @@ public:
     void SetPotionSlotMode(BYTE bActive);
     // 0x741CE0: the percent, shown.
     void SetThreshold(BYTE byPercent);
-    // 0x741D30: the quick slot 1 .. 40 shown as F-key bar and slot.
+    // 0x741D30: the quick slot 1 .. 120 shown as page and slot.
     void SetShortcut(BYTE byShortcut);
-    // 0x741D80: the chosen quick slot 1 .. 40.
+    // 0x741D80: the chosen quick slot 1 .. 120.
     BYTE GetShortcut();
     // 0x741DC0: the switch and the line on / off.
     void SetEnabled(BYTE bEnabled);

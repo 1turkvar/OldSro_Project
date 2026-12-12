@@ -6,6 +6,10 @@
 #include "CIFEventGuide.h"
 #include "CIFQuestInfoGuide.h"
 #include "CIFLetterAlarmGuide.h"
+#include "CIFDecoratedStatic.h"
+#include "CGInterface.h"
+#include "CUIWindowSwitch.h"
+#include "CTextStringManager.h"
 #include "SGWndRuntimeClass.h"
 #include "EngineCommon/MemPoolManager.h"        // MemCacheAlloc / MemCacheFree
 #include <new>                                  // placement new
@@ -21,6 +25,72 @@ namespace
     const int GUIDE_STEP_X    = 42;
     const int GUIDE_STEP_Y    = 44;
     const int GUIDES_PER_ROW  = 4;
+
+    class CIFMacroGuide : public CIFDecoratedStatic
+    {
+    public:
+        static CIFMacroGuide* CreateObject()
+        {
+            void* p = MemCacheAlloc(sizeof(CIFMacroGuide));
+            return p ? new (p) CIFMacroGuide() : NULL;
+        }
+        static void DestroyObject(CIFMacroGuide* p)
+        {
+            if (p)
+            {
+                p->~CIFMacroGuide();
+                MemCacheFree(p);
+            }
+        }
+        virtual void* GetClassMetadataAddress();
+        virtual int GetClassMetadataValue();
+        virtual char OnCreate(int nParam)
+        {
+            if (!CIFDecoratedStatic::OnCreate(nParam))
+                return 0;
+            SetDecorationTexture(LString("icon\\etc\\mecro_0.ddj"));
+            RebuildGeometry();
+            const LWString* text=g_TextStringManager.GetText(L"UIIT_OLDSRO_MACRO_GUIDE_TOOLTIP");
+            const LWString tip(text && !text->empty() ? text->c_str() : L"Macro men\u00fcs\u00fc");
+            SetTooltipText(&tip);
+            AddStyle(STYLE_TOOLTIP);
+            return 1;
+        }
+        virtual void RebuildGeometry()
+        {
+            CIFDecoratedStatic::RebuildGeometry();
+            CopyDecorationVertices();
+            // Keep the 32x32 icon centered inside the 40x40 guide without shrinking the hit area.
+            const float centerX = (m_aDecoVertices[0].x + m_aDecoVertices[2].x) * 0.5f;
+            const float centerY = (m_aDecoVertices[0].y + m_aDecoVertices[2].y) * 0.5f;
+            for (int i = 0; i < 4; ++i)
+            {
+                SIFVertex& vertex = m_aDecoVertices[i];
+                vertex.u = vertex.x < centerX ? 0.0f : 1.0f;
+                vertex.v = vertex.y < centerY ? 0.0f : 1.0f;
+                vertex.x = centerX + (vertex.x - centerX) * 0.8f;
+                vertex.y = centerY + (vertex.y - centerY) * 0.8f;
+            }
+        }
+        virtual int StubReturnZero29(int, int, int)
+        {
+            if (g_pCGInterface)
+                g_pCGInterface->ToggleMacroWnd(true);
+            return 1;
+        }
+        virtual int StubReturnZero33(int, int, int)
+        {
+            if (g_pCGInterface)
+                g_pCGInterface->ToggleMacroWnd(true);
+            return 1;
+        }
+    };
+
+    SGWndRuntimeClass macroGuideClass("CIFMacroGuide", CIFMacroGuide::CreateObject,
+        CIFMacroGuide::DestroyObject, &g_CIFDecoratedStaticRuntimeClass, sizeof(CIFMacroGuide), 0);
+    void* CIFMacroGuide::GetClassMetadataAddress() { return &macroGuideClass; }
+    int CIFMacroGuide::GetClassMetadataValue() { return (int)macroGuideClass.pParent; }
+
 }
 
 // 0x65BF50
@@ -117,6 +187,8 @@ char CAlramGuideMgrWnd::HasGuideWindow(int nControlId)
 // 0x65C6F0
 CIFWnd* CAlramGuideMgrWnd::GetOrCreateGuideWindow(UINT nControlId)
 {
+    if (nControlId == GUIDE_MACRO && !CUIWindowSwitch::Instance().bSroMacroBot)
+        return NULL;
     for ( LList<CIFWnd*>::Type::iterator it = m_listGuides.begin(); it != m_listGuides.end(); ++it )
     {
         if ( (UINT)(*it)->GetControlId() == nControlId )
@@ -127,6 +199,7 @@ CIFWnd* CAlramGuideMgrWnd::GetOrCreateGuideWindow(UINT nControlId)
     SGWndRuntimeClass* pClass = NULL;
     switch ( nControlId )
     {
+    case GUIDE_MACRO:               pClass = &macroGuideClass;                         break;
     case GUIDE_SERVER_EVENT:        pClass = &g_CIFServerEventGuideRuntimeClass;       break;
     case GUIDE_OPEN_MARKET:         pClass = &g_CIFOpenMarketAlramGuideRuntimeClass;   break;
     case GUIDE_EVENT_SECOND:        pClass = &g_CIFEventGuideSecondRuntimeClass;       break;
@@ -136,10 +209,25 @@ CIFWnd* CAlramGuideMgrWnd::GetOrCreateGuideWindow(UINT nControlId)
     case GUIDE_LETTER_ALARM:        pClass = &g_CIFLetterAlarmGuideRuntimeClass;       break;
     }
     CIFWnd* pGuide = pClass ? static_cast<CIFWnd*>(CGWnd::CreateWnd(this, pClass, &rcGuide, nControlId, 0)) : NULL;
+    if (!pGuide)
+        return NULL;
     ++m_byCreatedCount;
     m_listGuides.push_back(pGuide);
     LayoutGuideWindows();
     return pGuide;
+}
+
+void CAlramGuideMgrWnd::ArrangeGuideWindows(int x, int y)
+{
+    MoveTo(x, y);
+    const bool showMacro = CUIWindowSwitch::Instance().bSroMacroBot;
+    const bool hasMacro = HasGuideWindow(GUIDE_MACRO) != 0;
+    if (showMacro && !hasMacro)
+        GetOrCreateGuideWindow(GUIDE_MACRO);
+    else if (!showMacro && hasMacro)
+        RemoveGuideWindow(GUIDE_MACRO);
+    else
+        LayoutGuideWindows();
 }
 
 // 0x65C870

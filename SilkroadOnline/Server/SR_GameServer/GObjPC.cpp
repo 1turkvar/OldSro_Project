@@ -2354,14 +2354,18 @@ void ShopStock_SetQuantity(short nQuantity, void* pStock)
 // Construction and destruction
 
 // CGObjPC::dtor (0x4DE770): the members in reverse order (the compiler's code).
+void ReleaseMacroSession(CGObjPC* pc);
+int HandleRestrictedMacroRequest(CGObjPC* pc,CMsg* msg);
 CGObjPC::~CGObjPC()
 {
+    ReleaseMacroSession(this);
 }
 
 // sub_4DE9B0 (slot 0): CGObjChar::Reset, then every member of the player back to its start
 // value; the interaction 5 is added and both chests are owned by the player again.
 void CGObjPC::Reset()
 {
+    ReleaseMacroSession(this);
     CGObjChar::Reset();
     m_nChestGold = 0;
     m_dw1CB0 = 0;
@@ -8491,6 +8495,9 @@ void CGObjPC::OnCmd(CMsg* pMsg)
         {
             SendError(0xB155, 0x5814);
         }
+        break;
+    case 0x7554:
+        HandleRestrictedMacroRequest(this,pMsg);
         break;
     case 0x7158:
         OnClientConfigRequest(pMsg);

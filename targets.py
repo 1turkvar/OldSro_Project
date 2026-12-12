@@ -2406,6 +2406,7 @@ CLIENT = files(r"""
     SilkroadOnline\Client\client\Windows\CNIFHelperBubbleWindow.cpp
     SilkroadOnline\Client\client\Windows\CNIFHostileGuild.cpp
     SilkroadOnline\Client\client\Windows\CNIFMainFrame.cpp
+    SilkroadOnline\Client\client\Windows\CNIFMacroWnd.cpp
     SilkroadOnline\Client\client\Windows\CNIFStatic.cpp
     SilkroadOnline\Client\client\Windows\CNIFVerticalScroll.cpp
     SilkroadOnline\Client\client\Windows\CNIFButton.cpp

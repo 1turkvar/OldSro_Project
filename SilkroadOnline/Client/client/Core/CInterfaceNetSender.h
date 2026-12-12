@@ -324,6 +324,7 @@ public:
     // 0x81BA10 (index RequestActionOnTarget): use the skill dwSkillId on the current target
     // (CIFSlotWithHelp::OnRightClick: 0 from the skill window, 1 from a quick-bar skill slot).
     void RequestActionOnTarget(DWORD dwSkillId, int bFromQuickBar);
+    void RequestActionOnTarget(DWORD dwSkillId, int bFromQuickBar, bool bSelfTarget);
 
     // --- further members (InterfaceNetSender.cpp), in address order ---
     // 0x81D610 (index SendOp7031): request 0x7031 {dwArg1, dwArg2, byArg3} (0x65FDD0).

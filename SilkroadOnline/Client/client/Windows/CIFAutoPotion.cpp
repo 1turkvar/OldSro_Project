@@ -166,8 +166,7 @@ char CIFAutoPotion::OnCreate(int nParam)
 
     m_pAbnormalBar->SetMaxVisibleItems(COMBO_VISIBLE_ROWS);
     m_pAbnormalBar->SetLayoutValue1(1);
-    for ( int i = 1; i <= CIFAutoPotionSlot::SHORTCUT_BARS; ++i )
-        m_pAbnormalBar->AppendItem(FormatToStaticWString(L"F%d", i));
+    CIFAutoPotionSlot::FillShortcutPages(m_pAbnormalBar);
     m_pAbnormalSlot->SetMaxVisibleItems(COMBO_VISIBLE_ROWS);
     m_pAbnormalSlot->SetLayoutValue1(1);
     for ( int i = 1; i <= CIFAutoPotionSlot::SHORTCUT_SLOTS; ++i )
@@ -195,9 +194,7 @@ void CIFAutoPotion::SetAbnormalShortcut(BYTE byShortcut)
 // 0x741420
 BYTE CIFAutoPotion::GetAbnormalShortcut()
 {
-    const BYTE byBar = (BYTE)m_pAbnormalBar->GetSelection();
-    const int nShortcut = (BYTE)(m_pAbnormalSlot->GetSelection() + 1) + CIFAutoPotionSlot::SHORTCUT_SLOTS * byBar;
-    return (BYTE)(nShortcut >= CIFAutoPotionSlot::SHORTCUT_MAX ? CIFAutoPotionSlot::SHORTCUT_MAX : nShortcut);
+    return CIFAutoPotionSlot::ReadShortcut(m_pAbnormalBar, m_pAbnormalSlot);
 }
 
 // 0x741880

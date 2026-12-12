@@ -4258,17 +4258,21 @@ namespace
 // conditions, each row coloured by whether the local player meets it.
 void CIFSlotWithHelp::AppendSkillDetails(CIFHelperBubbleWindow* pBubble)
 {
-    if (!g_pLocalPlayer)
+    AppendSkillDetailsForId(pBubble,GetHelpTargetId(),GetSlotKind()!=25 && GetSubKind()!=25);
+}
+
+void CIFSlotWithHelp::AppendSkillDetailsForId(CIFHelperBubbleWindow* pBubble, DWORD dwSkillId, bool showRequirements)
+{
+    if (!pBubble || !g_pLocalPlayer || !g_pCGInterface || !dwSkillId)
         return;
-    const DWORD    dwSkillId = GetHelpTargetId();
     const LWString strBlank(L" ");
-    if (!dwSkillId)
-        return;
 
     wchar_t           szLine[128];
     LWString          strLine;
     SSkillTooltipInfo info;
     CSkillData*       pSkill = g_GlobalDataManager.FindSkillDataOnDemand(dwSkillId);
+    if (!pSkill)
+        return;
     pSkill->BuildSkillTooltip(7, &info, 0);
     pBubble->ResetBubble();
 
@@ -4297,8 +4301,9 @@ void CIFSlotWithHelp::AppendSkillDetails(CIFHelperBubbleWindow* pBubble)
         for (size_t i = 0; i < info.vecRequiredItems.size(); ++i)
         {
             const WORD wItem      = info.vecRequiredItems[i];
-            CGWnd*     pEquipment = g_pCGInterface->GetMainPopup()->GetEquipment();
-            if (static_cast<CIFEquipment*>(pEquipment)->HasEquipmentType(HIBYTE(wItem), (BYTE)wItem))
+            CIFMainPopup* popup = g_pCGInterface->GetMainPopup();
+            CIFEquipment* equipment = popup ? popup->GetEquipment() : NULL;
+            if (equipment && equipment->HasEquipmentType(HIBYTE(wItem), (BYTE)wItem))
             {
                 if (info.bEssentialItem != 1)
                 {
@@ -4323,21 +4328,27 @@ void CIFSlotWithHelp::AppendSkillDetails(CIFHelperBubbleWindow* pBubble)
         pBubble->AddTextLine(info.strEffect, 0, kColorRequirement, 0, 1);
 
     // A quick-bar (kind 25) slot shows no conditions.
-    if (GetSlotKind() == 25 || GetSubKind() == 25)
+    if (!showRequirements)
         return;
 
     SMasterySlotTable* pSlotTable  = g_GlobalDataManager.FindMasterySlotTable(pRecord->adwReqCommonMastery[0]);
-    SPlayerSkillLists* pSkillTree = &g_pCGInterface->GetMainPopup()->GetSkillWnd()->m_skillLists;
+    CIFMainPopup* popup = g_pCGInterface->GetMainPopup();
+    CIFSkill* skillWnd = popup ? popup->GetSkillWnd() : NULL;
+    if (!skillWnd)
+        return;
+    SPlayerSkillLists* pSkillTree = &skillWnd->m_skillLists;
     DWORD dwColor = kColorWhite;   // the original's colour variable starts at -1
 
     if (pRecord->byBasicLevel != 1 || pSkillTree->IsSkillOrHigherKnown(dwSkillId))
     {
         // The last skill of its window line has no next level.
-        if (pSlotTable->ContainsSkill(dwSkillId))
+        if (pSlotTable && pSlotTable->ContainsSkill(dwSkillId))
             return;
 
         CSkillData* pNext = g_GlobalDataManager.FindSkillInGroupByLevel(pRecord->dwGroupID,
                                                                           (BYTE)(pRecord->byBasicLevel + 1));
+        if (!pNext)
+            return;
         SSkillTooltipInfo nextInfo;
         pNext->BuildSkillTooltip(7, &nextInfo, 0);
         swprintf_s(szLine, 128, L"\n%s", L" ");

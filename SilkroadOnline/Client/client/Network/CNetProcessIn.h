@@ -70,6 +70,7 @@ public:
     // --- message handlers (opcode in brackets) ---
     // nullsub_6 / nullsub_7 / nullsub_8 [0x0FFD, 0x30A6, 0x3076]: ignored.
     void OnIgnore(CMsgStreamBuffer* pMsg);
+    void OnMacroResponse(CMsgStreamBuffer* pMsg);
     // 0x86D550 [0x300A]: leave the game (CGInterface::LeaveGame).
     void OnLeaveGame(CMsgStreamBuffer* pMsg);
     // 0x86DAB0 [0x3055]: the client is reset to the region of the message: interaction and interface

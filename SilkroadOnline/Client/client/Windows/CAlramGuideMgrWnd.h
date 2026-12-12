@@ -49,15 +49,16 @@ public:
         GUIDE_SERVER_EVENT          = 179,      // CIFServerEventGuide
         GUIDE_OPEN_MARKET           = 198,      // CIFOpenMarketAlramGuide
         GUIDE_EVENT_SECOND          = 30006,    // CIFEventGuideSecond
+        GUIDE_MACRO                 = 0x7A11,   // OldSro programmatic control id
     };
 
     // 0x65C540 (the open market packets): a guide window with control id nControlId exists.
     char HasGuideWindow(int nControlId);
-    // 0x65C6F0: the guide window of nControlId, created (40 x 40) and appended when missing; NULL for an
-    // unknown id (a NULL entry is still appended).
+    // 0x65C6F0: the guide window of nControlId, created (40 x 40) when missing.
     CIFWnd* GetOrCreateGuideWindow(UINT nControlId);
     // 0x65C870: the guide window of nControlId scheduled for deletion and dropped; the rest laid out.
     void RemoveGuideWindow(int nControlId);
+    void ArrangeGuideWindows(int x, int y);
 
 private:
     // 0x65C430: the icons placed right to left from the window's position.

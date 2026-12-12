@@ -39,6 +39,7 @@
 #include "ItemReuseDelayManager.h"
 #include "SkillCoolTimeManager.h"
 #include "AutoPotion.h"
+#include "CNIFMacroWnd.h"
 #include "SGroupWorldConfig.h"
 #include "ReuseDelay.h"                         // REUSE_DELAY_KIND_ITEM
 #include "CSOItem.h"
@@ -179,8 +180,8 @@
 #include "SAbnormalState.h"
 #include "CIFEventGuide.h"                      // ShowGameGuideOrIcon
 #include "CIFExtQuickSlot.h"
-#include <strsafe.h>                            // StringCchPrintfA (last: it deprecates the unsafe CRT names)
 #include "CIFExtQuickSlotSecond.h"
+#include <strsafe.h>                            // StringCchPrintfA (last: it deprecates the unsafe CRT names)
 #include "NavPlaceMath.h"                // the free navigation helpers (0x9EC850 .. 0x9ED850)
 #include "IndexedBitmap.h"                   // BmpToPaletteIndices
 #include "CNIFEventWord.h"                      // NIF 178 (InitializeGameWindows)
@@ -341,8 +342,9 @@ namespace
     const int   WND_PARTY_MATCH_REQ_JOIN   = 131;
     const int   WND_GUILD_SUMMON_REQ       = 132;
     const int   WND_EXT_QUICK_SLOT         = 133;
-    const int   WND_AUTO_POTION            = 135;
     const int   WND_EXT_QUICK_SLOT_SECOND  = 134;
+    const int   WND_AUTO_POTION            = 135;
+    const int   WND_MACRO                  = CNIFMacroWnd::WINDOW_ID;  // OldSro programmatic control id
     const int   WND_GHACHA                 = 140;
     const int   WND_GUILD_STORAGE          = 145;
     const int   WND_SUMMONED_MOB_TIMER     = 151;
@@ -697,8 +699,6 @@ CIFWnd* CGInterface::GetExtQuickSlotWnd()
     return m_windows.FindValueByKey(WND_EXT_QUICK_SLOT, true);
 }
 
-// 0x799900
-CGWnd* CGInterface::GetAlarmGuideManager()
 CIFWnd* CGInterface::GetExtQuickSlotSecondWnd()
 {
     CGWnd* pWnd = GetChildById(WND_EXT_QUICK_SLOT_SECOND);
@@ -707,6 +707,8 @@ CIFWnd* CGInterface::GetExtQuickSlotSecondWnd()
     return NULL;
 }
 
+// 0x799900
+CGWnd* CGInterface::GetAlarmGuideManager()
 {
     return m_windows.FindValueByKey(CONTROL_ALARM_GUIDE, true);
 }
@@ -2640,9 +2642,12 @@ void CGInterface::ToggleAutoPotionWnd(BYTE bOpen)
     CIFWnd* pWnd = m_windows.FindValueByKey(WND_AUTO_POTION, true);
     if ( bOpen )
     {
+        ToggleMacroWnd(false);
         if ( pWnd )
             return;
         pWnd = CreateSectionWindow(this, "AutoPotion", WND_AUTO_POTION);
+        if ( !pWnd )
+            return;
         CenterWndAndSavePosition(WND_AUTO_POTION, NULL);
         pWnd->SetVisible(1);
         OnWndToggled(pWnd);
@@ -2655,6 +2660,107 @@ void CGInterface::ToggleAutoPotionWnd(BYTE bOpen)
         pWnd->SetVisible(0);
         OnWndToggled(pWnd);
         DestroySection(this, "AutoPotion");
+    }
+}
+
+void CGInterface::OpenAutoPotionPanel(bool bToggle)
+{
+    if (!CUIWindowSwitch::Instance().bSroMacroBot)
+    {
+        ToggleAutoPotionWnd(!bToggle || !m_windows.FindValueByKey(WND_AUTO_POTION, true));
+        return;
+    }
+
+    CGWnd* child = GetChildById(WND_MACRO);
+    CNIFMacroWnd* macro = child && child->IsKindOf(&g_CNIFMacroWndRuntimeClass)
+        ? static_cast<CNIFMacroWnd*>(child) : NULL;
+    if (bToggle && macro && macro->IsAutoPotionShown())
+    {
+        macro->HidePanel();
+        return;
+    }
+    if (macro && macro->IsVisible())
+        macro->RequestTailReorder();
+    else
+    {
+        ToggleMacroWnd(true);
+        child = GetChildById(WND_MACRO);
+        macro = child && child->IsKindOf(&g_CNIFMacroWndRuntimeClass)
+            ? static_cast<CNIFMacroWnd*>(child) : NULL;
+    }
+    if (macro && macro->IsVisible())
+        macro->ShowAutoPotion();
+}
+
+void CGInterface::ToggleMacroWnd(bool bOpen)
+{
+    CGWnd* pChild = GetChildById(WND_MACRO);
+    if ( pChild && !pChild->IsKindOf(&g_CNIFMacroWndRuntimeClass) )
+        return;
+
+    CNIFMacroWnd* pWnd = static_cast<CNIFMacroWnd*>(pChild);
+    if ( !bOpen )
+    {
+        if ( pWnd )
+            pWnd->CloseWindow();
+        return;
+    }
+    if ( !CUIWindowSwitch::Instance().bSroMacroBot || !g_pLocalPlayer || !m_pAutoPotion )
+        return;
+    if (pWnd && pWnd->IsVisible())
+    {
+        pWnd->ShowMenu();
+        return;
+    }
+
+    if ( !pWnd )
+    {
+        const int nWidth = CNIFMacroWnd::WINDOW_WIDTH;
+        const int nHeight = CNIFMacroWnd::WINDOW_HEIGHT;
+        const int x = (GetCurrentDisplayConfig()->nScreenWidth - nWidth) / 2;
+        const int y = (GetCurrentDisplayConfig()->nScreenHeight - nHeight) / 2;
+        RECT rc = { x > 0 ? x : 0, y > 0 ? y : 0, nWidth, nHeight };
+        pWnd = static_cast<CNIFMacroWnd*>(
+            CGWnd::CreateWnd(this, &g_CNIFMacroWndRuntimeClass, &rc, WND_MACRO, 0));
+        if ( !pWnd )
+            return;
+        if ( !pWnd->OpenSettings() )
+        {
+            CGWnd::DestroyWnd(pWnd);
+            return;
+        }
+    }
+    else if ( !pWnd->OpenSettings() )
+    {
+        return;
+    }
+    // Macro is a regular window. Top-level children block the main HUD input tree.
+    pWnd->RequestTailReorder();
+    ToggleAutoPotionWnd(0);
+}
+
+bool CGInterface::IsMacroRunning()
+{
+    CGWnd* pWnd = GetChildById(WND_MACRO);
+    return pWnd && pWnd->IsKindOf(&g_CNIFMacroWndRuntimeClass) &&
+        static_cast<CNIFMacroWnd*>(pWnd)->IsRunning();
+}
+
+void CGInterface::UseMacroGuide(bool bToggleRun)
+{
+    ToggleMacroWnd(true);
+    CGWnd* pChild = GetChildById(WND_MACRO);
+    if (!pChild || !pChild->IsKindOf(&g_CNIFMacroWndRuntimeClass) || !pChild->IsVisible())
+        return;
+
+    CNIFMacroWnd* pWnd = static_cast<CNIFMacroWnd*>(pChild);
+    pWnd->ShowAutoHunt();
+    if (bToggleRun)
+    {
+        if (pWnd->IsHunting())
+            pWnd->OnStop();
+        else
+            pWnd->OnStart();
     }
 }
 
@@ -3093,15 +3199,72 @@ void CGInterface::ToggleExtQuickSlotWnd(BYTE bOpen)
         }
         pWnd->SetVisible(1);
         OnWndToggled(pWnd);
+        if ( CUIWindowSwitch::Instance().bNewExtQuickSlot &&
+             static_cast<CIFExtQuickSlot*>(pWnd)->GetEnableSecondBar() )
+        {
+            ToggleExtQuickSlotSecondWnd(1);
+        }
     }
     else if ( pWnd )
     {
+        ToggleExtQuickSlotSecondWnd(0);
         POINT pt;
         pWnd->GetPosition(&pt);
         SaveWndPosition(WND_EXT_QUICK_SLOT, pt.x, pt.y);
         pWnd->SetVisible(0);
         OnWndToggled(pWnd);
         DestroySection(this, "ExtQuickSlot");
+    }
+}
+
+void CGInterface::ToggleExtQuickSlotSecondWnd(BYTE bOpen)
+{
+    CIFWnd* pWnd = GetExtQuickSlotSecondWnd();
+    if ( bOpen && CUIWindowSwitch::Instance().bNewExtQuickSlot )
+    {
+        if ( pWnd )
+            return;
+        RECT rc = { 0, 0, 194, 72 };
+        pWnd = static_cast<CIFWnd*>(
+            CGWnd::CreateWnd(this, &g_CIFExtQuickSlotSecondRuntimeClass, &rc, WND_EXT_QUICK_SLOT_SECOND, 0));
+        if ( !pWnd )
+            return;
+        POINT pt;
+        if ( GetSavedWndPosition(WND_EXT_QUICK_SLOT_SECOND, &pt, TRUE) )
+        {
+            pWnd->MoveTo(pt.x, pt.y);
+        }
+        else if ( CIFWnd* pExt1 = GetExtQuickSlotWnd() )
+        {
+            POINT ptExt;
+            SIZE size;
+            pExt1->GetPosition(&ptExt);
+            pWnd->GetSize(&size);
+            int x = ptExt.x - size.cx - 4;
+            if ( x < 0 )
+                x = 0;
+            pWnd->MoveTo(x, ptExt.y);
+        }
+        else
+        {
+            SIZE size;
+            pWnd->GetSize(&size);
+            int x = GetCurrentDisplayConfig()->nScreenWidth - (size.cx * 2) - EXT_QUICK_SLOT_RIGHT - 8;
+            if ( x < 0 )
+                x = 0;
+            pWnd->MoveTo(x, EXT_QUICK_SLOT_Y);
+        }
+        pWnd->SetVisible(1);
+        OnWndToggled(pWnd);
+    }
+    else if ( pWnd )
+    {
+        POINT pt;
+        pWnd->GetPosition(&pt);
+        SaveWndPosition(WND_EXT_QUICK_SLOT_SECOND, pt.x, pt.y);
+        pWnd->SetVisible(0);
+        OnWndToggled(pWnd);
+        CGWnd::DestroyWnd(pWnd);
     }
 }
 
@@ -3171,15 +3334,9 @@ void CGInterface::UpdateQuestAlarmIcon(BYTE bShow)
             return;
         }
     }
-        if ( CUIWindowSwitch::Instance().bNewExtQuickSlot &&
-             static_cast<CIFExtQuickSlot*>(pWnd)->GetEnableSecondBar() )
-        {
-            ToggleExtQuickSlotSecondWnd(1);
-        }
     static_cast<CAlramGuideMgrWnd*>(pGuideManager)->RemoveGuideWindow(GUIDE_QUEST_ALARM);
 }
 
-        ToggleExtQuickSlotSecondWnd(0);
 // 0x799020
 void CGInterface::ToggleStallNetworkWnd(BYTE bOpen)
 {
@@ -3189,57 +3346,6 @@ void CGInterface::ToggleStallNetworkWnd(BYTE bOpen)
             return;
         // The local player's place (CIObject +0x74 .. +0x8B is a NavPlace).
         NavPlace place;
-void CGInterface::ToggleExtQuickSlotSecondWnd(BYTE bOpen)
-{
-    CIFWnd* pWnd = GetExtQuickSlotSecondWnd();
-    if ( bOpen && CUIWindowSwitch::Instance().bNewExtQuickSlot )
-    {
-        if ( pWnd )
-            return;
-        RECT rc = { 0, 0, 194, 72 };
-        pWnd = static_cast<CIFWnd*>(
-            CGWnd::CreateWnd(this, &g_CIFExtQuickSlotSecondRuntimeClass, &rc, WND_EXT_QUICK_SLOT_SECOND, 0));
-        if ( !pWnd )
-            return;
-        POINT pt;
-        if ( GetSavedWndPosition(WND_EXT_QUICK_SLOT_SECOND, &pt, TRUE) )
-        {
-            pWnd->MoveTo(pt.x, pt.y);
-        }
-        else if ( CIFWnd* pExt1 = GetExtQuickSlotWnd() )
-        {
-            POINT ptExt;
-            SIZE size;
-            pExt1->GetPosition(&ptExt);
-            pWnd->GetSize(&size);
-            int x = ptExt.x - size.cx - 4;
-            if ( x < 0 )
-                x = 0;
-            pWnd->MoveTo(x, ptExt.y);
-        }
-        else
-        {
-            SIZE size;
-            pWnd->GetSize(&size);
-            int x = GetCurrentDisplayConfig()->nScreenWidth - (size.cx * 2) - EXT_QUICK_SLOT_RIGHT - 8;
-            if ( x < 0 )
-                x = 0;
-            pWnd->MoveTo(x, EXT_QUICK_SLOT_Y);
-        }
-        pWnd->SetVisible(1);
-        OnWndToggled(pWnd);
-    }
-    else if ( pWnd )
-    {
-        POINT pt;
-        pWnd->GetPosition(&pt);
-        SaveWndPosition(WND_EXT_QUICK_SLOT_SECOND, pt.x, pt.y);
-        pWnd->SetVisible(0);
-        OnWndToggled(pWnd);
-        CGWnd::DestroyWnd(pWnd);
-    }
-}
-
         place.dw00      = g_pLocalPlayer->m_dwUnknown74;
         place.dw04      = g_pLocalPlayer->m_dwUnknown78;
         place.wRegionID = g_pLocalPlayer->m_wRegionId;
@@ -3609,6 +3715,12 @@ void CGInterface::HandleEscape()
         ToggleEnchantWnd(0);
         return;
     }
+    CGWnd* pMacro = GetChildById(WND_MACRO);
+    if ( pMacro && pMacro->IsKindOf(&g_CNIFMacroWndRuntimeClass) && pMacro->IsVisible() )
+    {
+        static_cast<CNIFMacroWnd*>(pMacro)->HidePanel();
+        return;
+    }
 
     if ( CGWnd* pQuestReward = GetChildById(WND_QUEST_REWARD) )
     {
@@ -3845,9 +3957,9 @@ void CGInterface::SendSelectTargetPacket(DWORD dwTargetId)
         SetActionFlag(0);
         return;
     }
-    m_bSelectRequested = 1;
     if ( BeginNetRequest(kOpSelectObject, FALSE) )
     {
+        m_bSelectRequested = 1;
         CMsgStreamBuffer msg(kOpSelectObject);
         msg.BeginWrite();
         msg << dwTargetId;
@@ -5504,6 +5616,22 @@ namespace
     }
 }
 
+bool RequestGroundPickup(DWORD id)
+{
+    if (!id || !g_pCGInterface || !g_pLocalPlayer ||
+        (g_pLocalPlayer->m_wActiveStates & kObjectStateNoPickUp) ||
+        g_pCGInterface->IsUiBlockingInput(0) || g_pCGInterface->IsActionLocked() ||
+        !BeginNetRequest(kOpPlayerAction, FALSE))
+        return false;
+    g_pCGInterface->SetActionFlag(1);
+    CMsgStreamBuffer msg(kOpPlayerAction);
+    msg.BeginWrite();
+    msg << kActionExecute << kActionPickUp << kActionTargetEntity << id;
+    msg.BeginRead();
+    SendNetMessage(&msg);
+    return true;
+}
+
 // 0x793B00
 void CGInterface::OnHotkeyCommand(int /*nUnused*/, DWORD dwCommandId)
 {
@@ -5600,18 +5728,7 @@ void CGInterface::OnHotkeyCommand(int /*nUnused*/, DWORD dwCommandId)
              || (g_charDependentData.IsPartyActive() && g_charDependentData.HasPartyMember(pItem->m_dwOwnerId))
              || pItem->m_dwOwnerId == g_pLocalPlayer->GetAccountId() )
         {
-            if ( !IsActionLocked() )
-            {
-                SetActionFlag(1);
-                if ( BeginNetRequest(kOpPlayerAction, FALSE) )
-                {
-                    CMsgStreamBuffer msg(kOpPlayerAction);
-                    msg.BeginWrite();
-                    msg << kActionExecute << kActionPickUp << kActionTargetEntity << pItem->m_dwGID;
-                    msg.BeginRead();
-                    SendNetMessage(&msg);
-                }
-            }
+            RequestGroundPickup(pItem->m_dwGID);
         }
         else if ( g_pLocalPlayer->m_wActiveStates & kObjectStateShowPickUp )
         {
@@ -5684,7 +5801,7 @@ void CGInterface::OnHotkeyCommand(int /*nUnused*/, DWORD dwCommandId)
         break;
     }
     case HOTKEY_AUTO_POTION:
-        ToggleAutoPotionWnd(1);
+        OpenAutoPotionPanel(false);
         break;
     case HOTKEY_PANEL_77:
         g_pCGInterface->ShowPanel77();
@@ -7437,6 +7554,8 @@ void CGInterface::InitializeGameWindows()
     }
     m_pAutoPotion->ApplyPackedSettings(g_wPlayerUnknownEF1B70, g_wPlayerUnknownEF1B72, g_wPlayerUnknownEF1B74,
                                        g_byPlayerUnknownEF1B76);
+    if ( CUIWindowSwitch::Instance().bSroMacroBot )
+        LoadPetPotionSettings();
     // The server dropped the quick-bar list: tell it the bar was reset.
     if ( g_bPendingQuickSlotsDiscarded )
     {
@@ -7560,8 +7679,11 @@ void CGInterface::CloseInterfaceWindows()
         ToggleStallWnd(0);
     if ( m_windows.FindValueByKey(WND_AUTO_POTION, true) )
         ToggleAutoPotionWnd(0);
+    ToggleMacroWnd(false);
     if ( GetExtQuickSlotWnd() )
         static_cast<CIFExtQuickSlot*>(GetExtQuickSlotWnd())->ClearLinkedSlotTextures();
+    if ( GetExtQuickSlotSecondWnd() )
+        static_cast<CIFExtQuickSlotSecond*>(GetExtQuickSlotSecondWnd())->ClearLinkedSlotTextures();
     if ( m_windows.FindValueByKey(WND_PARTY_MATCH, true) )
         TogglePartyMatchWnd(0);
     if ( m_windows.FindValueByKey(WND_STALL_NETWORK_150, true) )
@@ -7652,8 +7774,6 @@ BYTE g_bShowItemNames = 0;
 namespace
 {
     const DWORD TIMER_FR_PVP_FIRST         = 27;    // 27 .. 31: the free-PVP cape timers
-    if ( GetExtQuickSlotSecondWnd() )
-        static_cast<CIFExtQuickSlotSecond*>(GetExtQuickSlotSecondWnd())->ClearLinkedSlotTextures();
     const DWORD TIMER_FR_PVP_LAST          = 31;
     const BYTE  NAME_FLAG_MASK_PVP_CAPE    = 0x08;  // CICUser name effect bit dropped without a cape
     const BYTE  NAME_FLAG_MURDERER         = 0x04;
@@ -8004,7 +8124,6 @@ namespace
 {
     const int   MSGBOX_GAME_EXIT           = 30;    // F10: the exit box
     const int   WND_PARTY_MATCH_130        = 130;
-    const int   WND_AUTO_POTION_135        = 135;
     const WORD  kOpSelectedUser30C4        = 0x30C4;   // {DWORD GID of the selected player}
     const int   QUICK_SLOT_PAGE_SPACE      = 40;    // Space held: the digits use the second bar
     const int   QUICK_SLOT_DIGIT_ZERO      = 10;    // '0' is the tenth slot
@@ -8045,6 +8164,20 @@ int CGInterface::OnKeyDown(int nChar, int nRepCnt, DWORD dwFlags)
     if ( m_nTargetingMode )
         return IsTargetingModeActive();   // 0x779180 (the key arguments unused)
 
+    if ( CUIWindowSwitch::Instance().bSroMacroBot &&
+         nChar == VK_F7 && (GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000) )
+    {
+        if ( !(dwFlags & 0x4000) && g_pLocalPlayer && !IsUiBlockingInput(1) )
+        {
+            CGWnd* pMacro = GetChildById(WND_MACRO);
+            if (pMacro && pMacro->IsVisible() && pMacro->IsKindOf(&g_CNIFMacroWndRuntimeClass))
+                static_cast<CNIFMacroWnd*>(pMacro)->HidePanel();
+            else
+                ToggleMacroWnd(true);
+        }
+        return 1;
+    }
+
     // The fixed keys: the arrows move, F1 .. F4 page the quick bar, F9 the camera, F10 exits, F12 hides.
     switch ( nChar )
     {
@@ -8083,6 +8216,16 @@ int CGInterface::OnKeyDown(int nChar, int nRepCnt, DWORD dwFlags)
         else
         {
             GetUnderMenuBar()->SetShortcutPage(nChar - VK_F1);
+        }
+        break;
+    case VK_F5:
+    case VK_F6:
+    case VK_F7:
+    case VK_F8:
+        if ( CUIWindowSwitch::Instance().bNewExtQuickSlot )
+        {
+            if ( CIFExtQuickSlot* pExt = static_cast<CIFExtQuickSlot*>(GetExtQuickSlotWnd()) )
+                pExt->SetPage(nChar - VK_F5);
         }
         break;
     case VK_F9:
@@ -8184,17 +8327,7 @@ int CGInterface::OnKeyDown(int nChar, int nRepCnt, DWORD dwFlags)
         ToggleSkillPanel();
         break;
     case 'T':
-        ToggleAutoPotionWnd(m_windows.FindValueByKey(WND_AUTO_POTION_135, true) ? 0 : 1);
-    case VK_F5:
-    case VK_F6:
-    case VK_F7:
-    case VK_F8:
-        if ( CUIWindowSwitch::Instance().bNewExtQuickSlot )
-        {
-            if ( CIFExtQuickSlot* pExt = static_cast<CIFExtQuickSlot*>(GetExtQuickSlotWnd()) )
-                pExt->SetPage(nChar - VK_F5);
-        }
-        break;
+        OpenAutoPotionPanel(true);
         break;
     case 'U':
         ToggleGuildWindow();
@@ -8574,7 +8707,10 @@ void CGInterface::ArrangeWindows()
     static_cast<CIFCOSManager*>(m_windows.FindValueByKey(ARRANGE_COS_MANAGER, true))->ArrangeStatusWindows();
     static_cast<CIFCOSManager*>(m_windows.FindValueByKey(ARRANGE_COS_MANAGER, true))->RefreshCOSControls();
     static_cast<CIFWnd*>(m_windows.FindValueByKey(WND_EQUIP_STATE_IMG, true))->MoveTo(nScreenWidth - 200, 74);
-    static_cast<CIFWnd*>(m_windows.FindValueByKey(ARRANGE_ALARM_GUIDE, true))->MoveTo(nScreenWidth - 6, 180);
+    CAlramGuideMgrWnd* pGuideManager = static_cast<CAlramGuideMgrWnd*>(
+        m_windows.FindValueByKey(ARRANGE_ALARM_GUIDE, true));
+    if (pGuideManager)
+        pGuideManager->ArrangeGuideWindows(nScreenWidth - 6, 180);
 
     // The delay gauges above the chat (centred, fixed at 800 x 600).
     CIFWnd* pDelayGauge = static_cast<CIFWnd*>(m_windows.FindValueByKey(WND_DELAY_GAUGE, true));
@@ -9330,6 +9466,12 @@ void CGInterface::OnTimer(DWORD dwTimerId)
 
     case TIMER_SECOND:
     {
+        if (CUIWindowSwitch::Instance().bSroMacroBot)
+        {
+            if (m_pAutoPotion)
+                TickMacroPotions(*m_pAutoPotion);
+            UpdatePetPotions();
+        }
         // The item windows refresh their changed items (the durations).
         GetMainPopup()->GetInventory()->RefreshChangedItems();
         GetMainPopup()->GetEquipment()->RefreshChangedItems();

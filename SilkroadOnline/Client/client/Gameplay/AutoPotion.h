@@ -22,9 +22,33 @@ enum
     AUTO_POTION_CURE    = 2,
     AUTO_POTION_COUNT   = 3,
 
-    AUTO_POTION_MAX_SLOT            = 51,   // SetPotionSlotValue clamps the slot to it
+    AUTO_POTION_MAX_SLOT            = 120,  // 12 pages of 10 slots, 0 means unassigned
     AUTO_POTION_DEFAULT_INTERVAL    = 500,  // ms, the timer period without a custom interval
 };
+
+enum PetPotionOption { PET_HP, PET_FEED, PET_CURE, PET_REVIVE, PET_SUMMON, PET_OPTION_COUNT };
+
+struct SPetPotionSettings
+{
+    unsigned int enabled;
+    unsigned int hpPercent;
+    unsigned int hungerPercent;
+    DWORD item[PET_OPTION_COUNT];
+};
+
+class CAutoPotion;
+class CSOItem;
+
+bool IsMacroPotionItem(CSOItem& item, bool pet, int option);
+DWORD GetMacroPotionItem(int option);
+void ApplyMacroPotionProfile(CAutoPotion& potion, const DWORD* items, const BYTE* enabled, const BYTE* percent, const SPetPotionSettings& pet);
+void TickMacroPotions(CAutoPotion& potion);
+void LoadPetPotionSettings();
+SPetPotionSettings GetPetPotionSettings();
+void UpdatePetPotions();
+bool HasMacroPotionSetup(const CAutoPotion& potion);
+bool IsMacroPotionPaused();
+void SetMacroPotionPaused(bool paused);
 
 // CAutoPotion (vftable 0xDD27BC), size 0x3C.
 class CAutoPotion

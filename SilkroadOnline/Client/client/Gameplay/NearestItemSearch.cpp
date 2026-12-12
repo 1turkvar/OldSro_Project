@@ -4,6 +4,7 @@
 #include "CIGIDObject.h"
 #include "CIItem.h"                         // g_CIItemRuntimeClass, m_dwPickerGID
 #include "CICPlayer.h"                      // g_pLocalPlayer
+#include "CCharacterDependentData.h"
 
 namespace
 {
@@ -12,6 +13,11 @@ namespace
 
 // 0x9E18F0
 DWORD FindNearestItemId()
+{
+    return FindHuntItem(0, g_pLocalPlayer->m_vWorldPos, 0, 0);
+}
+
+DWORD FindHuntItem(WORD region, const D3DXVECTOR3& center, float radius, DWORD skipId)
 {
     const D3DXVECTOR3 vPlayer = g_pLocalPlayer->m_vWorldPos;
     float fNearest = PICKUP_SEARCH_RANGE;
@@ -25,6 +31,16 @@ DWORD FindNearestItemId()
         CIItem* pItem = static_cast<CIItem*>(pObject);
         if ( pItem->m_dwPickerGID )
             continue;
+        if (radius > 0)
+        {
+            const D3DXVECTOR3 delta = pItem->m_vWorldPos - center;
+            if (pItem->m_dwGID == skipId || pItem->m_wRegionId != region ||
+                D3DXVec3LengthSq(&delta) > radius*radius || pItem->m_dwOwnerId == (DWORD)-1)
+                continue;
+            if (pItem->m_bHasOwner && pItem->m_dwOwnerId != g_pLocalPlayer->GetAccountId() &&
+                !(g_charDependentData.IsPartyActive() && g_charDependentData.HasPartyMember(pItem->m_dwOwnerId)))
+                continue;
+        }
         const D3DXVECTOR3 vDelta = pItem->m_vWorldPos - vPlayer;
         const float fDistance = (float)sqrt(vDelta.y * vDelta.y + vDelta.x * vDelta.x + vDelta.z * vDelta.z);
         if ( fNearest > fDistance && pItem->m_dwGID )

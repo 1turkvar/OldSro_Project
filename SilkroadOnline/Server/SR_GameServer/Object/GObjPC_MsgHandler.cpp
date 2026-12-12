@@ -4,6 +4,8 @@
 #include "SR_GameServer/ShopAppFactory.h"        // CGShopFactory
 #include "SR_GameServer/UsedItemLimit.h"         // CUsedObjectLimit (service objects)
 
+#include "Common/SroMacro.h"
+#include <map>
 #include <hash_map>
 #include <string>
 #include <vector>
@@ -1769,13 +1771,153 @@ WORD g_wLastPCMsgIndex;
 
 C_ASSERT(sizeof(PFN_PC_MSG_HANDLER) == 8);
 
-// The message goes to the suspected user log first (the NULL test does not guard the opcode
-// read); opcodes with bit 0x800 go to CGObjChar's dispatch (0x50EF60 is its thunk).
+namespace
+{
+    struct MacroSession
+    {
+        DWORD owner, huntChanged;
+        BYTE active;
+        bool loaded;
+        SroMacro::Profile profile;
+        MacroSession() : owner(0),huntChanged(GetTickCount()-3000U),active(0),loaded(false) { ZeroMemory(&profile,sizeof(profile)); }
+    };
+    std::map<CGObjPC*,MacroSession> macroPlayers;
+
+    bool MacroPath(DWORD owner,char* path,size_t capacity)
+    {
+        char directory[MAX_PATH];
+        DWORD len=GetModuleFileNameA(NULL,directory,MAX_PATH);
+        if (!len || len>=MAX_PATH) return false;
+        char* end=strrchr(directory,'\\');
+        if (!end) return false;
+        end[1]=0;
+        if (strcat_s(directory,sizeof(directory),"MacroProfiles") ||
+            (!CreateDirectoryA(directory,NULL) && GetLastError()!=ERROR_ALREADY_EXISTS))
+            return false;
+        return sprintf_s(path,capacity,"%s\\%lu.v1",directory,owner)>0;
+    }
+
+    bool WriteMacroProfile(const char* path,const SroMacro::Profile& profile)
+    {
+        char temp[MAX_PATH];
+        if (sprintf_s(temp,sizeof(temp),"%s.%lu.tmp",path,GetCurrentProcessId())<0)
+            return false;
+        HANDLE file=CreateFileA(temp,GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+        if (file==INVALID_HANDLE_VALUE) return false;
+        DWORD written=0;
+        bool ok=WriteFile(file,&profile,sizeof(profile),&written,NULL) &&
+                written==sizeof(profile) && FlushFileBuffers(file);
+        CloseHandle(file);
+        if (ok && MoveFileExA(temp,path,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
+            return true;
+        DeleteFileA(temp);
+        return false;
+    }
+
+    bool LoadMacroProfile(MacroSession& session,const SroMacro::Profile& seed)
+    {
+        char path[MAX_PATH];
+        if (!MacroPath(session.owner,path,sizeof(path))) return false;
+        HANDLE file=CreateFileA(path,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,NULL,
+                                OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+        SroMacro::Profile profile;
+        if (file==INVALID_HANDLE_VALUE)
+        {
+            if (GetLastError()!=ERROR_FILE_NOT_FOUND || !SroMacro::Valid(seed) ||
+                !WriteMacroProfile(path,seed)) return false;
+            profile=seed;
+        }
+        else
+        {
+            DWORD bytes=0;
+            bool ok=GetFileSize(file,NULL)==sizeof(profile) &&
+                    ReadFile(file,&profile,sizeof(profile),&bytes,NULL) && bytes==sizeof(profile);
+            CloseHandle(file);
+            if (!ok || !SroMacro::Valid(profile)) return false;
+        }
+        session.profile=profile;
+        session.loaded=true;
+        return true;
+    }
+
+    bool HasMacroSetup(const SroMacro::Profile& profile,BYTE feature)
+    {
+        if (feature==SroMacro::Potion)
+            return profile.potion.petMask || profile.potion.enabled[0] ||
+                   profile.potion.enabled[1] || profile.potion.enabled[2];
+        for (int k=0;k<(feature==SroMacro::Skill ? 2 : 1);++k)
+            for (int i=0;i<24;++i)
+                if (profile.skill.order[k][i]) return true;
+        return false;
+    }
+
+    int HandleMacroRequest(CGObjPC* pc,CMsg* msg,bool canStart)
+    {
+        using namespace SroMacro;
+        DWORD owner=pc->GetCharID();
+        if (!owner || msg->GetUnreadSize()<2) { msg->SkipRemaining(); return 0; }
+        BYTE op=msg->ReadForwardOnly<BYTE>(), feature=msg->ReadForwardOnly<BYTE>();
+        if (op>Sync || feature>Hunt) { msg->SkipRemaining(); return 0; }
+        MacroSession& session=macroPlayers[pc];
+        if (session.owner!=owner) {session=MacroSession(); session.owner=owner;}
+        bool ok=false;
+        BYTE state=0;
+        if (op==Sync && feature==Potion && msg->GetUnreadSize()==1+sizeof(Profile) &&
+            msg->ReadForwardOnly<BYTE>()==Version)
+        {
+            Profile seed;
+            msg->ReadBytes(&seed,sizeof(seed));
+            ok=session.loaded || LoadMacroProfile(session,seed);
+        }
+        if (op==Save && session.loaded && msg->GetUnreadSize()==1+SectionSize(feature) &&
+            msg->ReadForwardOnly<BYTE>()==Version)
+        {
+            Profile candidate=session.profile;
+            msg->ReadBytes(Section(candidate,feature),(WORD)SectionSize(feature));
+            char path[MAX_PATH];
+            ok=Valid(candidate) && (memcmp(&candidate,&session.profile,sizeof(candidate))==0 ||
+                (MacroPath(owner,path,sizeof(path)) && WriteMacroProfile(path,candidate)));
+            if (ok) session.profile=candidate;
+        }
+        if (op==Toggle && session.loaded && msg->GetUnreadSize()==1)
+        {
+            state=msg->ReadForwardOnly<BYTE>();
+            BYTE bit=(BYTE)(1U<<feature);
+            bool current=(session.active&bit)!=0;
+            ok=state<=1 && (current==(state!=0) ||
+                ((!state || (canStart && pc->GetCurHP()>0 && HasMacroSetup(session.profile,feature))) &&
+                 !(feature==SroMacro::Skill && !state && (session.active&4)) &&
+                 !(feature==Hunt && state && (!(session.active&2) || GetTickCount()-session.huntChanged<3000U))));
+            if (ok && current!=(state!=0))
+            {
+                if (state) session.active|=bit; else session.active&=~bit;
+                if (feature==Hunt) session.huntChanged=GetTickCount();
+            }
+        }
+        msg->SkipRemaining();
+        CMsg* reply=pc->AllocMsgForPeer(Answer);
+        if (!reply) return 0;
+        WORD result=ok ? 1 : 2;
+        *reply << op << feature << result;
+        if (ok && op==Toggle) *reply << state;
+        if (ok && op==Sync)
+        {
+            *reply << session.active;
+            reply->WriteBytes(&session.profile,sizeof(Profile));
+        }
+        pc->SendMsgToPeer(reply);
+        return 1;
+    }
+}
+int HandleRestrictedMacroRequest(CGObjPC* pc,CMsg* msg) { return HandleMacroRequest(pc,msg,false); }
+void ReleaseMacroSession(CGObjPC* pc) { macroPlayers.erase(pc); }
+
 int CGObjPC::DispatchMsg(CMsg* pMsg)
 {
     if (pMsg)
         SuspectUserManager_LogMsg(GetSingleton_CSuspectUserManager(), this, pMsg);
     WORD wOpcode = pMsg->GetOpcode();
+    if (wOpcode==SroMacro::Request) return HandleMacroRequest(this,pMsg,true);
     WORD wIndex = wOpcode & 0x7FF;
     g_wLastPCMsgIndex = wIndex;
     if ((wOpcode & 0xFFF) != wIndex)

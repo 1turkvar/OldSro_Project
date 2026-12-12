@@ -198,6 +198,41 @@ DWORD CICMonster::FindNearestMonsterGID()
     return dwNearestGID;
 }
 
+bool CICMonster::IsHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange)
+{
+    if (!g_pLocalPlayer || m_wRegionId != wRegion || !(m_wActiveStates & kStateAlive) || IsInactive() ||
+        !IsSelectableForLocalJob())
+        return false;
+
+    const D3DXVECTOR3 vOffset = m_vWorldPos - vCenter;
+    return vOffset.x*vOffset.x+vOffset.z*vOffset.z <= fRange*fRange;
+}
+
+DWORD CICMonster::FindHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange)
+{
+    if (!g_pLocalPlayer)
+        return 0;
+
+    const D3DXVECTOR3 vPlayer = g_pLocalPlayer->m_vWorldPos;
+    float fNearest = fRange * fRange * 4.0f;
+    DWORD dwTarget = 0;
+    typedef CClassLink<CICMonster> MonsterLink;
+    for (MonsterLink* pLink = MonsterLink::IterFirst(); pLink; pLink = MonsterLink::IterNext())
+    {
+        CICMonster* pMonster = FromLink(pLink);
+        if (!pMonster->IsHuntingTarget(wRegion, vCenter, fRange))
+            continue;
+        const D3DXVECTOR3 vOffset = pMonster->m_vWorldPos - vPlayer;
+        const float fDistance = vOffset.x*vOffset.x+vOffset.z*vOffset.z;
+        if (fDistance <= fNearest)
+        {
+            fNearest = fDistance;
+            dwTarget = pMonster->m_dwGID;
+        }
+    }
+    return dwTarget;
+}
+
 // --- slots ---------------------------------------------------------------------------------------------
 
 // 0x9D3E70 (slot 15)

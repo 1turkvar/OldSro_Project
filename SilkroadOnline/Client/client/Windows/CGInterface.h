@@ -422,6 +422,10 @@ public:
     void  ToggleMentorMatchWnd(BYTE bOpen);                                 // 0x79C420 (153)
     void  ToggleGuildSummonReqWnd(BYTE bOpen);                              // 0x79C510 (132)
     void  ToggleAutoPotionWnd(BYTE bOpen);                                  // 0x79C750 (135)
+    void  ToggleMacroWnd(bool bOpen);
+    void  OpenAutoPotionPanel(bool bToggle);
+    void  UseMacroGuide(bool bToggleRun);
+    bool  IsMacroRunning();
     void  ToggleJobAliasWnd(BYTE bOpen, BYTE byMode, int nArg);             // 0x79C850 (63)
     void  ToggleJobActiveRankWnd(BYTE bOpen, int nJobType);                 // 0x79C930 (64)
     void  ToggleJobContributionRankWnd(BYTE bOpen, BYTE byJobType);         // 0x79CA10 (65)
@@ -440,10 +444,10 @@ public:
     void  ToggleWindow74();                                                 // 0x79D5B0 (panel 74)
     void  ToggleSystemMenu();                                               // 0x79DB50 (98)
     void  ToggleExtQuickSlotWnd(BYTE bOpen);                                // 0x79C600 (133)
+    void  ToggleExtQuickSlotSecondWnd(BYTE bOpen);                          // (134)
     // 0x799330: the fortress war application window is shown (m_by7B7).
     void  SetFortressWarApplyShown(BYTE bShown) { m_by7B7 = bShown; }
 private:
-    void  ToggleExtQuickSlotSecondWnd(BYTE bOpen);                          // (134)
     // The shared body of CreateSimpleMsgBox / CreateSimpleMsgBoxEx (the original has two copies).
     CIFMessageBox* CreateSimpleMsgBoxUnder(CGWnd* pParent, LWString strText, LWString strTitleKey,
                                            BYTE byListButtons, CGWnd* pNotifyTarget, int nAssertLine);

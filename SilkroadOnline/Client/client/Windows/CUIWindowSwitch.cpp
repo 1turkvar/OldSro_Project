@@ -17,7 +17,8 @@ CUIWindowSwitch::CUIWindowSwitch()
       bOldSkillName(true),
       bOldTarget(true),
       bOldLogin(true),
-      bNewExtQuickSlot(true)
+      bNewExtQuickSlot(true),
+      bSroMacroBot(true)
 {
 }
 
