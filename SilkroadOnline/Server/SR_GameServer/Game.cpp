@@ -1689,22 +1689,19 @@ void GameMsg_3C04_Punishment(CMsg* pMsg)
     }
 }
 
-// sub_416D00 (0x3122, packet in eax): {DWORD JID, WORD value}: stored with the player, then
+// sub_416D00 (0x3122, packet in eax): {DWORD JID, DWORD play time}: stored with the player, then
 // 0x3122 {value, the two meter rate hours} to the client.
 void GameMsg_3122_PlayTime(CMsg* pMsg)
 {
     DWORD dwJID = pMsg->ReadForwardOnly<DWORD>();
-    WORD wValue = pMsg->ReadForwardOnly<WORD>();
+    const DWORD dwSeconds = pMsg->ReadForwardOnly<DWORD>();
     CGObjPC* pPC = CGame::FindPCByJID(dwJID);
     if (!pPC)
         return;
-    pPC->SetEnterGameValue(wValue);
+    pPC->SetEnterGameValue(dwSeconds);
     CMsg* pOut = pPC->AllocClientMsg(0x3122);
-    pOut->WriteBytes(&wValue, 2);
-    BYTE abHours[2];
-    *(WORD*)abHours = *(const WORD*)MeterRateConfig_GetStatic();
-    pOut->WriteBytes(&abHours[0], 1);
-    pOut->WriteBytes(&abHours[1], 1);
+    pOut->WriteBytes(&dwSeconds, sizeof(dwSeconds));
+    pOut->WriteBytes(MeterRateConfig_GetStatic(), 2);
     pPC->SendClientMsg(pOut);
 }
 

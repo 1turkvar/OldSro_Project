@@ -71,9 +71,9 @@ public:
     // CClientManager::TickUserTimeouts (0x405850, every 5 seconds)
     void TickUserTimeouts();
     // ForEachUser_42AC20 (0x405a50): play time of every user advanced by bySeconds.
-    void AddPlayTime(BYTE bySeconds);
+    void AddPlayTime(DWORD dwSeconds);
     // ForEachUser_Set231F (0x4059e0)
-    void SetPlayTimeFlag(WORD wFlag);
+    void SetPlayTimeFlag(DWORD dwSeconds);
     // CClientManager::OnServerDisconnected (0x405110, CMainProcess::vf42)
     void OnServerDisconnected(SERVER_CORD* pCord, SERVER_BODY* pPeer);
     // 0x405150 / 0x405670

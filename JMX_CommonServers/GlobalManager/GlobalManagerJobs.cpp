@@ -565,11 +565,12 @@ void COverlapJob_UpdatePlayTimeOfUser::ReturnToPool()
     }
 }
 
-void COverlapJob_UpdatePlayTimeOfUser::Setup(DWORD dwJID, WORD wPlayTime)
+void COverlapJob_UpdatePlayTimeOfUser::Setup(DWORD dwJID, DWORD dwPlayTime, DWORD dwSavedAt)
 {
     Init((CTask*)g_pGlobalManagerProcess->GetOwner());
     m_dwJID = dwJID;
-    m_wPlayTime = wPlayTime;
+    m_dwPlayTime = dwPlayTime;
+    m_dwSavedAt = dwSavedAt;
 }
 
 bool COverlapJob_UpdatePlayTimeOfUser::Prepare()
@@ -585,9 +586,10 @@ bool COverlapJob_UpdatePlayTimeOfUser::Execute()
     query.m_pSession = g_pAccountDBSession;
     query.m_nSession = 3;
     DWORD dwJID = m_dwJID;
-    return query.ExecuteFormat("update TB_USER set AccPlayTime = %d, "
-                               "LatestUpdateTime_ToPlayTime = %d where JID = %d",
-                               m_wPlayTime, CDateTime::GetCurrent().GetTime(), dwJID) >= 0;
+    return query.ExecuteFormat("update TB_USER set AccPlayTime = %u, "
+                               "LatestUpdateTime_ToPlayTime = %u where JID = %u "
+                               "and ISNULL(LatestUpdateTime_ToPlayTime, 0) <= %u",
+                               m_dwPlayTime, m_dwSavedAt, dwJID, m_dwSavedAt) >= 0;
 }
 
 bool COverlapJob_UpdatePlayTimeOfUser::OnComplete()
@@ -627,14 +629,15 @@ bool COverlapJob_ResetPlayTimeOfGlobalServer::Setup(int nType, DWORD dwTime)
         m_Query.m_nRowSize = 4;
         m_Query.m_nBufferSize = 4;
         m_Query.m_pBuffer = (BYTE*)&m_dwTime;
-        m_strQuery.assign("select * from _WriteOutResetPlayTime", 0x24);
+        m_strQuery.assign("select ISNULL(MAX(LatestResetTime), 0) from _WriteOutResetPlayTime");
         return true;
     case 1:
     {
         char szQuery[256];
-        // The result is not checked (the text always fits).
-        StringCchPrintfA(szQuery, 0xFF, "update _WriteOutResetPlayTime set LatestResetTime = %d",
-                         dwTime);
+        StringCchPrintfA(szQuery, ARRAYSIZE(szQuery),
+                         "update _WriteOutResetPlayTime set LatestResetTime = %u; "
+                         "if @@ROWCOUNT = 0 insert into _WriteOutResetPlayTime (LatestResetTime) values (%u)",
+                         dwTime, dwTime);
         m_strQuery.assign(szQuery, strlen(szQuery));
         return true;
     }

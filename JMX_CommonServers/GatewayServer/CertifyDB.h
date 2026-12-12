@@ -26,7 +26,7 @@ int UserCertifier_GetHandler(int nSession, sCertifyParam* pParam);
 int __cdecl Certify_TBUser(int nSession, sCertifyParam* pParam);
 int __cdecl Certify_TBUser_3(int nSession, sCertifyParam* pParam);
 int __cdecl Certify_TBUser_4(int nSession, sCertifyParam* pParam);
-// The same with the 15-byte row that also fills w26C and dw270 (0x4158f0, 0x415e40).
+// The same with the 15-byte row that also supplies the full play time and its last update.
 int __cdecl Certify_TBUser_Ext(int nSession, sCertifyParam* pParam);
 int __cdecl DB_CertifyTBUser_WithBlockGuide(int nSession, sCertifyParam* pParam);
 // _CertifyUser with the publisher key on the gateway database, otherwise as Certify_TBUser_3

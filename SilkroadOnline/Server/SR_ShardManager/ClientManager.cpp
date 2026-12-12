@@ -64,7 +64,7 @@ WORD CClientManager::OnPrepareUser(CMsg* pMsg, DWORD* pdwJID)
     LOGIN_MAC_BLOCK Mac;
     pMsg->Read(Mac);
     memcpy(&Info.dw170, &Mac, sizeof(Mac));
-    pMsg->Read(Info.wPlayTime);
+    pMsg->Read(Info.dwPlayTime);
 
     if (m_hmapUserByJID.size() >= g_pSelfBody->pShard->w548 &&
         !GetSingleton_CGMLevelManager()->HasGMLevelForIP(Info.b015))

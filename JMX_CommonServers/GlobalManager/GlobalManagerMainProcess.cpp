@@ -129,6 +129,7 @@ void GlobalManagerMain_SetLastPlayTimeReset(DWORD dwTime)
 // Process
 
 CGlobalManagerMainProcess::CGlobalManagerMainProcess()
+    : m_dwLastPlayTimeReset(0)
 {
 }
 
@@ -348,7 +349,7 @@ void CGlobalManagerMainProcess::OnMsg_2320(CMsg* pMsg, DWORD, DWORD, CMassiveMsg
 {
     DWORD dwJID = ReadDwordForwardOnly(pMsg);
     sContentUser* pUser = g_ContentUserManager.Find(dwJID);
-    if (pUser)
+    if (pUser && !pUser->PlayTime.dwTime)
         pUser->PlayTime.dwTime = CDateTime::GetCurrent().GetTime();
 }
 
@@ -383,15 +384,13 @@ void CGlobalManagerMainProcess::OnMsg_6201(CMsg* pMsg, DWORD dwRelayID, DWORD, C
     user.wAgentBodyID = wAgentBodyID;
     user.strMAC.assign(strMAC.c_str(), strlen(strMAC.c_str()));
     user.byIPType = 0;
-    WORD wPlayTime;
+    DWORD dwPlayTime;
     DWORD dwTime;
-    *pMsg >> wPlayTime;
+    *pMsg >> dwPlayTime;
     *pMsg >> dwTime;
     // Only the play time of today is kept; the start time stays 0 then.
-    if (ContentUser_IsNotToday(dwTime))
-        user.PlayTime.SetNow();
-    else
-        user.PlayTime.wPlayTime = wPlayTime;
+    if (!ContentUser_IsNotToday(dwTime))
+        user.PlayTime.dwPlayTime = min(dwPlayTime, 24UL * 3600);
 
     BYTE byError = g_ContentUserManager.Register(&user);
     if (byError)
@@ -427,7 +426,7 @@ void CGlobalManagerMainProcess::OnMsg_6201(CMsg* pMsg, DWORD dwRelayID, DWORD, C
         {
             WriteByte(pReply, 1);
             pReply->WriteBytes(&user.byIPType, 1);
-            pReply->WriteBytes(&user.PlayTime.wPlayTime, 2);
+            pReply->WriteBytes(&user.PlayTime.dwPlayTime, sizeof(user.PlayTime.dwPlayTime));
         }
         SendRelayReply(pMsg->m_dwSessionID, dwRelayID, pReply);
     }
@@ -549,11 +548,14 @@ void CGlobalManagerMainProcess::OnMsg_620C(CMsg*, DWORD dwRelayID, DWORD, CMassi
             ReadMassiveString(pMassive, &user.strID);
             *pMassive >> user.wAgentBodyID;
             *pMassive >> abyMAC;
-            WORD wPlayTime;
-            *pMassive >> wPlayTime;
-            user.PlayTime.dwTime = CDateTime::GetCurrent().GetTime();
+            DWORD dwPlayTime;
+            *pMassive >> dwPlayTime;
+            BYTE byCounting;
+            *pMassive >> byCounting;
+            if (byCounting)
+                user.PlayTime.dwTime = CDateTime::GetCurrent().GetTime();
             user.wShardID = wShardID;
-            user.PlayTime.wPlayTime = wPlayTime;
+            user.PlayTime.dwPlayTime = dwPlayTime;
             user.byContentID = pShard->ab3[0];
             FormatMAC(&user.strMAC, abyMAC);
             g_ContentUserManager.Register(&user);
@@ -902,7 +904,7 @@ bool CGlobalManagerMainProcess::IsPlayTimeResetDue()
 {
     CGlobalManagerMainProcess* pMain = g_pGlobalManagerProcess;
     if (!pMain->m_dwLastPlayTimeReset)
-        BSAssertFail();
+        return true;
     CDateTime dtLast(pMain->m_dwLastPlayTimeReset);
     CDateTime dtNow = CDateTime::GetCurrent();
     int nDay = dtNow.GetDay();
@@ -930,12 +932,6 @@ bool CGlobalManagerMainProcess::OnPlayTimeResetTimer(BYTE)
     m_dwLastPlayTimeReset = dwTime;
     if (!pJob->Setup(1, dwTime))
         return false;
-    int nSecond = dtNow.GetSecond();
-    int nMinute = dtNow.GetMinute();
-    int nHour = dtNow.GetHour();
-    DWORD dwElapsed = CTimeSpan(0, nHour, nMinute, nSecond).GetTotalSeconds();
-    if (dwElapsed >= 0xFFFF)
-        dwElapsed = 0xFFFF;
     SendOverlapJob(pJob, NULL);
     g_ContentUserManager.ResetPlayTimes();
     CertShardList* pList = g_pCertShardList;
@@ -943,8 +939,8 @@ bool CGlobalManagerMainProcess::OnPlayTimeResetTimer(BYTE)
     {
         CERT_SHARD* pShard = *it;
         CMsg* pRelay = NewMsg(GM_MSG_PLAYTIME_RESET);
-        WORD wElapsed = (WORD)dwElapsed;
-        pRelay->WriteBytes(&wElapsed, 2);
+        const DWORD dwSeconds = 0;
+        pRelay->WriteBytes(&dwSeconds, sizeof(dwSeconds));
         RelayMsgToBody_6008(this, pRelay, pShard->wManagerID, 0, 0, 0);
     }
     return true;

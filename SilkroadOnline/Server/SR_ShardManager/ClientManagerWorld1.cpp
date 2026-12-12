@@ -21,9 +21,9 @@
 enum
 {
     MSG_SHARD_GS_LOGOUT_USER = 0x7804,      // to the game server: DWORD JID
-    MSG_SHARD_GS_SWITCH_SESSION = 0x7803,   // to the game server: DWORD JID, WORD play time
+    MSG_SHARD_GS_SWITCH_SESSION = 0x7803,   // to the game server: DWORD JID, DWORD play time
     MSG_SHARD_AGENT_KICK = 0x2206,          // to the agent: WORD count, DWORD client sessions
-    MSG_SHARD_PLAY_TIME = 0x3122,           // to the game server: DWORD JID, WORD play time
+    MSG_SHARD_PLAY_TIME = 0x3122,           // to the game server: DWORD JID, DWORD play time
     MSG_SHARD_START_PLAY_TIME = 0x2320,     // to the global manager: DWORD JID
 
     // The agent sessions of one 0x2206 message.
@@ -110,25 +110,27 @@ int CUser::GetStateTimeoutMs() const
 
 // The meter rate level of a play time: 0 up to the first threshold (hours), 1 up to the second,
 // 2 above.
-static int User_GetMeterRateLevel(WORD wPlayTime)
+static int User_GetMeterRateLevel(DWORD dwPlayTime)
 {
     const BYTE* pbyHours = MeterRateConfig_GetStatic();
-    if ((int)wPlayTime <= 3600 * pbyHours[0])
+    if (dwPlayTime < 3600UL * pbyHours[0])
         return 0;
-    pbyHours = MeterRateConfig_GetStatic();
-    return (int)wPlayTime > 3600 * pbyHours[1] ? 2 : 1;
+    return dwPlayTime >= 3600UL * pbyHours[1] ? 2 : 1;
 }
 
-void CUser::AddPlayTime(BYTE bySeconds)
+void CUser::AddPlayTime(DWORD dwSeconds)
 {
-    if (GetState() != USER_STATE_IN_GAME_WORLD1)
+    if (!MeterRateConfig_GetStatic()[0] || GetState() != USER_STATE_IN_GAME_WORLD1)
         return;
-    WORD& wPlayTime = m_LoginInfo.wPlayTime;
-    int nLevel = User_GetMeterRateLevel(wPlayTime);
+    DWORD& dwPlayTime = m_LoginInfo.dwPlayTime;
+    int nLevel = User_GetMeterRateLevel(dwPlayTime);
     // Above the second threshold the play time stops counting.
     if (nLevel != 2)
-        wPlayTime = (WORD)(wPlayTime + bySeconds);
-    if (User_GetMeterRateLevel(wPlayTime) != nLevel)
+    {
+        const DWORD dwLimit = 3600UL * MeterRateConfig_GetStatic()[1];
+        dwPlayTime += min(dwSeconds, dwLimit - dwPlayTime);
+    }
+    if (User_GetMeterRateLevel(dwPlayTime) != nLevel)
         SendPlayTime();
 }
 
@@ -138,7 +140,7 @@ BYTE CUser::SendPlayTime()
     pMsg->SetOpcode(MSG_SHARD_PLAY_TIME);
     DWORD dwJID = m_LoginInfo.dwJID;
     pMsg->WriteBytes(&dwJID, 4);
-    pMsg->WriteBytes(&m_LoginInfo.wPlayTime, 2);
+    pMsg->WriteBytes(&m_LoginInfo.dwPlayTime, sizeof(DWORD));
     if (!g_pMainProcess)
         BSAssertFail();
     return (BYTE)CMainProcess::SendToServerBody(pMsg, m_LoginInfo.wGameServerBodyID, 0);
@@ -421,21 +423,23 @@ bool CClientManager::SerializeUserList(ServerFramework::CMassiveMsg* pMsg)
         pMsg->WriteString(info.strAccountID.c_str());
         pMsg->Write(&info.wAgentBodyID, 2);
         pMsg->Write(&info.dw170, 6);
-        pMsg->Write(&info.wPlayTime, 2);
+        pMsg->Write(&info.dwPlayTime, sizeof(DWORD));
+        const BYTE byCounting = MeterRateConfig_GetStatic()[0] && it->second->GetState() == USER_STATE_IN_GAME_WORLD1;
+        pMsg->Write(&byCounting, sizeof(byCounting));
     }
     return true;
 }
 
-void CClientManager::SetPlayTimeFlag(WORD wFlag)
+void CClientManager::SetPlayTimeFlag(DWORD dwSeconds)
 {
     for (std::set<CUser*>::iterator it = m_setUser.begin(); it != m_setUser.end(); ++it)
-        (*it)->SetPlayTimeFlagAndSend(wFlag);
+        (*it)->SetPlayTimeFlagAndSend(dwSeconds);
 }
 
-void CClientManager::AddPlayTime(BYTE bySeconds)
+void CClientManager::AddPlayTime(DWORD dwSeconds)
 {
     for (std::set<CUser*>::iterator it = m_setUser.begin(); it != m_setUser.end(); ++it)
-        (*it)->AddPlayTime(bySeconds);
+        (*it)->AddPlayTime(dwSeconds);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -492,7 +496,7 @@ void CMainProcess::SendSwitchSession(CUser* pUser)
     CMsg* pMsg = g_pNetEngine->AllocMsg(FALSE);
     pMsg->SetOpcode(MSG_SHARD_GS_SWITCH_SESSION);
     pMsg->WriteBytes(&dwJID, 4);
-    pMsg->WriteBytes(&pUser->m_LoginInfo.wPlayTime, 2);
+    pMsg->WriteBytes(&pUser->m_LoginInfo.dwPlayTime, sizeof(DWORD));
     if (!CMainProcess::SendToServerBody(pMsg, pUser->m_LoginInfo.wGameServerBodyID, dwJID))
         CMainProcess::DisconnectUser(dwJID, 0xFF);
 }

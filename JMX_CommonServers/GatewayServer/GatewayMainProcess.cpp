@@ -523,7 +523,7 @@ void CGatewayMainProcess::OnMsg_A112(CMsg* pMsg, DWORD, DWORD dwContext, CMassiv
     pLogin->WriteBytes(&pParam->dw0, 4);
     pLogin->WriteBytes(&pParam->b40, 1);
     pLogin->WriteBytes(&pParam->b41, 1);
-    pLogin->WriteBytes(&pParam->w26C, 2);
+    pLogin->WriteBytes(&pParam->dwPlaySeconds, sizeof(pParam->dwPlaySeconds));
     pLogin->WriteBytes(&pParam->dw270, 4);
     if (RelayMsgToBody_6008(this, pLogin, pParam->pAgentBody->wID, 0, 0, (DWORD)pParam))
         return;

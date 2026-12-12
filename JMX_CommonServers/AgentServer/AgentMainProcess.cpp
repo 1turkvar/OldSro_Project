@@ -532,7 +532,7 @@ void CAgentMainProcess::OnMsg_6203(CMsg* pMsg, DWORD dwRelayID, DWORD, CMassiveM
     CToken* pToken = new CToken;
     *pMsg >> pToken->m_dwClientIP >> pToken->m_strID >> pToken->m_strPassword;
     *pMsg >> pToken->m_dwJID >> pToken->m_bySecPrimary >> pToken->m_bySecContent;
-    *pMsg >> pToken->m_w50 >> pToken->m_dw54;
+    *pMsg >> pToken->m_dwPlaySeconds >> pToken->m_dw54;
     CMsg* pReply = g_pBSNet->AllocMsg(FALSE);
     pReply->SetOpcode(AGENT_MSG_TOKEN_ACK);
     if (g_TokenManager.Add(pToken))
@@ -579,12 +579,12 @@ void CAgentMainProcess::OnMsg_6103(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
     g_pBSNet->GetSessionPeerAddress(pMsg->m_dwSessionID, NULL, &dwIP, &wPort);
     CMsg* pReply = g_pBSNet->AllocMsg(TRUE);
     pReply->SetOpcode(AGENT_MSG_LOGIN_ACK);
-    WORD w50;
+    DWORD dwPlaySeconds;
     DWORD dw54;
     BYTE bySecPrimary;
     BYTE bySecContent;
     if (!g_pSelfBody || g_pSelfBody->nState != 5
-        || !g_TokenManager.GetExtra(dwTokenID, &w50, &dw54))
+        || !g_TokenManager.GetExtra(dwTokenID, &dwPlaySeconds, &dw54))
     {
         WriteByte(pReply, 2);
         WriteByte(pReply, 3);
@@ -627,7 +627,7 @@ void CAgentMainProcess::OnMsg_6103(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
             pLogin->WriteBytes(&g_pSelfBody->pShard->wID, 2);
             pLogin->WriteBytes(&g_pSelfBody->wID, 2);
             pLogin->WriteBytes(&mac, 6);
-            pLogin->WriteBytes(&w50, 2);
+            pLogin->WriteBytes(&dwPlaySeconds, sizeof(dwPlaySeconds));
             pLogin->WriteBytes(&dw54, 4);
             if (RelayMsgToBody_6008(this, pLogin, GlobalManagerID(), 0, 0, pUser->dwSessionID))
             {
@@ -648,7 +648,7 @@ void CAgentMainProcess::OnMsg_6103(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
 
 // 0xA201 {DWORD, BYTE result, ...} of the GlobalManager to 0x6201 (context = session):
 // result 2 {BYTE error}: 0xA103 {2, 6 / 5 for error 2 / 3}, the user is dropped. Otherwise
-// {BYTE, WORD}: the login goes to the game server (0x6204); without route 0xA103 {2, 3}, the
+// {BYTE, DWORD}: the login goes to the game server (0x6204); without route 0xA103 {2, 3}, the
 // logout to the GlobalManager and the user is dropped.
 void CAgentMainProcess::OnMsg_A201(CMsg* pMsg, DWORD, DWORD dwContext, CMassiveMsg*)
 {
@@ -680,9 +680,9 @@ void CAgentMainProcess::OnMsg_A201(CMsg* pMsg, DWORD, DWORD dwContext, CMassiveM
     pLogin->WriteBytes(&pUser->dwIP, 4);
     pLogin->WriteBytes(&pUser->byLoginResult, 1);
     pLogin->WriteBytes(&pUser->dwMacLow, 6);
-    WORD w;
-    *pMsg >> w;
-    pLogin->WriteBytes(&w, 2);
+    DWORD dwPlaySeconds;
+    *pMsg >> dwPlaySeconds;
+    pLogin->WriteBytes(&dwPlaySeconds, sizeof(dwPlaySeconds));
     if (RelayMsgToBody_6008(this, pLogin, pUser->wHomeBodyID, 0, 0, pUser->dwSessionID))
         return;
     if (!pUser->wHomeBodyID)

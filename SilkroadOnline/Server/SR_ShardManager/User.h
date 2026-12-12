@@ -52,14 +52,14 @@ struct sUserLoginInfo
     std::string strAccountID;       // +154 CUser + 0x1CC
     DWORD       dw170;              // +170 (+0x170 .. +0x175: one 6-byte block of the user
     WORD        w174;               // +174  list of SerializeUserList)
-    WORD        wPlayTime;          // +176 CUser + 0x1EE play time in seconds
+    DWORD        dwPlayTime;          // +178 accumulated play time in seconds
 };
 
 C_ASSERT(FIELD_OFFSET(sUserLoginInfo, strCharName) == 0x12C);
 C_ASSERT(FIELD_OFFSET(sUserLoginInfo, wGameServerBodyID) == 0x148);
 C_ASSERT(FIELD_OFFSET(sUserLoginInfo, strAccountID) == 0x154);
-C_ASSERT(FIELD_OFFSET(sUserLoginInfo, wPlayTime) == 0x176);
-C_ASSERT(sizeof(sUserLoginInfo) == 376);
+C_ASSERT(FIELD_OFFSET(sUserLoginInfo, dwPlayTime) == 0x178);
+C_ASSERT(sizeof(sUserLoginInfo) == 0x17C);
 
 // The context of a user (GameWorldContextEX).
 struct GameWorldContextEX : public GameWorldContext
@@ -188,7 +188,7 @@ enum
     USER_STEP_RESTORE       = MAKELONG(0, 5),   // 0x380E restore posted
 };
 
-// A user (account) of the shard (CUser, 0x270 bytes; pooled by the client manager).
+// A user (account) of the shard (CUser, 0x274 bytes; pooled by the client manager).
 class CUser
 {
 public:
@@ -244,16 +244,16 @@ public:
     void NotifyStartPlayTime();
     BYTE SendPlayTime();
     // CUser_SetPlayTimeFlagAndSend (0x42ac00)
-    BYTE SetPlayTimeFlagAndSend(WORD wFlag)
+    BYTE SetPlayTimeFlagAndSend(DWORD dwSeconds)
     {
-        m_LoginInfo.wPlayTime = wFlag;
+        m_LoginInfo.dwPlayTime = dwSeconds;
         return SendPlayTime();
     }
 
     // CUser::GetStateTimeoutMs (0x4298b0): ms the user may stay in its state, -1 for no limit.
     int GetStateTimeoutMs() const;
     // CUser::AddPlayTime (0x42ac20): in game only; 0x3122 when the meter rate level changes.
-    void AddPlayTime(BYTE bySeconds);
+    void AddPlayTime(DWORD dwSeconds);
 
     WORD GetState() const               { return LOWORD(m_dwState); }
     // Obj::GetField_0x244 (0x42a2e0)
@@ -316,13 +316,13 @@ public:
 C_ASSERT(FIELD_OFFSET(CUser, m_PartyMember) == 0x08);
 C_ASSERT(FIELD_OFFSET(CUser, m_dwGuildID) == 0x6C);
 C_ASSERT(FIELD_OFFSET(CUser, m_LoginInfo) == 0x78);
-C_ASSERT(FIELD_OFFSET(CUser, m_GameWorld) == 0x1F0);
-C_ASSERT(FIELD_OFFSET(CUser, m_JobProxy) == 0x218);
-C_ASSERT(FIELD_OFFSET(CUser, m_dwState) == 0x234);
-C_ASSERT(FIELD_OFFSET(CUser, m_lstChar) == 0x23C);
-C_ASSERT(FIELD_OFFSET(CUser, m_dwMatchEntryID) == 0x24C);
-C_ASSERT(FIELD_OFFSET(CUser, m_strMatchName) == 0x254);
-C_ASSERT(sizeof(CUser) == 0x270);
+C_ASSERT(FIELD_OFFSET(CUser, m_GameWorld) == 0x1F4);
+C_ASSERT(FIELD_OFFSET(CUser, m_JobProxy) == 0x21C);
+C_ASSERT(FIELD_OFFSET(CUser, m_dwState) == 0x238);
+C_ASSERT(FIELD_OFFSET(CUser, m_lstChar) == 0x240);
+C_ASSERT(FIELD_OFFSET(CUser, m_dwMatchEntryID) == 0x250);
+C_ASSERT(FIELD_OFFSET(CUser, m_strMatchName) == 0x258);
+C_ASSERT(sizeof(CUser) == 0x274);
 
 // The world and layer of the user as one DWORD (+0x1F4).
 inline DWORD CUser::GetGameWorldID() const

@@ -21,7 +21,7 @@ enum
     // shard manager (relayed)
     GS_MSG_PREPARE_USER_REQ         = 0x7802,   // BYTE mode, the login data (CLobby)
     GS_MSG_PREPARE_USER_ACK         = 0xB002,   // DWORD JID, BYTE 2, WORD error
-    GS_MSG_ENTER_GAME_REQ           = 0x7803,   // DWORD JID, WORD
+    GS_MSG_ENTER_GAME_REQ           = 0x7803,   // DWORD JID, DWORD play time
     GS_MSG_ENTER_GAME_ACK           = 0xB003,   // DWORD JID, {BYTE 1, BYTE mode} / {2, WORD}
     GS_MSG_LOGOUT_REQ               = 0x7804,   // DWORD JID
     GS_MSG_LOGOUT_ACK               = 0xB004,   // DWORD JID, BYTE 1

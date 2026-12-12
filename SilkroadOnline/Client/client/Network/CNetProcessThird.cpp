@@ -1437,36 +1437,38 @@ void CNetProcessThird::OnTrainingCampMemberBuffs(CMsgStreamBuffer* pMsg)
 // the mode tooltip of the under menu bar follow.
 void CNetProcessThird::OnFatigueTime(CMsgStreamBuffer* pMsg)
 {
-    // Function statics of the original (0xEEC004 / 0xEEC005, guard 0xEEC008).
-    static BYTE s_byStartHour = 0;
-    static BYTE s_byEndHour = 0;
-
-    WORD wPlayTime = 0;
+    DWORD dwSeconds = 0;
     BYTE byStartHour = 0;
     BYTE byEndHour = 0;
-    *pMsg >> wPlayTime;
+    *pMsg >> dwSeconds;
     *pMsg >> byStartHour;
     *pMsg >> byEndHour;
-    if ( byStartHour && byEndHour && byStartHour < 24 && byEndHour < 24 && byStartHour < byEndHour )
+    BYTE* pbyHours = CGInterface::GetFatigueThresholds();
+    if ( !byStartHour && !byEndHour )
     {
-        s_byStartHour = byStartHour;
-        s_byEndHour = byEndHour;
+        pbyHours[0] = 0;
+        pbyHours[1] = 0;
+        g_pCGInterface->m_dwPlaySeconds = 0;
+        for ( int nMode = FATIGUE_MODE_FULL; nMode <= FATIGUE_MODE_NONE; ++nMode )
+            g_pCGInterface->SendMessageByType(INTERFACE_MESSAGE_FATIGUE, nMode, 0, 0, 0, 1, 0);
+        CNIFUnderMenuBar* pBar = static_cast<CNIFUnderMenuBar*>(g_NInterfaceResource.GetInterface(NIF_UNDER_MENU_BAR));
+        if ( pBar )
+            pBar->UpdateModeTooltip(-1);
+        return;
     }
-    g_pCGInterface->m_wPlaySeconds = wPlayTime;          // inline setter 0x777BB0
-    if ( g_Game.m_settings.dwLanguage == 1 && wPlayTime >= 60000 )   // the settings accessor 0x4F9CA0
+    if ( !byStartHour || byStartHour >= byEndHour || byEndHour >= 24 )
         return;
 
-    int nMode;
-    if ( wPlayTime <= 3600 * s_byStartHour )
-        nMode = FATIGUE_MODE_FULL;
-    else
-        nMode = wPlayTime > 3600 * s_byEndHour ? FATIGUE_MODE_NONE : FATIGUE_MODE_HALF;
+    pbyHours[0] = byStartHour;
+    pbyHours[1] = byEndHour;
+    g_pCGInterface->m_dwPlaySeconds = dwSeconds;
 
+    const int nMode = CGInterface::ClassifyFatigueTime(pbyHours, dwSeconds);
     switch ( nMode )
     {
     case FATIGUE_MODE_FULL:
         g_pCGInterface->SendMessageByType(INTERFACE_MESSAGE_FATIGUE, FATIGUE_MODE_FULL, 1,
-                                      (WORD)(3600 * s_byStartHour - wPlayTime), 0, 1, 0);
+                                      3600UL * byStartHour - dwSeconds, 0, 1, 0);
         g_pCGInterface->ShowSystemMessageByType(0, g_TextStringManager.GetText(L"UIIT_MSG_VIETNAM_MRSYSTEM_100")->c_str());
         if ( MagicStateBoard()->HasState(INTERFACE_MESSAGE_FATIGUE, FATIGUE_MODE_HALF) )
             g_pCGInterface->SendMessageByType(INTERFACE_MESSAGE_FATIGUE, FATIGUE_MODE_HALF, 0, 0, 0, 1, 0);
@@ -1475,7 +1477,7 @@ void CNetProcessThird::OnFatigueTime(CMsgStreamBuffer* pMsg)
         break;
     case FATIGUE_MODE_HALF:
         g_pCGInterface->SendMessageByType(INTERFACE_MESSAGE_FATIGUE, FATIGUE_MODE_HALF, 1,
-                                      (WORD)(3600 * s_byEndHour - wPlayTime), 0, 1, 0);
+                                      3600UL * byEndHour - dwSeconds, 0, 1, 0);
         g_pCGInterface->ShowSystemMessageByType(0, g_TextStringManager.GetText(L"UIIT_MSG_VIETNAM_MRSYSTEM_50")->c_str());
         if ( MagicStateBoard()->HasState(INTERFACE_MESSAGE_FATIGUE, FATIGUE_MODE_FULL) )
             g_pCGInterface->SendMessageByType(INTERFACE_MESSAGE_FATIGUE, FATIGUE_MODE_FULL, 0, 0, 0, 1, 0);

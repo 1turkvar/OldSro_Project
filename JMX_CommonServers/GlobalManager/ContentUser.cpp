@@ -16,6 +16,10 @@ CChunkAllocatorST<sContentUser> g_ContentUserPool;
 CChunkAllocatorST<CSingleIPContentUserMap> g_SingleIPContentUserMapPool;
 CContentUserManager g_ContentUserManager;
 
+// Keep today's logout snapshot available to a login whose gateway query raced the DB write.
+typedef std::map<DWORD, std::pair<DWORD, DWORD> > PlayTimeSnapshotMap;
+static PlayTimeSnapshotMap s_logoutPlayTimes;
+
 int g_nMaxUserPerIP = -1;
 
 #pragma pack(push, 1)
@@ -40,6 +44,12 @@ static CERT_SHARD* FindCertShard(WORD wShardID)
 // ---------------------------------------------------------------------------------------------
 // Play time, pools, helpers
 
+static bool IsSameLocalDay(CDateTime& first, CDateTime& second)
+{
+    return first.GetDay() == second.GetDay() && first.GetMonth() == second.GetMonth()
+        && first.GetYear() == second.GetYear();
+}
+
 DWORD CONTENT_USER_PLAYTIME::GetTime() const
 {
     return dwTime;
@@ -51,14 +61,14 @@ CONTENT_USER_PLAYTIME* CONTENT_USER_PLAYTIME::SetTime(DWORD dwValue)
     return this;
 }
 
-WORD CONTENT_USER_PLAYTIME::GetPreviousPlayTime() const
+DWORD CONTENT_USER_PLAYTIME::GetPreviousPlayTime() const
 {
-    return wPlayTime;
+    return dwPlayTime;
 }
 
-CONTENT_USER_PLAYTIME* CONTENT_USER_PLAYTIME::SetPreviousPlayTime(WORD wValue)
+CONTENT_USER_PLAYTIME* CONTENT_USER_PLAYTIME::SetPreviousPlayTime(DWORD dwValue)
 {
-    wPlayTime = wValue;
+    dwPlayTime = dwValue;
     return this;
 }
 
@@ -70,14 +80,18 @@ BOOL CSingleIPContentUserMap::IsFranchise() const
 void CONTENT_USER_PLAYTIME::SetNow()
 {
     dwTime = CDateTime::GetCurrent().GetTime();
-    wPlayTime = 0;
+    dwPlayTime = 0;
 }
 
-int CONTENT_USER_PLAYTIME::GetPlayTime() const
+DWORD CONTENT_USER_PLAYTIME::GetPlayTime(DWORD dwNow) const
 {
-    CTimeSpan now(CDateTime::GetCurrent().GetTime());
-    CTimeSpan start((LONG)dwTime);
-    return (now - start).GetTotalSeconds() + wPlayTime;
+    const DWORD dwDaySeconds = 24UL * 3600;
+    CDateTime now((__time32_t)dwNow);
+    CDateTime start((__time32_t)dwTime);
+    if (!IsSameLocalDay(now, start))
+        return 3600 * now.GetHour() + 60 * now.GetMinute() + now.GetSecond();
+    const DWORD dwElapsed = dwNow > dwTime ? dwNow - dwTime : 0;
+    return min(min(dwPlayTime, dwDaySeconds) + min(dwElapsed, dwDaySeconds), dwDaySeconds);
 }
 
 void __stdcall sContentUser::Release()
@@ -116,12 +130,7 @@ bool ContentUser_IsNotToday(DWORD dwTime)
 {
     CDateTime now = CDateTime::GetCurrent();
     CDateTime time((__time32_t)dwTime);
-    if (now.GetDay() == time.GetDay() && now.GetMonth() == time.GetMonth()
-        && now.GetYear() == time.GetYear())
-    {
-        return false;
-    }
-    return true;
+    return !IsSameLocalDay(now, time);
 }
 
 bool ContentUser_WildcardMatch(const char* pszPattern, const char* pszText)
@@ -175,14 +184,16 @@ void ContentUser_UpdatePlayTime(sContentUser* pUser)
 {
     if (!pUser->PlayTime.dwTime)
         return;
+    const DWORD dwNow = CDateTime::GetCurrent().GetTime();
+    const DWORD dwPlayTime = pUser->PlayTime.GetPlayTime(dwNow);
+    s_logoutPlayTimes[pUser->dwJID] = std::make_pair(dwNow, dwPlayTime);
     COverlapJob_UpdatePlayTimeOfUser* pJob = COverlapJob_UpdatePlayTimeOfUser::Alloc();
     if (!pJob)
     {
         BSAssertFail();
         return;
     }
-    int nPlayTime = pUser->PlayTime.GetPlayTime();
-    pJob->Setup(pUser->dwJID, (WORD)nPlayTime);
+    pJob->Setup(pUser->dwJID, dwPlayTime, dwNow);
     g_pGlobalManagerProcess->SendOverlapJob(pJob, NULL);
 }
 
@@ -342,8 +353,10 @@ BYTE CContentUserManager::Register(sContentUser* pUser)
         pNew->dwSessionID = 0;
         pUser->byIPType = pMap->m_bFranchise ? 3 : 4;
         pNew->byIPType = pUser->byIPType;
-        pNew->PlayTime.dwTime = pUser->PlayTime.dwTime;
-        pNew->PlayTime.wPlayTime = pUser->PlayTime.wPlayTime;
+        PlayTimeSnapshotMap::const_iterator it = s_logoutPlayTimes.find(pUser->dwJID);
+        if (it != s_logoutPlayTimes.end() && !ContentUser_IsNotToday(it->second.first))
+            pUser->PlayTime.dwPlayTime = max(pUser->PlayTime.dwPlayTime, it->second.second);
+        pNew->PlayTime = pUser->PlayTime;
         pMap->Insert(pNew);
         m_mapUser.insert(ContentUserMap::value_type(pNew->dwJID, pNew));
         m_nUserCount = (int)m_mapUser.size();
@@ -546,8 +559,16 @@ void CContentUserManager::WriteBillingUserList(CMassiveMsg* pMsg)
 
 void CContentUserManager::ResetPlayTimes()
 {
+    CSingleLockBS lock(&m_cs, TRUE);
+    s_logoutPlayTimes.clear();
     for (ContentUserMap::iterator it = m_mapUser.begin(); it != m_mapUser.end(); ++it)
-        it->second->PlayTime.SetNow();
+    {
+        CONTENT_USER_PLAYTIME& playTime = it->second->PlayTime;
+        if (playTime.dwTime)
+            playTime.SetNow();
+        else
+            playTime.Clear();
+    }
 }
 
 void CContentUserManager::RemoveAll()

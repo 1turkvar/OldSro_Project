@@ -325,7 +325,8 @@ void CMainProcess::OnMsg_B003(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
         pReq->SetOpcode(SHARD_MSG_START_PLAYTIME);
         pReq->WriteBytes(&dwJID, 4);
         RelayMsgToBody_6008(this, pReq, GlobalManagerID(), 0, 0, dwJID);
-        pUser->NotifyStartPlayTime();
+        if (MeterRateConfig_GetStatic()[0])
+            pUser->NotifyStartPlayTime();
         pUser->SendPlayTime();
     }
     else if (byPlayTime == 2)
@@ -396,8 +397,9 @@ void CMainProcess::OnMsg_B004(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
 
 void CMainProcess::OnMsg_231F(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
 {
-    WORD wFlag = pMsg->ReadForwardOnly<WORD>();
-    GetSingleton_CClientManager()->SetPlayTimeFlag(wFlag);
+    const DWORD dwSeconds = pMsg->ReadForwardOnly<DWORD>();
+    m_dwPlayTimeTick = GetTickCount();
+    GetSingleton_CClientManager()->SetPlayTimeFlag(dwSeconds);
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -261,7 +261,7 @@ public:
 C_ASSERT(sizeof(COverlapJob_RefreshShardUser) == 0x2C);
 
 // ---------------------------------------------------------------------------------------------
-// COverlapJob_UpdatePlayTimeOfUser (0x28 bytes): writes the play time of a user that logged out
+// COverlapJob_UpdatePlayTimeOfUser: writes the play time of a user that logged out
 // to TB_USER.
 class COverlapJob_UpdatePlayTimeOfUser : public ServerFramework::COverlapJob_Local
 {
@@ -281,18 +281,19 @@ public:
     virtual bool OnFail();                                      // 8
 
     // sub_413ED0: Init with the main process' task, then the data.
-    void Setup(DWORD dwJID, WORD wPlayTime);
+    void Setup(DWORD dwJID, DWORD dwPlayTime, DWORD dwSavedAt);
 
 public:
     DWORD   m_dwJID;        // +20
-    WORD    m_wPlayTime;    // +24
+    DWORD   m_dwPlayTime;   // +24
+    DWORD   m_dwSavedAt;    // +28 snapshot time, captured before the job is queued
 public:
     // sub_413E60: from the pool, with a job ID.
     static COverlapJob_UpdatePlayTimeOfUser* Alloc();
 };
 
 C_ASSERT(FIELD_OFFSET(COverlapJob_UpdatePlayTimeOfUser, m_dwJID) == 0x20);
-C_ASSERT(sizeof(COverlapJob_UpdatePlayTimeOfUser) == 0x28);
+C_ASSERT(sizeof(COverlapJob_UpdatePlayTimeOfUser) == 0x2C);
 
 // ---------------------------------------------------------------------------------------------
 // COverlapJob_ResetPlayTimeOfGlobalServer (0x2868 bytes): reads (type 0) or writes (type 1) the

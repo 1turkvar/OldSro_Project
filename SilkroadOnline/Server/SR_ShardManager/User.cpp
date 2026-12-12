@@ -60,7 +60,7 @@ void sUserLoginInfo::Reset()
     wGameServerBodyID = 0;
     dwGameServerSession = 0;
     dw150 = 0;
-    wPlayTime = 0;
+    dwPlayTime = 0;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -391,9 +391,9 @@ WORD CMainProcess::EnterGame(CMsg* pMsg, LobbyEntry* pEntry)
     else
     {
         CGObjPC* pPC = pEntry->m_pPC;
-        WORD wValue = 0;
-        pMsg->Read(wValue);
-        pPC->SetEnterGameValue(wValue);
+        DWORD dwSeconds = 0;
+        pMsg->Read(dwSeconds);
+        pPC->SetEnterGameValue(dwSeconds);
         if (byMode == 1)
         {
             CMsg* pBegin = pPC->AllocClientMsg(GS_MSG_CHAR_DATA_BEGIN);
@@ -624,7 +624,7 @@ void CMainProcess::OnShardInfo(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
     BYTE byFirst = m_ShardInfo.byMeterRateFirstHour;
     BYTE bySecond = m_ShardInfo.byMeterRateSecondHour;
     BYTE* pMeterRate = MeterRateConfig_GetStatic();
-    if (byFirst && bySecond && byFirst < 24 && bySecond < 24 && byFirst < bySecond)
+    if ((!byFirst && !bySecond) || (byFirst && byFirst < bySecond && bySecond < 24))
     {
         pMeterRate[0] = byFirst;
         pMeterRate[1] = bySecond;

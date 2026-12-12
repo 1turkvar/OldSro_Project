@@ -50,8 +50,7 @@ struct CERTIFY_TB_EXT_ROW
     DWORD   dwJID;              // +1
     BYTE    bySecPrimary;       // +5
     BYTE    bySecContent;       // +6
-    WORD    w7;                 // +7   -> w26C
-    WORD    w9;                 // +9
+    DWORD   dwPlaySeconds;      // +7   SQL int AccPlayTime
     DWORD   dwB;                // +B   -> dw270
 };
 C_ASSERT(sizeof(CERTIFY_TB_EXT_ROW) == 15);
@@ -138,7 +137,7 @@ static int CertifyWithRow15(int nSession, sCertifyParam* pParam)
         pParam->b40 = row.bySecPrimary;
         pParam->b41 = row.bySecContent;
         pParam->dw270 = row.dwB;
-        pParam->w26C = row.w7;
+        pParam->dwPlaySeconds = row.dwPlaySeconds;
         return CERTIFY_RESULT_OK;
     }
     if (row.byResult == 3)

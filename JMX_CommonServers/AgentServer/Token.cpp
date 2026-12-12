@@ -38,15 +38,15 @@ bool CTokenManager::Add(CToken* pToken)
     return true;
 }
 
-BOOL CTokenManager::GetExtra(DWORD dwTokenID, WORD* pw50, DWORD* pdw54)
+BOOL CTokenManager::GetExtra(DWORD dwTokenID, DWORD* pdwPlaySeconds, DWORD* pdw54)
 {
-    *pw50 = 0;
+    *pdwPlaySeconds = 0;
     *pdw54 = 0;
     AgentTokenMap::iterator it = m_mapToken.find(dwTokenID);
     if (it == m_mapToken.end())
         return FALSE;
     CToken* pToken = it->second;
-    *pw50 = pToken->m_w50;
+    *pdwPlaySeconds = pToken->m_dwPlaySeconds;
     *pdw54 = pToken->m_dw54;
     return TRUE;
 }

@@ -318,8 +318,8 @@ void CStandardBillingMgr::OnLoginAck(CBillingPacket* pPacket)
         pMsg->WriteBytes(&dwJID, 4);
         WriteByte(pMsg, 1);
         pMsg->WriteBytes(&pUser->byIPType, 1);
-        DWORD dwPlayTime = pUser->PlayTime.wPlayTime;
-        pMsg->WriteBytes(&dwPlayTime, 2);
+        DWORD dwPlayTime = pUser->PlayTime.dwPlayTime;
+        pMsg->WriteBytes(&dwPlayTime, sizeof(dwPlayTime));
     }
     m_pOwner->SendRelayReply(pUser->dwSessionID, pUser->dwRelayID, pMsg);
 }

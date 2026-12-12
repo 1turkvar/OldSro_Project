@@ -637,7 +637,7 @@ public:
     BOOL  HandleTargetingMouseWheel(int nKeys, int nDelta, int x, int y);
     // 0x77A220 (index ClassifyElapsedTime; thiscall on the threshold pair of GetFatigueThresholds): 0 up
     // to pbyHours[0] hours of wSeconds, 1 up to pbyHours[1] hours, 2 beyond.
-    static int ClassifyFatigueTime(const BYTE* pbyHours, WORD wSeconds);
+    static int ClassifyFatigueTime(const BYTE* pbyHours, DWORD dwSeconds);
     // 0x7796D0: stop the free-PVP cape timers (27..31), reset the cape boxes, then show the local
     // player's cape (its box checked; with bShowEffect its effect) or, without one, its name effects.
     void  RefreshPlayerActionState(int bShowEffect);
@@ -892,7 +892,7 @@ public:
     BYTE   m_by7B5;                               // +0x7B5
     BYTE   m_by7B6;                               // +0x7B6
     BYTE   m_by7B7;                               // +0x7B7
-    WORD   m_wPlaySeconds;                        // +0x7B8 the play time of the fatigue system (OnTimer 12; at most 60000)
+    BYTE   abyPad7B8[2];                          // former 16-bit fatigue counter
     BYTE   m_bInputLock;                          // +0x7BA 1: key / wheel / mouse input ignored
     BYTE   abyPad7BB;
     LMap<DWORD, CGWnd*>::Type m_mapSimpleMsgBox;  // +0x7BC the simple message boxes by id (CreateSimpleMsgBox 0x788270)
@@ -926,13 +926,14 @@ public:
     POINT  m_ptDragStart;                         // +0x830 the screen cursor where a camera drag began (GetCursorPos)
     LVector<DWORD>::Type m_vecTrackedQuestIds;    // +0x838 the mini quest list's quests kept over CloseInterfaceWindows
     LMap<DWORD, void*>::Type m_mapOwnedData;      // +0x848 Register / Find / RemoveOwnedData (malloc'ed blocks)
+    DWORD  m_dwPlaySeconds;                      // accumulated fatigue time in seconds
 
 private:
     CGInterface(const CGInterface&);              // not defined
     CGInterface& operator=(const CGInterface&);   // not defined
 };
 
-C_ASSERT(sizeof(CGInterface) == 0x854);
+C_ASSERT(sizeof(CGInterface) == 0x858);
 C_ASSERT(offsetof(CGInterface, m_windows)              == 0x36C);
 C_ASSERT(offsetof(CGInterface, m_dwCountdownDeadline)  == 0x3A0);
 C_ASSERT(offsetof(CGInterface, m_pQuickStateWnd)       == 0x3B0);
@@ -979,7 +980,7 @@ C_ASSERT(offsetof(CGInterface, m_pSkillRunTime)        == 0x780);
 C_ASSERT(offsetof(CGInterface, m_listHoverWindows)     == 0x784);
 C_ASSERT(offsetof(CGInterface, m_n7B0)                 == 0x7B0);
 C_ASSERT(offsetof(CGInterface, m_by7B4)                == 0x7B4);
-C_ASSERT(offsetof(CGInterface, m_wPlaySeconds)          == 0x7B8);
+C_ASSERT(offsetof(CGInterface, m_dwPlaySeconds)         == 0x854);
 C_ASSERT(offsetof(CGInterface, m_mapSimpleMsgBox)      == 0x7BC);
 C_ASSERT(offsetof(CGInterface, m_f7D0)                 == 0x7D0);
 C_ASSERT(offsetof(CGInterface, m_adwArrowKey)          == 0x7E0);

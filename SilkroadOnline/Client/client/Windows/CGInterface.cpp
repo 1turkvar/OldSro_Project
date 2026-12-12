@@ -492,7 +492,7 @@ CGInterface::CGInterface()   // : CIFWnd() (0x654520)
     m_pWnd161 = NULL;
     m_pQuickStateWnd = NULL;
     m_pQuickStateHalfWnd = NULL;
-    m_wPlaySeconds = 0;
+    m_dwPlaySeconds = 0;
     m_bEventGatesCreated = 0;
     m_nTargetingMode = 0;
     m_nTargetingContext = -1;
@@ -1738,7 +1738,7 @@ char CGInterface::OnCreate(int nParam)
     UpdateCachedIndex();
     if (nParam == CREATE_AFTER_TELEPORT)
         g_pSoundBody->PlayUiSound(L"snd_warp");
-    m_wPlaySeconds = 0;
+    m_dwPlaySeconds = 0;
     ArrangeWindows();
 
     // The start-up text through a %s format (the original passes it as the format string).
@@ -8958,13 +8958,12 @@ namespace
     const int   GUIDE_ICON_EVENT           = 41;    // the alarm guide icon of the event guide
 }
 
-// 0x77A220 (index ClassifyElapsedTime; thiscall on the threshold pair): 0 up to pbyHours[0] hours of
-// wSeconds, 1 up to pbyHours[1] hours, 2 beyond.
-int CGInterface::ClassifyFatigueTime(const BYTE* pbyHours, WORD wSeconds)
+// 0x77A220: 0 before the first threshold, 1 before the second, 2 thereafter.
+int CGInterface::ClassifyFatigueTime(const BYTE* pbyHours, DWORD dwSeconds)
 {
-    if ( wSeconds <= 3600 * pbyHours[0] )
+    if ( dwSeconds < 3600UL * pbyHours[0] )
         return 0;
-    return (wSeconds > 3600 * pbyHours[1]) + 1;
+    return (dwSeconds >= 3600UL * pbyHours[1]) + 1;
 }
 
 // 0x79DFF0: bHide hides every visible child window of the interface (remembering all but the target
@@ -9154,12 +9153,11 @@ namespace
     const double SHAKE_UNITS_PER_OFFSET     = 100.0;
     const int   CAPE_BLINK_PERIOD           = 30;    // ticks of one checked / unchecked cycle
     const int   CAPE_BLINK_HALF             = 15;
-    const WORD  PLAY_TIME_LIMIT             = 60000; // the play seconds stop counting there
+    const DWORD PLAY_TIME_LIMIT             = 24UL * 3600;
     const int   SECONDS_PER_HOUR            = 3600;
     const int   PLAY_TIME_NOTICE_PERIOD     = 1800;  // a notice every half hour
     const int   PLAY_TIME_NOTICE_PERIOD_VN  = 900;   // language 1: every quarter hour when over time
     const DWORD LANGUAGE_1                  = 1;
-    const DWORD LANGUAGE_5                  = 5;
     const int   CONQUER_LIST_ASSERT_LINE    = 2426;
     const char* const s_szConquerListEmpty  = "m_listConQuerStr.size() != 0";
     const int   SYSMSG_TYPE_TIP             = 6;
@@ -9498,20 +9496,20 @@ void CGInterface::OnTimer(DWORD dwTimerId)
             static_cast<CIFExchange*>(m_windows.FindValueByKey(WND_EXCHANGE, true))->ConsumeItemCharges();
 
         // The play time notices of the fatigue system (Vietnam texts).
-        const WORD wSeconds = m_wPlaySeconds;
-        if ( wSeconds && wSeconds < PLAY_TIME_LIMIT )
+        const DWORD dwSeconds = m_dwPlaySeconds;
+        const BYTE* pbyHours = GetFatigueThresholds();
+        if ( pbyHours[0] && dwSeconds && dwSeconds < PLAY_TIME_LIMIT )
         {
             LWString strWarning;
-            const int nHours = wSeconds / SECONDS_PER_HOUR;
-            const int nMinutes = wSeconds % SECONDS_PER_HOUR / 60;
-            const BYTE* pbyHours = GetFatigueThresholds();
+            const int nHours = dwSeconds / SECONDS_PER_HOUR;
+            const int nMinutes = dwSeconds % SECONDS_PER_HOUR / 60;
             const int nOverHours = pbyHours[1];
-            const int nFirstLimit = SECONDS_PER_HOUR * pbyHours[0];
-            const int nSecondLimit = SECONDS_PER_HOUR * pbyHours[1];
-            switch ( ClassifyFatigueTime(pbyHours, wSeconds) )
+            const DWORD dwFirstLimit = SECONDS_PER_HOUR * pbyHours[0];
+            const DWORD dwSecondLimit = SECONDS_PER_HOUR * pbyHours[1];
+            switch ( ClassifyFatigueTime(pbyHours, dwSeconds) )
             {
             case 0:
-                if ( nFirstLimit != wSeconds && !(wSeconds % PLAY_TIME_NOTICE_PERIOD) )
+                if ( !(dwSeconds % PLAY_TIME_NOTICE_PERIOD) )
                 {
                     ShowSystemMessageFormat(0, g_TextStringManager.GetText(L"UIIT_MSG_VIETNAM_MRSYSTEM_PLAYTIME")->c_str(),
                                             nHours, nMinutes);
@@ -9521,8 +9519,7 @@ void CGInterface::OnTimer(DWORD dwTimerId)
                 }
                 break;
             case 1:
-                if ( wSeconds == nFirstLimit + 60
-                     || (wSeconds != nSecondLimit && !(wSeconds % PLAY_TIME_NOTICE_PERIOD)) )
+                if ( dwSeconds == dwFirstLimit || !(dwSeconds % PLAY_TIME_NOTICE_PERIOD) )
                 {
                     ShowSystemMessageFormat(0, g_TextStringManager.GetText(L"UIIT_MSG_VIETNAM_MRSYSTEM_PLAYTIME_FOR_50")->c_str(),
                                             nHours, nMinutes);
@@ -9533,11 +9530,9 @@ void CGInterface::OnTimer(DWORD dwTimerId)
                 break;
             case 2:
             {
-                bool bNotice = false;
-                if ( g_Game.m_settings.dwLanguage == LANGUAGE_1 )
-                    bNotice = wSeconds == nSecondLimit + 60 || !(wSeconds % PLAY_TIME_NOTICE_PERIOD_VN);
-                else if ( g_Game.m_settings.dwLanguage == LANGUAGE_5 )
-                    bNotice = wSeconds == nSecondLimit + 60 || !(wSeconds % PLAY_TIME_NOTICE_PERIOD);
+                const DWORD dwPeriod = g_Game.m_settings.dwLanguage == LANGUAGE_1
+                    ? PLAY_TIME_NOTICE_PERIOD_VN : PLAY_TIME_NOTICE_PERIOD;
+                const bool bNotice = dwSeconds == dwSecondLimit || !(dwSeconds % dwPeriod);
                 if ( bNotice )
                 {
                     ShowSystemMessageFormat(0, g_TextStringManager.GetText(L"UIIT_MSG_VIETNAM_MRSYSTEM_OVERTIME")->c_str(),
@@ -9552,8 +9547,8 @@ void CGInterface::OnTimer(DWORD dwTimerId)
             if ( !strWarning.empty() )
                 ShowNotificationIfNonEmpty(&strWarning);
         }
-        if ( m_wPlaySeconds < PLAY_TIME_LIMIT )
-            ++m_wPlaySeconds;
+        if ( pbyHours[0] && m_dwPlaySeconds < PLAY_TIME_LIMIT )
+            ++m_dwPlaySeconds;
         return;
     }
 

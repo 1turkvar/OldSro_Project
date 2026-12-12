@@ -24,7 +24,7 @@ class CMassiveMsg;
 // SK_gamebang_ip and for two official networks).
 
 #pragma pack(push, 1)
-// Play time of a user (6 bytes): the time the count was last restarted and the play time of
+// Play time of a user (8 bytes): the time the count was last restarted and the play time of
 // the day before that (seconds, from the AgentServer's login message).
 struct CONTENT_USER_PLAYTIME
 {
@@ -32,25 +32,25 @@ struct CONTENT_USER_PLAYTIME
     void Clear()
     {
         dwTime = 0;
-        wPlayTime = 0;
+        dwPlayTime = 0;
     }
 
     // sub_401290: restarts the count now.
     void SetNow();
-    // sub_4012B0: seconds since dwTime plus wPlayTime.
-    int GetPlayTime() const;
+    // sub_4012B0: seconds since dwTime plus dwPlayTime.
+    DWORD GetPlayTime(DWORD dwNow) const;
 
     DWORD GetTime() const;
     CONTENT_USER_PLAYTIME* SetTime(DWORD dwValue);
-    WORD GetPreviousPlayTime() const;
-    CONTENT_USER_PLAYTIME* SetPreviousPlayTime(WORD wValue);
+    DWORD GetPreviousPlayTime() const;
+    CONTENT_USER_PLAYTIME* SetPreviousPlayTime(DWORD dwValue);
 
     DWORD   dwTime;         // +0 __time32_t
-    WORD    wPlayTime;      // +4
+    DWORD    dwPlayTime;      // +4
 };
 #pragma pack(pop)
 
-C_ASSERT(sizeof(CONTENT_USER_PLAYTIME) == 6);
+C_ASSERT(sizeof(CONTENT_USER_PLAYTIME) == 8);
 
 // sContentUser (0x80 bytes, from g_ContentUserPool). The AgentServer's login message is read
 // into a temporary object that CContentUserManager::Register copies.
@@ -86,7 +86,6 @@ struct sContentUser
     DWORD               dwRelayID;      // +6C  of the last 0x6201 / 0x6900 (sub_40EB60)
     DWORD               dwSessionID;    // +70  AgentServer session of that message
     CONTENT_USER_PLAYTIME PlayTime;     // +74
-    BYTE                b7A[2];         // +7A
     BYTE                bInUse;         // +7C  set by ContentUserPool_Alloc
 };
 
@@ -190,7 +189,7 @@ public:
     void WriteShardUserCount(CMsg* pMsg);
     // sub_402D30: the users for the billing server.
     void WriteBillingUserList(ServerFramework::CMassiveMsg* pMsg);
-    // sub_402F30: restarts the play time count of every user. Not locked.
+    // sub_402F30: restarts the play time of users who have entered the world.
     void ResetPlayTimes();
     // sub_401870 (called by CGlobalManager::OnShutdown): releases every user and address map
     // and empties the visit sets.

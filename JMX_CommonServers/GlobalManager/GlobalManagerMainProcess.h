@@ -46,7 +46,7 @@ enum
     GM_MSG_DIVISION_NOTIFY          = 0x631C,
     GM_MSG_PLAYTIME_RESTART         = 0x2320,   // DWORD JID
     GM_MSG_BROADCAST_TO_SHARDS      = 0x2327,   // WORD opcode, data
-    GM_MSG_PLAYTIME_RESET           = 0x231F,   // WORD seconds since midnight
+    GM_MSG_PLAYTIME_RESET           = 0x231F,   // DWORD reset play time
 
     // Timers of the main process.
     GM_TIMER_SHARD_USER_COUNT       = 0x1E,     // 1 s

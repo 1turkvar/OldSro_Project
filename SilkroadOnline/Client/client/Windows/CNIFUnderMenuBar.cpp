@@ -1014,6 +1014,7 @@ void CNIFUnderMenuBar::RefreshShortcutTooltips()
 // 0x60CC00
 void CNIFUnderMenuBar::UpdateModeTooltip(int nMode)
 {
+    m_pModeIcon->SetVisible(nMode >= 0);
     LWString strTooltip(L"");
     if ( nMode == 0 )
         strTooltip = *g_TextStringManager.GetText(L"UIIT_MSG_VIETNAM_MRSYSTEM_TOOLTIP_100");
@@ -1021,8 +1022,8 @@ void CNIFUnderMenuBar::UpdateModeTooltip(int nMode)
         strTooltip = *g_TextStringManager.GetText(L"UIIT_MSG_VIETNAM_MRSYSTEM_TOOLTIP_50");
     else if ( nMode == 2 )
         strTooltip = *g_TextStringManager.GetText(L"UIIT_MSG_VIETNAM_MRSYSTEM_TOOLTIP_0");
-    static_cast<CNIFWnd*>(FindChildById(CONTROL_MODE_ICON))->SetTooltipText(&strTooltip);
-    static_cast<CNIFWnd*>(FindChildById(CONTROL_MODE_ICON))->AddStyle(CNIFWnd::STYLE_TOOLTIP);
+    m_pModeIcon->SetTooltipText(&strTooltip);
+    m_pModeIcon->AddStyle(CNIFWnd::STYLE_TOOLTIP);
 }
 
 // 0x60CD10

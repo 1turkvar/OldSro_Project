@@ -571,8 +571,9 @@ void CMainProcess::SyncServerEventRewardProgress()
 void CMainProcess::OnTickUserPlayTime()
 {
     DWORD dwNow = GetTickCount();
-    GetSingleton_CClientManager()->AddPlayTime((BYTE)((dwNow - m_dwPlayTimeTick) / 1000));
-    m_dwPlayTimeTick = GetTickCount();
+    const DWORD dwSeconds = (dwNow - m_dwPlayTimeTick) / 1000;
+    GetSingleton_CClientManager()->AddPlayTime(dwSeconds);
+    m_dwPlayTimeTick += dwSeconds * 1000;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -675,7 +676,16 @@ void CMainProcess::LoadLocaleConfig()
     BYTE byFirst = info.byMeterRateFirstHour;
     BYTE bySecond = info.byMeterRateSecondHour;
     BYTE* pMeterRate = MeterRateConfig_GetStatic();
-    if (byFirst && bySecond && byFirst < 24 && bySecond < 24 && byFirst < bySecond)
+    const char* pszGreenBook = ServerConfig_GetValue("GreenBook");
+    if (pszGreenBook && strcmp(pszGreenBook, "0") == 0)
+    {
+        info.byMeterRateFirstHour = 0;
+        info.byMeterRateSecondHour = 0;
+        pMeterRate[0] = 0;
+        pMeterRate[1] = 0;
+        LogPrintf(0x1000000, "GreenBook disabled");
+    }
+    else if (byFirst && bySecond && byFirst < 24 && bySecond < 24 && byFirst < bySecond)
     {
         pMeterRate[0] = byFirst;
         pMeterRate[1] = bySecond;

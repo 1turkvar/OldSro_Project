@@ -48,7 +48,7 @@ void CertParam_Clear(sCertifyParam* pParam)
     pParam->pAgentBody = NULL;
     pParam->pFreeParam1 = NULL;
     pParam->dw268 = 0;
-    pParam->w26C = 0;
+    pParam->dwPlaySeconds = 0;
     pParam->dw270 = 0;
     pParam->wstrIBUVCode.clear();
 }

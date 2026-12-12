@@ -38,8 +38,7 @@ public:
     BYTE            m_bySecContent;     // +49
     WORD            m_w4A;              // +4A
     DWORD           m_dwCreateTick;     // +4C
-    WORD            m_w50;              // +50  extras of the gateway's certification row,
-    WORD            m_w52;              // +52  passed on to the GlobalManager in 0x6201
+    DWORD           m_dwPlaySeconds;    // +50  accumulated time from the account DB
     DWORD           m_dw54;             // +54
 };
 
@@ -67,7 +66,7 @@ public:
     // sub_409D50: false when the ID is taken (the token is not stored).
     bool Add(CToken* pToken);
     // sub_409DC0: the extras of a token (both 0 first). FALSE for unknown IDs.
-    BOOL GetExtra(DWORD dwTokenID, WORD* pw50, DWORD* pdw54);
+    BOOL GetExtra(DWORD dwTokenID, DWORD* pdwPlaySeconds, DWORD* pdw54);
     // sub_409E40: removes the token and checks it: the address and the name and password
     // (CompareStringA with flags 0, i.e. case-sensitive). On a match the JID and the security
     // groups are returned and the result is true. The token is deleted either way; false for

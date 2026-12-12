@@ -2507,14 +2507,14 @@ void CGObjPC::Release()
 // ---------------------------------------------------------------------------------------------
 // The play time
 
-// sub_4DEE90 (player in esi, the WORD of the 0x7803 request pushed): below the first hour of the
+// sub_4DEE90 (player in esi, the play time of the 0x7803 request pushed): below the first hour of the
 // meter rate the drop rate (+0x2280) is 1.0, below the second 0.5, else 0.
-void CGObjPC::SetEnterGameValue(WORD wValue)
+void CGObjPC::SetEnterGameValue(DWORD dwSeconds)
 {
     BYTE* pHours = MeterRateConfig_GetStatic();
     int nStep;
-    if (wValue > 3600 * pHours[0])
-        nStep = (wValue > 3600 * pHours[1]) + 1;
+    if (pHours[0] && dwSeconds >= 3600UL * pHours[0])
+        nStep = (dwSeconds >= 3600UL * pHours[1]) + 1;
     else
         nStep = 0;
     switch (nStep)

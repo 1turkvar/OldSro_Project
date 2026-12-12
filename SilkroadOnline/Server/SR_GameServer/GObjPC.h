@@ -683,8 +683,8 @@ public:
     // into completely, else the first empty slot; 0xFF when there is none.
     BYTE FindSlotForItem(CGItem* pItem);                    // 0x4B2890
     // The DWORD at +0x2300 written by the 0x6903 packet: CGObjPC::m_dw2300 (GObjPC.h).
-    // sub_4DEE90: the WORD of the 0x7803 request.
-    void SetEnterGameValue(WORD wValue);                    // 0x4DEE90
+    // sub_4DEE90: the play time of the 0x7803 request.
+    void SetEnterGameValue(DWORD dwSeconds);                    // 0x4DEE90
     // GObjPC_World.cpp
     // sub_4DEF00
     void CloseTradeAndStall();                              // 0x4DEF00

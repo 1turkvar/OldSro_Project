@@ -47,8 +47,7 @@ struct sCertifyParam
         void*               pIBUVData;      //       its name in the main process's test
     };
     DWORD               dw268;          // +268
-    WORD                w26C;           // +26C  extra of the 15-byte _CertifyTB_User row
-    WORD                w26E;           // +26E
+    DWORD               dwPlaySeconds;  // +26C  AccPlayTime           // +26E
     DWORD               dw270;          // +270  extra of the 15-byte _CertifyTB_User row
     std::wstring        wstrIBUVCode;   // +274  captcha code the client must type
 };
@@ -61,7 +60,7 @@ C_ASSERT(FIELD_OFFSET(sCertifyParam, abBlockEnd) == 0x242);
 C_ASSERT(FIELD_OFFSET(sCertifyParam, dwSessionID) == 0x254);
 C_ASSERT(FIELD_OFFSET(sCertifyParam, pAgentBody) == 0x260);
 C_ASSERT(FIELD_OFFSET(sCertifyParam, pFreeParam1) == 0x264);
-C_ASSERT(FIELD_OFFSET(sCertifyParam, w26C) == 0x26C);
+C_ASSERT(FIELD_OFFSET(sCertifyParam, dwPlaySeconds) == 0x26C);
 C_ASSERT(FIELD_OFFSET(sCertifyParam, dw270) == 0x270);
 C_ASSERT(FIELD_OFFSET(sCertifyParam, wstrIBUVCode) == 0x274);
 C_ASSERT(sizeof(sCertifyParam) == 0x290);
