@@ -52,7 +52,7 @@ Forum rehberi, `AccPlayTime` yazımını ayrı bir kolona yönlendirerek tekrar 
 | Hesap süresi | Yerel SQL şemasından oluşturulan geçici tablolarda 81.060 saniye korundu. Eski çıkış kaydı yeni değerin üzerine yazılmadı. |
 | Günlük reset | Aktif ve bekleyen kullanıcıların reseti C++ testinde, boş reset tablosuna ilk `INSERT` ve sonraki `UPDATE` SQL testinde doğrulandı. |
 | Canlı sunucu açılışında reset | 12 Aralık 2026 saat 20:04:26’da (İstanbul) GlobalManager’ın açılış reset yolu `_WriteOutResetPlayTime` tablosuna ilk kaydı yazdı. Bu sırada canlı karakter oturumu yoktu. |
-| Canlı karakterle tekrar giriş | 20:09:13'te oyun dünyasına giriş kaydedildi. Kitapta 18 saat 9 dakika kaldığı görüldü. Normal çıkışta hesap sayacı 13.826’dan 13.868 saniyeye yükseldi. 20:10:20’de tekrar dünyaya girildi. Açık istemcinin derleme sembolleriyle salt okunur doğrulamasında sayaç 14.026 saniyeydi. |
+| Canlı karakterle tekrar giriş | 20:09:13'te oyun dünyasına giriş kaydedildi. Kitapta 18 saat 9 dakika kaldığı görüldü. Normal çıkışta hesap sayacı 13.826’dan 13.868 saniyeye yükseldi. 20:10:20’de tekrar dünyaya girildi. Açık istemcinin derleme sembolleriyle salt okunur doğrulamasında sayaç 14.026 saniyeydi. İkinci normal çıkışta (20:14:44) SQL sayacı 14.131 saniye oldu. |
 | Doğal gece yarısı ve bağlı karakter | Doğal zamanlayıcı tetiklemesi gözlemlenmedi. Aktif karakteri sıfırlayan yol kontrollü C++ testinde, aynı reset işleyicisinin sunucu açılışındaki çağrısı canlı SQL kaydında doğrulandı. |
 
 `build.cmd FAST=1 client gateway agent global shard gameserver` başarılı oldu. Altı EXE'nin BinOut kopyalarında SHA-256 eşleşti. Paket biçimi değiştiği için altı bileşen aynı sürümden kullanılmalı.
