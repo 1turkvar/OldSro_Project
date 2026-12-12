@@ -183,14 +183,17 @@ bool CDropItemManager::FindNearestPickupItem(BYTE byPickupMask, WORD wRegion, co
 }
 
 // ---- HandlePickupResult (0x8AF960) ---------------------------------------------------------------
-void CDropItemManager::HandlePickupResult(DWORD dwCosId, BYTE byResult, DWORD dwGID)
+void CDropItemManager::HandlePickupResult(DWORD dwCosId, WORD wResult, DWORD dwGID)
 {
+    if (!g_pLocalPlayer)
+        return;
+
     CCOSDataMgr* pCosMgr = g_pLocalPlayer->GetCosDataMgr();
     SCOSInfo* pCos = pCosMgr ? pCosMgr->FindCos(dwCosId) : 0;
     if (pCos)
         pCos->dwField163B4 &= ~1;   // clear the "pickup in flight" bit
 
-    if (byResult == 1 && dwGID == 0)
+    if (wResult == 1 && dwGID == 0)
         return;
     if (dwGID == 0)
     {
@@ -204,14 +207,17 @@ void CDropItemManager::HandlePickupResult(DWORD dwCosId, BYTE byResult, DWORD dw
     if (it == m_mapDropItems.end())
         return;
 
-    // quirk(CL #1): byResult is a BYTE (movzx) but the original also compares it to 16-bit opcode
-    // values (0x1899/0x1812/0x1813/0x1839/0x189C/0x18B4/0x18B5/0x4414). Those branches are
-    // unreachable in the shipped binary, so only results 1..3 - "item taken/gone" - execute here.
-    if (byResult == 1 || byResult == 2 || byResult == 3)
+    if (wResult == 1 || wResult == 2 || wResult == 3 || wResult == 0x18B1)
     {
         g_poolDropItemData.FreeRaw(it->second);
         m_mapDropItems.erase(it);
+        return;
     }
+
+    // Retry rejected drops after a delay so the nearest one does not block the next candidate.
+    stDropItemData* pItem = it->second;
+    pItem->dwFlags = (pItem->dwFlags & ~0x2) | 0x4;
+    pItem->dwPickupLockMs = (wResult == 0x189C || wResult == 0x4414) ? 3000 : 5000;
 }
 
 // ---- UpdatePetPickup (0x8AFB50) ------------------------------------------------------------------

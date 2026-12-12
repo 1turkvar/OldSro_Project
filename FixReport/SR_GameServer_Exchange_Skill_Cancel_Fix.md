@@ -34,6 +34,127 @@ PvP veya saldırı sırasında oyuncular skill kullandıktan hemen sonra kendile
 2. **`CGObjPC::OnTradeConfirmReq` ve `CGObjPC::OnTradeExchangeReq`:**
    - Başlarındaki koşulsuz `this->vf426()` çağrıları kaldırılarak yalnızca `ConfirmTrade(this) == 1` ve `Exchange(this) == 1` sonuçlarında çağrılacak şekilde sınırlandırıldı.
 
+### `CGObjPC::OnTradeReq`
+
+[Kaynak dosya](../SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp#L5039)
+
+```cpp
+void CGObjPC::OnTradeReq(CMsg* pMsg)
+{
+    if (NotifyIfBlocked(1) == 1)
+    {
+        pMsg->SkipRemaining();
+        return;
+    }
+    if (QB_IsBlocked(QB_BLOCK_TRADE))
+    {
+        SendRefused(this, pMsg, MSG_TRADE_REQUEST_ACK, TRADE_ERROR_BLOCKED);
+        return;
+    }
+    DWORD dwTargetID;
+    *pMsg >> dwTargetID;
+    if (dwTargetID == m_dwGameID)
+    {
+        SendRefused(this, pMsg, MSG_TRADE_REQUEST_ACK, 3);
+        return;
+    }
+    CGObjChar* pTarget = CGame::FindObjectByID(dwTargetID);
+    if (!pTarget || !pTarget->IsPC())
+    {
+        SendRefused(this, pMsg, MSG_TRADE_REQUEST_ACK, 3);
+        return;
+    }
+    if (!CanStartTrade())
+    {
+        BYTE* pState = m_pLifeState;
+        if (GetLifeState() != 1 || pState[7] == 1)
+        {
+            SendRefused(this, pMsg, MSG_TRADE_REQUEST_ACK, TRADE_ERROR_CANNOT);
+            return;
+        }
+        BYTE byState = pState[6];
+        if (byState == 2 || byState == 7)
+        {
+            SendRefused(this, pMsg, MSG_TRADE_REQUEST_ACK, TRADE_ERROR_STALL);
+            return;
+        }
+        if (byState != 1)
+        {
+            SendRefused(this, pMsg, MSG_TRADE_REQUEST_ACK, TRADE_ERROR_CANNOT);
+            return;
+        }
+        // A trade is running already: with the same player nothing happens, another trade is
+        // cancelled first (its answer read from a message of its own).
+        if (!m_dwTradeID)
+            BSAssertFail();
+        DWORD dwTradeID = m_dwTradeID;
+        if (GetSingleton_CTradeMgr()->IsParticipant(dwTradeID, dwTargetID) == 1)
+            return;
+        CMsg msgCancel;
+        OnTradeCancelReq(&msgCancel);
+    }
+
+    Vector3 vTo;
+    vTo.x = GetPlacePos()->x;
+    vTo.y = GetPlacePos()->y;
+    vTo.z = GetPlacePos()->z;
+    Vector3 vFrom;
+    vFrom.x = pTarget->GetPlacePos()->x;
+    vFrom.y = pTarget->GetPlacePos()->y;
+    vFrom.z = pTarget->GetPlacePos()->z;
+    WORD wRegion;
+    WORD wTargetRegion;
+    const WORD* pRegion = GetRegionID(&wRegion);
+    const WORD* pTargetRegion = pTarget->GetRegionID(&wTargetRegion);
+    Vector3 vOffset;
+    RegionID::GetOffset(&vOffset, &vTo, &vFrom, pTargetRegion, pRegion);
+    if (!(vOffset.Length() < TRADE_MAX_DISTANCE))
+    {
+        SendRefused(this, pMsg, MSG_TRADE_REQUEST_ACK, 4);
+        return;
+    }
+    if (IsCasting())
+    {
+        SendRefused(this, pMsg, MSG_TRADE_REQUEST_ACK, TRADE_ERROR_CANNOT);
+        return;
+    }
+    DWORD dwTradeID = 0;
+    WORD wResult = GetSingleton_CTradeMgr()->OpenTradeSession(this, dwTargetID, &dwTradeID);
+    if (wResult == 1)
+        this->vf426();
+    else
+        SendRefused(this, pMsg, MSG_TRADE_REQUEST_ACK, wResult);
+}
+```
+
+### `CGObjPC::OnTradeConfirmReq`
+
+[Kaynak dosya](../SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp#L5126)
+
+```cpp
+void CGObjPC::OnTradeConfirmReq(CMsg* pMsg)
+{
+    WORD wResult = GetSingleton_CTradeMgr()->ConfirmTrade(this);
+    if (wResult == 1)
+        this->vf426();
+    FinishTradeStep(pMsg, MSG_TRADE_CONFIRM_ACK, wResult);
+}
+```
+
+### `CGObjPC::OnTradeExchangeReq`
+
+[Kaynak dosya](../SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp#L5134)
+
+```cpp
+void CGObjPC::OnTradeExchangeReq(CMsg* pMsg)
+{
+    WORD wResult = GetSingleton_CTradeMgr()->Exchange(this);
+    if (wResult == 1)
+        this->vf426();
+    FinishTradeStep(pMsg, MSG_TRADE_EXCHANGE_ACK, wResult);
+}
+```
+
 ---
 
 ## 4. Doğrulama

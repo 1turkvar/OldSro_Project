@@ -5248,7 +5248,7 @@ void CNetProcessIn::OnCosCommandResult(CMsgStreamBuffer* pMsg)
             g_DropItemManager.HandlePickupResult(dwCosId, 1, dwItemGid);
             return;
         }
-        g_DropItemManager.HandlePickupResult(dwCosId, (BYTE)wError, dwItemGid);
+        g_DropItemManager.HandlePickupResult(dwCosId, wError, dwItemGid);
     }
     else if ( byResult != 2 )
     {

@@ -227,21 +227,34 @@ int CAIState_PATROL::Update()
 // ---------------------------------------------------------------------------------------------
 // PICKITEM
 
+namespace
+{
+    const DWORD PICKITEM_APPROACH_TIMEOUT_MS = 15000;
+    const DWORD PICKITEM_STORAGE_WAIT_MS = 3000;
+    const WORD PICKITEM_CANCELLED = 0x189C;
+}
+
 int CAIState_PICKITEM::Enter(DWORD dwParam1, DWORD dwParam2)
 {
     CAIState::Enter(dwParam1, dwParam2);
-    m_dwDuration = 0;
-    if (m_pTactics->m_pOwner->IsPet() != 1)
+    m_dwItemID = 0;
+    CGObjChar* pPet = m_pTactics->m_pOwner;
+    if (pPet->IsPet() != 1)
         BSAssertFail();
-    WORD wResult = m_pTactics->m_pOwner->CheckPickItem(dwParam1);
+    WORD wResult = pPet->CheckPickItem(dwParam1);
     if (wResult != 1)
     {
         SendPickResult(dwParam1, wResult);
         return -1;
     }
+    if (!pPet->m_AutoNavigator.SetTarget(dwParam1, 2, 10))
+    {
+        SendPickResult(dwParam1, PICKITEM_CANCELLED);
+        return -1;
+    }
     m_dwItemID = dwParam1;
+    m_dwDuration = PICKITEM_APPROACH_TIMEOUT_MS;
     m_pTactics->UpdateRunMode(0.0f);
-    m_pTactics->m_pOwner->m_AutoNavigator.SetTarget(m_dwItemID, 2, 10);
     m_pTactics->SetTimer(8, 500, 0, g_dwAITick, 0);
     return 0;
 }
@@ -253,16 +266,17 @@ int CAIState_PICKITEM::Update()
         OnAIEvent(37, 0, 0);
         return 0;
     }
-    if (!m_dwItemID && m_dwDuration)
+    if (!m_dwItemID)
         return 0;
-    DWORD dwError = 1;
-    CGObj* pItem = FindItem(m_dwItemID, (WORD*)&dwError);
-    if (!pItem || (WORD)dwError != 1)
+    WORD wError = 1;
+    CGObj* pItem = FindItem(m_dwItemID, &wError);
+    if (!pItem || wError != 1)
     {
-        SendPickResult(m_dwItemID, (int)dwError);
+        SendPickResult(m_dwItemID, wError);
+        m_pTactics->m_pOwner->m_AutoNavigator.Stop(TRUE);
         m_dwItemID = 0;
-        if (OnAIEvent(37, 0, 0) == 2)
-            return -1;
+        OnAIEvent(37, 0, 0);
+        return -1;
     }
     AI::CTactics* pTactics = m_pTactics;
     if (!(AI_GetDistance(pTactics->m_pOwner, pItem) <= 10.0f))
@@ -276,18 +290,23 @@ int CAIState_PICKITEM::Update()
     pMsg->WriteBytes(&byCmd, 1);
     pMsg->WriteBytes(&dwGameID, 4);
     pMsg->WriteBytes(&m_dwItemID, 4);
-    m_pTactics->PushCmd(pMsg);
+    if (!pTactics->PushCmd(pMsg))
+    {
+        pTactics->ReleaseCmdMsg(pMsg);
+        OnAIEvent(37, 0, 0);
+        return -1;
+    }
     m_dwItemID = 0;
-    m_dwDuration = g_dwAITick - m_dwStartTime + 3000;
+    m_dwDuration = g_dwAITick - m_dwStartTime + PICKITEM_STORAGE_WAIT_MS;
     return 0;
 }
 
 int CAIState_PICKITEM::Leave()
 {
-    if (m_pTactics->m_pOwner->IsMoving() == 1)
+    if (m_dwItemID || m_pTactics->m_pOwner->IsMoving() == 1)
         m_pTactics->m_pOwner->m_AutoNavigator.Stop(TRUE);
     if (m_dwItemID)
-        SendPickResult(m_dwItemID, 0x189C);
+        SendPickResult(m_dwItemID, PICKITEM_CANCELLED);
     m_dwItemID = 0;
     return 0;
 }
