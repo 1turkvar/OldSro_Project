@@ -1,4 +1,5 @@
 #include "CIFMagicStateBoard.h"
+#include "CUIWindowSwitch.h"
 #include "SOwnedTimerData.h"            // the owned data of the kind-12 states
 #include "CIFStateSlot.h"
 #include "CIFGauge.h"
@@ -857,6 +858,8 @@ void CIFMagicStateBoard::LayoutStateIcons()
 {
     POINT ptOrigin;
     GetPosition(&ptOrigin);
+    const int nLeadingGap = CUIWindowSwitch::Instance().oldBuffWnd ? 0 : CELL_WIDTH;
+    ptOrigin.x += nLeadingGap;
     int nTimed = 0;
     for ( StateList::iterator it = m_listTimed.begin(); it != m_listTimed.end(); ++it, ++nTimed )
     {
@@ -885,7 +888,7 @@ void CIFMagicStateBoard::LayoutStateIcons()
         if ( pSlot->m_pSecondGauge )
             pSlot->m_pSecondGauge->SetVisible(1);
     }
-    SetExtentAlias(BOARD_WIDTH, CELL_HEIGHT * (RowCount(nLower) + nTimedRows));
+    SetExtentAlias(BOARD_WIDTH + nLeadingGap, CELL_HEIGHT * (RowCount(nLower) + nTimedRows));
 }
 
 // 0x800030

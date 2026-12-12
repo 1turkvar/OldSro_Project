@@ -18,6 +18,7 @@ CUIWindowSwitch::CUIWindowSwitch()
       bOldSkillName(true),
       bOldTarget(true),
       bOldCape(OldCapeOptions::Enabled),
+      oldBuffWnd(false),
       bOldLogin(true),
       bNewExtQuickSlot(true),
       bSroMacroBot(true)
