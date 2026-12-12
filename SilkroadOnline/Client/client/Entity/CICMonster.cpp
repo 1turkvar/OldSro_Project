@@ -208,7 +208,8 @@ bool CICMonster::IsHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float
     return vOffset.x*vOffset.x+vOffset.z*vOffset.z <= fRange*fRange;
 }
 
-DWORD CICMonster::FindHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange)
+DWORD CICMonster::FindHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange,
+                                   const DWORD* skippedTargets, unsigned skippedCount)
 {
     if (!g_pLocalPlayer)
         return 0;
@@ -221,6 +222,11 @@ DWORD CICMonster::FindHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, fl
     {
         CICMonster* pMonster = FromLink(pLink);
         if (!pMonster->IsHuntingTarget(wRegion, vCenter, fRange))
+            continue;
+        unsigned skipped = 0;
+        while (skipped < skippedCount && skippedTargets[skipped] != pMonster->m_dwGID)
+            ++skipped;
+        if (skipped != skippedCount)
             continue;
         const D3DXVECTOR3 vOffset = pMonster->m_vWorldPos - vPlayer;
         const float fDistance = vOffset.x*vOffset.x+vOffset.z*vOffset.z;

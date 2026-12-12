@@ -2288,6 +2288,8 @@ void CNIFMacroWnd::StartMacro(int page)
         m_hadHP = m_hadMP = false;
         m_wHuntingRegion=g_pLocalPlayer->m_wRegionId;
         m_vHuntingCenter=g_pLocalPlayer->m_vWorldPos;
+        m_huntCenterPlace=g_pLocalPlayer->GetCurrentPlace();
+        m_huntNavigation.Reset();
         m_fHuntingRange=static_cast<float>(m_activeHunt.range)*kHuntRangeUnitsPerStep;
         m_huntEnabled=true;
     }
@@ -2563,6 +2565,16 @@ bool CNIFMacroWnd::ProcessPickup()
     return true;
 }
 
+bool CNIFMacroWnd::SelectHuntTarget(const DWORD* skipped, unsigned skippedCount)
+{
+    const DWORD next = CICMonster::FindHuntingTarget(m_wHuntingRegion, m_vHuntingCenter,
+                                                    m_fHuntingRange, skipped, skippedCount);
+    if (!next)
+        return false;
+    g_pCGInterface->SendSelectTargetPacket(next);
+    return true;
+}
+
 void CNIFMacroWnd::OnTimer(DWORD dwTimerId)
 {
     if (dwTimerId != TIMER_MACRO || !IsRunning())
@@ -2576,6 +2588,7 @@ void CNIFMacroWnd::OnTimer(DWORD dwTimerId)
         StopMode(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_KARAKTER_DURUMU_DEGISTI_MACRO_DURDURULDU",L"Karakter durumu de\u011fi\u015fti. Av durduruldu."));
     if (!(g_pLocalPlayer->m_wActiveStates & STATE_ALIVE))
     {
+        m_huntNavigation.Reset();
         if (m_huntEnabled)
             ProcessDeath();
         return;
@@ -2591,7 +2604,10 @@ void CNIFMacroWnd::OnTimer(DWORD dwTimerId)
         CGWnd::s_pDragWindow || g_pCGInterface->IsActionLocked())
     {
         if (m_huntEnabled)
+        {
+            m_huntNavigation.Pause();
             SetMacroStatus(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_HUNT_INPUT_BUSY",L"Av bekliyor: karakter veya aray\u00fcz me\u015fgul."));
+        }
         return;
     }
 
@@ -2604,12 +2620,16 @@ void CNIFMacroWnd::OnTimer(DWORD dwTimerId)
             return;
     }
     if (m_buffEnabled && TryNextSkill(BUFF_ORDER))
+    {
+        m_huntNavigation.Pause();
         return;
+    }
     if (!m_huntEnabled)
         return;
 
     if (g_pCGInterface->m_bSelectRequested)
     {
+        m_huntNavigation.Pause();
         SetMacroStatus(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_HUNT_TARGET_PENDING",L"Hedef se\u00e7imi i\u00e7in sunucu yan\u0131t\u0131 bekleniyor."));
         return;
     }
@@ -2618,17 +2638,41 @@ void CNIFMacroWnd::OnTimer(DWORD dwTimerId)
     CIGIDObject* pObject = dwSelected ? CIGIDObject::GetGidObject(dwSelected) : NULL;
     CICMonster* pMonster = pObject && pObject->IsKindOf(&g_CICMonsterRuntimeClass)
         ? static_cast<CICMonster*>(pObject) : NULL;
+    DWORD skipped[CHuntNavigation::SKIP_COUNT];
+    unsigned skippedCount = m_huntNavigation.GetSkippedTargets(skipped);
+    for (unsigned i=0; i<skippedCount; ++i)
+        if (skipped[i] == dwSelected)
+            pMonster = NULL;
     if (g_pLocalPlayer->m_byHwanCount < 5)
         m_berserkSent = false;
     if (!pMonster || !pMonster->IsHuntingTarget(m_wHuntingRegion, m_vHuntingCenter, m_fHuntingRange))
     {
+        m_huntNavigation.Cancel();
         if (ProcessPickup())
             return;
-        const DWORD dwNext = CICMonster::FindHuntingTarget(m_wHuntingRegion, m_vHuntingCenter, m_fHuntingRange);
-        if (dwNext)
-            g_pCGInterface->SendSelectTargetPacket(dwNext);
-        else
-            SetMacroStatus(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_AV_ALANINDA_CANAVAR_BEKLENIYOR",L"Av alan\u0131nda canavar bekleniyor."));
+        if (!SelectHuntTarget(skipped, skippedCount))
+            SetMacroStatus(PAGE_HUNTING, skippedCount ?
+                MacroText(L"UIIT_OLDSRO_MACRO_HUNT_WAIT_REACHABLE", L"Eri\u015filebilir hedef bekleniyor.") :
+                MacroText(L"UIIT_OLDSRO_MACRO_AV_ALANINDA_CANAVAR_BEKLENIYOR",L"Av alan\u0131nda canavar bekleniyor."));
+        return;
+    }
+    const CHuntNavigation::Result approach = m_huntNavigation.Approach(*pMonster, m_huntCenterPlace, m_fHuntingRange);
+    if (approach == CHuntNavigation::WALKING)
+    {
+        SetMacroStatus(PAGE_HUNTING, MacroText(L"UIIT_OLDSRO_MACRO_HUNT_DETOUR", L"Hedefe giden rota izleniyor."));
+        return;
+    }
+    if (approach != CHuntNavigation::ATTACK)
+    {
+        m_huntNavigation.Skip(dwSelected, approach);
+        const wchar_t* reason = approach == CHuntNavigation::NO_MESH ?
+            MacroText(L"UIIT_OLDSRO_MACRO_HUNT_MESH_MISSING", L"Hedef i\u00e7in NavMesh verisi eksik.") :
+            (approach == CHuntNavigation::SEARCH_LIMIT ?
+             MacroText(L"UIIT_OLDSRO_MACRO_HUNT_ROUTE_LIMIT", L"Rota arama s\u0131n\u0131r\u0131na ula\u015f\u0131ld\u0131.") :
+             MacroText(L"UIIT_OLDSRO_MACRO_HUNT_NO_ROUTE", L"Hedefe y\u00fcr\u00fcnebilir rota bulunamad\u0131."));
+        SetMacroStatus(PAGE_HUNTING, reason);
+        skippedCount = m_huntNavigation.GetSkippedTargets(skipped);
+        SelectHuntTarget(skipped, skippedCount);
         return;
     }
     if (HuntEnabled(BERSERK) && !m_berserkSent && g_pLocalPlayer->m_byHwanCount >= 5)
@@ -2678,7 +2722,10 @@ void CNIFMacroWnd::StopMode(int page, const wchar_t* status)
     if (page==PAGE_SKILL)
         m_buffEnabled=false;
     else
+    {
+        m_huntNavigation.Reset();
         m_huntEnabled=false;
+    }
     if (!IsRunning())
         KillTimer(TIMER_MACRO);
     RefreshActionControls();

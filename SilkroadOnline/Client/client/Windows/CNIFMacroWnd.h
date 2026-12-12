@@ -2,6 +2,7 @@
 
 #include "CNIFMainFrame.h"
 #include "AutoPotion.h"
+#include "HuntNavigation.h"
 #include "../../../../Common/SroMacro.h"
 class CMsgStreamBuffer;
 
@@ -116,6 +117,7 @@ private:
     bool ReturnToTown(int slot);
     bool ProcessSupplies();
     bool ProcessPickup();
+    bool SelectHuntTarget(const DWORD* skipped, unsigned skippedCount);
     void ProcessDeath();
     DWORD m_lastPickup;
     DWORD m_pickupTime;
@@ -161,6 +163,8 @@ private:
     DWORD m_dwOwner;
     WORD m_wHuntingRegion;
     D3DXVECTOR3 m_vHuntingCenter;
+    NavPlace m_huntCenterPlace;
+    CHuntNavigation m_huntNavigation;
     float m_fHuntingRange;
     bool m_bReady;
     bool m_hasLayout;

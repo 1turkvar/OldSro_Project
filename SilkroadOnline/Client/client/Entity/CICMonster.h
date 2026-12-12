@@ -81,7 +81,8 @@ public:
     // 0x9D3340 (free in the index): the GID of the nearest live monster (state bit 0) within 70 units
     // of the local character, or 0.
     static DWORD FindNearestMonsterGID();
-    static DWORD FindHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange);
+    static DWORD FindHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange,
+                                   const DWORD* skippedTargets, unsigned skippedCount);
     bool IsHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange);
 
     // 0x9D3470: dress a trader-job monster (thief / hunter record type) as a random Chinese or European

@@ -58,7 +58,7 @@ public:
     // are cleared (and the heading sent).
     int ClearMovementFlags(BYTE byFlags);
     // 0x9EBD10 (`retn 4`): send pCommand (0x7021, a COS 0x70C5 kind 1).
-    int SendMoveCommand(const SNavMoveCommand* pCommand);
+    int SendMoveCommand(const SNavMoveCommand* pCommand, bool requireSend = false);
     // 0x9EBEC0 (`retn 8`): send the heading fHeading as a move command (not while a turn state walks
     // along a heading, unless bForce).
     int SendHeading(float fHeading, int bForce);
@@ -76,6 +76,7 @@ public:
     // 0x9EC570 (`retn 8`): move to (*pwRegion, *pPos) unless an NPC stands within 20 units of it; the
     // selection marker goes there.
     void MoveToPosition(const WORD* pwRegion, const Vector3* pPos);
+    bool TryMoveToHuntWaypoint(const NavPlace& waypoint);
     // 0x9EC660 (`retn 0Ch`): move to (*pwRegion, *pPos) and send the action dwAction there.
     int MoveToPositionWithAction(const WORD* pwRegion, const Vector3* pPos, DWORD dwAction);
     // 0x9EC6B0 (`retn 10h`): approach the object dwGID to a random distance in [fMinDistance,

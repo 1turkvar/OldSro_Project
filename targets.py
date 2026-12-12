@@ -1701,6 +1701,7 @@ CLIENT = files(r"""
     SilkroadOnline\Client\client\Network\NetProcessInInterface.cpp
     SilkroadOnline\Client\client\Network\NetProcessInNavAndSkill.cpp
     SilkroadOnline\Client\client\World\NavPlaceMath.cpp
+    SilkroadOnline\Client\client\World\HuntNavigation.cpp
     SilkroadOnline\Client\client\Gameplay\ItemMallLinks.cpp
     SilkroadOnline\Client\client\Core\ClientResolution.cpp
     SilkroadOnline\Client\client\Core\WStringFormat.cpp

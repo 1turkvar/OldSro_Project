@@ -283,7 +283,7 @@ int CNavigationDeadreckon::ClearMovementFlags(BYTE byFlags)
 }
 
 // 0x9EBD10
-int CNavigationDeadreckon::SendMoveCommand(const SNavMoveCommand* pCommand)
+int CNavigationDeadreckon::SendMoveCommand(const SNavMoveCommand* pCommand, bool requireSend)
 {
     if ( m_dwSendDelay || !CanSendMovement(g_pLocalMovementOwner) )
         return 0;
@@ -294,6 +294,7 @@ int CNavigationDeadreckon::SendMoveCommand(const SNavMoveCommand* pCommand)
             CMsgStreamBuffer msg(OPCODE_MOVE);
             pCommand->Serialize(&msg, 0);
             SendNetMessage(&msg);
+            return 1;
         }
     }
     else if ( BeginNetRequest(OPCODE_COS_COMMAND, FALSE) )
@@ -302,8 +303,9 @@ int CNavigationDeadreckon::SendMoveCommand(const SNavMoveCommand* pCommand)
         msg << g_pLocalMovementOwner->m_dwGID << COS_COMMAND_MOVE;
         pCommand->Serialize(&msg, 0);
         SendNetMessage(&msg);
+        return 1;
     }
-    return 1;
+    return !requireSend;
 }
 
 // 0x9EBEC0
@@ -467,22 +469,28 @@ void CNavigationDeadreckon::Update()
         SendHeadingIfChanged(pOwner->m_fYaw, 0);
 }
 
+namespace
+{
+    bool IsPositionBlockedByNpc(const WORD* pwRegion, const Vector3* pPos)
+    {
+        for ( NonuserLink* pLink = NonuserLink::IterFirst(); pLink; pLink = NonuserLink::IterNext() )
+        {
+            CICNonuser* pNonuser = NonuserFromLink(pLink);
+            if ( pNonuser && pNonuser->IsKindOf(&g_CICNPCRuntimeClass)
+                 && pNonuser->m_fScale != 0.0f
+                 && ComputeRegionDistanceSquared(pwRegion, *pPos, &pNonuser->m_wRegionId,
+                                                 PositionOf(pNonuser), NULL) < NPC_BLOCK_DISTANCE_SQ )
+                return true;
+        }
+        return false;
+    }
+}
+
 // 0x9EC570
 void CNavigationDeadreckon::MoveToPosition(const WORD* pwRegion, const Vector3* pPos)
 {
-    if ( !g_pLocalMovementOwner )
+    if ( !g_pLocalMovementOwner || IsPositionBlockedByNpc(pwRegion, pPos) )
         return;
-    // A visible NPC standing within 20 units of the destination blocks the move.
-    for ( NonuserLink* pLink = NonuserLink::IterFirst(); pLink; pLink = NonuserLink::IterNext() )
-    {
-        CICNonuser* pNonuser = NonuserFromLink(pLink);
-        if ( !pNonuser )
-            continue;
-        if ( pNonuser->IsKindOf(&g_CICNPCRuntimeClass)
-             && ComputeRegionDistanceSquared(pwRegion, *pPos, &pNonuser->m_wRegionId, PositionOf(pNonuser), NULL) < NPC_BLOCK_DISTANCE_SQ
-             && pNonuser->m_fScale != 0.0f )
-            return;
-    }
     m_bApproaching = 0;
     m_place.wRegionID = *pwRegion;
     m_place.pos = *pPos;
@@ -490,6 +498,30 @@ void CNavigationDeadreckon::MoveToPosition(const WORD* pwRegion, const Vector3* 
     m_dwTargetGID = 0;
     FlushPendingMovement(0);
     g_pCGInterface->m_pSelectionDecal->SetPosition(*pwRegion, reinterpret_cast<const D3DXVECTOR3*>(pPos));
+}
+
+bool CNavigationDeadreckon::TryMoveToHuntWaypoint(const NavPlace& waypoint)
+{
+    if ( !g_pLocalMovementOwner || !g_pLocalMovementOwner->IsKindOf(&g_CICPlayerRuntimeClass)
+         || m_bPendingMove || m_bResendPending || m_dwPendingAction
+         || IsPositionBlockedByNpc(&waypoint.wRegionID, &waypoint.pos) )
+        return false;
+
+    SNavMoveCommand command;
+    command.bToPosition = 1;
+    command.byHeadingKind = 1;
+    command.wRegion = waypoint.wRegionID;
+    command.nX = (int)waypoint.x;
+    command.nY = (int)waypoint.y;
+    command.nZ = (int)waypoint.z;
+    command.fHeading = 0.0f;
+    if ( !SendMoveCommand(&command, true) )
+        return false;
+
+    m_place = waypoint;
+    m_bApproaching = 0;
+    m_dwTargetGID = 0;
+    return true;
 }
 
 // 0x9EC660
