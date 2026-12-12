@@ -818,6 +818,11 @@ CIFWnd* CIFMagicStateBoard::BuildHoveredStateTooltip(CIFHelperBubbleWindow* pBub
         break;
     }
 
+    case SMagicState::KIND_SERVER_LEVEL_CAP:
+        tip.Format(L"Current server level cap: %u", (unsigned int)pState->dwId);
+        tip.Title();
+        break;
+
     case SMagicState::KIND_TIMED_EVENT:
     {
         SGroupWorldConfig* pConfig = g_GlobalDataManager.FindRecordAt2132(pState->dwId);
@@ -859,7 +864,10 @@ void CIFMagicStateBoard::LayoutStateIcons()
         CIFStateSlot* pSlot = state.pSlot;
         pSlot->MoveTo(ptOrigin.x + CELL_WIDTH * (nTimed % COLUMN_COUNT),
                       ptOrigin.y + CELL_HEIGHT * (nTimed / COLUMN_COUNT));
-        pSlot->SetIcon(GetStateIconPath(state.byKind, state.dwId, state.bPaused));
+        if ( state.byKind == SMagicState::KIND_SERVER_LEVEL_CAP )
+            pSlot->SetIcon(LString("icon\\item\\etc\\exp_scroll.ddj"));
+        else
+            pSlot->SetIcon(GetStateIconPath(state.byKind, state.dwId, state.bPaused));
         pSlot->m_pGauge->SetVisible(state.llDuration != NO_END ? 1 : 0);
         if ( pSlot->m_pSecondGauge )
             pSlot->m_pSecondGauge->SetVisible(state.llSecondTotal != NO_END ? 1 : 0);
@@ -961,6 +969,8 @@ int CIFMagicStateBoard::FindAvailableSlotId()
     bool bAny = false;
     for ( StateList::iterator it = m_listTimed.begin(); it != m_listTimed.end(); ++it )
     {
+        if ( it->byKind == SMagicState::KIND_SERVER_LEVEL_CAP )
+            continue;
         const int nId = it->pSlot->GetControlId();
         if ( (unsigned int)(nId - nLast) > 1 )
             return nLast + 1;
@@ -995,10 +1005,13 @@ void CIFMagicStateBoard::CreateStateSlot(SMagicState* pState, BYTE bOwn)
     }
     if ( pState->pSlot )
         CGWnd::ScheduleWindowDelete(pState->pSlot);
-    const int nSlotId = FindAvailableSlotId();
+    // The cap is prepended visually. Its control ID stays outside the ordered buff IDs.
+    const int nSlotId = pState->byKind == SMagicState::KIND_SERVER_LEVEL_CAP ? 0x7FFF : FindAvailableSlotId();
     RECT rcSlot = { 0, 0, ICON_SIZE, ICON_SIZE };
     pState->pSlot = static_cast<CIFStateSlot*>(
         CGWnd::CreateWnd(this, &g_CIFStateSlotRuntimeClass, &rcSlot, nSlotId, 0));
+    if ( !pState->pSlot )
+        return;
     pState->pSlot->SetIconSize(ICON_SIZE, ICON_SIZE);
     pState->pSlot->AddStyle(CIFWnd::STYLE_TOOLTIP);
     pState->pSlot->CreateSlotContents(1, bSecondGauge, bFramed, bOwn, bSkill);
@@ -1055,7 +1068,8 @@ void CIFMagicStateBoard::AddSkillState(DWORD dwSkillId, DWORD dwToken, BYTE bOwn
     if ( !bNoSlot )
     {
         CreateStateSlot(&state, bOwn);
-        list.push_back(state);
+        if ( state.pSlot )
+            list.push_back(state);
     }
     LayoutStateIcons();
 }
@@ -1126,7 +1140,8 @@ void CIFMagicStateBoard::UpdateState(const SMagicState* pState, BYTE bAdd)
         }
         SMagicState newState = *pState;
         CreateStateSlot(&newState, 0);
-        list.push_back(newState);
+        if ( newState.pSlot )
+            list.push_back(newState);
         return;
     }
     for ( StateList::iterator it = list.begin(); it != list.end(); ++it )
@@ -1139,6 +1154,33 @@ void CIFMagicStateBoard::UpdateState(const SMagicState* pState, BYTE bAdd)
             return;
         }
     }
+}
+
+void CIFMagicStateBoard::SetServerLevelCap(BYTE byLevelCap)
+{
+    if ( !m_listTimed.empty() && m_listTimed.front().byKind == SMagicState::KIND_SERVER_LEVEL_CAP )
+    {
+        SMagicState& state = m_listTimed.front();
+        if ( byLevelCap )
+        {
+            state.dwId = byLevelCap;
+            return;
+        }
+        ReleaseStateSlot(&state);
+        m_listTimed.erase(m_listTimed.begin());
+    }
+    else if ( byLevelCap )
+    {
+        SMagicState state;
+        state.byKind = SMagicState::KIND_SERVER_LEVEL_CAP;
+        state.dwId = byLevelCap;
+        state.llDuration = NO_END;
+        state.llSecondTotal = NO_END;
+        CreateStateSlot(&state, 0);
+        if ( state.pSlot )
+            m_listTimed.push_front(state);
+    }
+    LayoutStateIcons();
 }
 
 // 0x804E20

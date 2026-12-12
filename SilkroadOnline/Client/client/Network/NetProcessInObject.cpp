@@ -579,10 +579,20 @@ void CNetProcessIn::OnStorageEnd(CMsgStreamBuffer* /*pMsg*/)
 }
 
 // 0x8ABBA0
-void CNetProcessIn::OnCharacterDataEnd(CMsgStreamBuffer* /*pMsg*/)
+void CNetProcessIn::OnCharacterDataEnd(CMsgStreamBuffer* pMsg)
 {
+    BYTE byServerLevelCap = 0;
+    if ( pMsg->m_nWritten - pMsg->m_nRead == 1 )
+        *pMsg >> byServerLevelCap;
     m_pChunkStream->BeginRead();
     OnMyCharacterEntered(m_pChunkStream);
+    if ( g_pCGInterface )
+    {
+        CIFMagicStateBoard* pBoard = static_cast<CIFMagicStateBoard*>(
+            g_pCGInterface->m_windows.FindValueByKey(CONTROL_MAGIC_STATE_BOARD, false));
+        if ( pBoard )
+            pBoard->SetServerLevelCap(byServerLevelCap);
+    }
 }
 
 // 0x8ABCC0

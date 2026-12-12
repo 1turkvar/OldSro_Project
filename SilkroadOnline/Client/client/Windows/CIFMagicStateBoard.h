@@ -127,6 +127,7 @@ public:
     // 0x804E20: bKeepTimed: only the removable skill buffs leave the timed list; the lower list is
     // emptied. Else both lists are emptied (icons deleted).
     void ClearMagicStates(BYTE bKeepTimed);
+    void SetServerLevelCap(BYTE byLevelCap);
     // 0x805A40: a special state (kinds 3..14) is added / refreshed (bAdd) or removed, its times from
     // dwRemaining / dwParam (seconds, kind 7 / 8 milliseconds).
     void UpdateSpecialState(BYTE byKind, DWORD dwId, BYTE bAdd, DWORD dwRemaining, DWORD dwParam,

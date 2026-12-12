@@ -4698,7 +4698,9 @@ void CGObjPC::PrepareEnterWorld()
     stream.DetachBuffer(&g_PCDataBuffer);
     SendMsgToPeer(AllocMsgForPeer(0x34A5));
     SendBufferSplit(&g_PCDataBuffer, 0x3013);
-    SendMsgToPeer(AllocMsgForPeer(0x34A6));
+    CMsg* pEnd = AllocMsgForPeer(0x34A6);
+    pEnd->WriteBytes(&LEVEL_CAP_EXP, sizeof(LEVEL_CAP_EXP));
+    SendMsgToPeer(pEnd);
 }
 
 // sub_4E3EB0 (player in ebx): 0x3020 with the game ID and the game time (day, hour, minute).
