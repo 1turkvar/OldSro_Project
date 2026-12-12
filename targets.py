@@ -51,8 +51,6 @@ OPTIONS = {
     # rowsets (a server cursor, one round trip per rowset), for a database behind a
     # high-latency link.
     'DB_FETCH_SINGLE_ROW': None,
-    # The XTrap detection as in the user's patched AgentServer.exe (see AgentServer\README.md).
-    'AGENT_XTRAP_DETECTION_OFF': None,
     # Not in the original: the text language of the client UI (CGame::Startup), 4 = English by
     # default; CLIENT_UI_LANGUAGE= (empty) keeps the language of the client settings, like the
     # original. Only the text column changes, not the runtime / protocol language.
@@ -301,8 +299,7 @@ def describe(b, o):
     # A 2011 build: its sources are compiled with AGENT_DEFS and linked with AGENT_LIBS. GUI exe
     # like the original (ADVAPI32 GDI32 KERNEL32 USER32 WS2_32 iphlpapi ole32); it keeps the
     # framework's NT service code as well.
-    agent_app = ['/DAGENT_XTRAP_DETECTION_OFF'] if o.AGENT_XTRAP_DETECTION_OFF is not None else []
-    cc = b.compiler(CFLAGS + AGENT_DEFS + agent_app, OBJ,
+    cc = b.compiler(CFLAGS + AGENT_DEFS, OBJ,
                     {'JMX_CommonServers\\AgentServer': 'AgentServer'})
     b.link(BIN + '\\AgentServer.exe', LDFLAGS + NOREF_INCLUDES,
            cc(['JMX_CommonServers\\AgentServer\\WinMain.cpp']) + cc(AGENT) + AGENT_LIBS +
@@ -784,7 +781,6 @@ AGENT = files(r"""
     JMX_CommonServers\AgentServer\AgentMainProcess.cpp
     JMX_CommonServers\AgentServer\Token.cpp
     JMX_CommonServers\AgentServer\User.cpp
-    JMX_CommonServers\AgentServer\XTrap.cpp
 """)
 
 GLOBAL_APP = files(r"""

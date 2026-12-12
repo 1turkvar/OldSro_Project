@@ -21,7 +21,7 @@ the client passes through it on the way to and from the shard's game server.
   billing notice to the client. Lost sessions are logged out (0x6202 to the GlobalManager, 0x6205
   to the game server); a lost cord to a game server drops its users and sets server state 4.
 - **Client filter.** While in service a session without a server cord may send only the login
-  opcodes (0x2001, 0x2002, 0x2110, 0x2113, 0x6103, 0x6110, 0x6314, 0x6316) and plain client
+  opcodes (0x2001, 0x2002, 0x2110, 0x6103, 0x6110, 0x6314, 0x6316) and plain client
   opcodes (bit 0x1000 set, 0x8800 clear); anything else closes it. A traffic filter (Server.cfg
   `traffic_filter_activity service_on`, `traffic_filter_packet_count`,
   `traffic_filter_check_perid`, default 100 packets / 60000 ms) closes users that send too much.
@@ -36,51 +36,6 @@ Security mode 2. Monitor graphs: UserCount, TokenCount, MsgSentCount, MsgSentByt
 with `AGENT_DEFS` into `build\lib\agent` (`AGENT_LIBS`), and the AgentServer sources are compiled
 with the same defines.
 
-## XTrap
-
-The server uses the XTrap anti-cheat server module `XTrap4Server.Dll`, loaded at run time from the
-working directory (`LoadLibraryA` + `GetProcAddress` of 13 exports, never freed). At start
-(`OnLocalDataInitialized`) `map1.cs3` and `map2.cs3` (0x32C8 bytes each) are read into one block,
-`XTrap_S_Start(600, 2, maps, NULL)` and `XTrap_S_SetActiveCode(0x0FFFFFC3)` are called; any
-failure logs "###   XTrap Initialized Deactivated   ###" and the server runs on (calls into a
-missing DLL are not guarded, so a deactivated XTrap crashes on the first login). Every login runs
-`XTrap_S_SessionInit` on the user's 320-byte session buffer. Once a second the main process sends
-every user whose last challenge is more than three minutes old a new one (0x2113 {1, 1,
-`XTrap_CS_Step1` data}); the client's answer 0x2113 {2, 2, data} goes to `XTrap_CS_Step3`.
-
-## The local patch (`AGENT_XTRAP_DETECTION_OFF`)
-
-The `AgentServer.exe` this port was made from (SHA-256 03103ae0...9a72) is patched:
-
-| Address | Original (Joymax) | Patched exe |
-|---|---|---|
-| 0x404590, at 0x4046e5 | `test ebx, ebx` / `jz` over the detection block: a non-zero `XTrap_CS_Step1` result logs "[For Xtrap] Hack Detect!! %s" (0x2000000 and 0x2000001) and collects the user; after the pass every collected user is acted on | `jmp` (eb 7e): the result is ignored, nothing is detected |
-| 0x404590, at 0x40479b | a 5-byte call for each collected user | NOPs |
-| 0x401df0, at 0x401ea2, 0x401ed2, 0x401f00, 0x401f19 | four `LogPrintf(0x2000001, "WARNING!! A SUSPECT DETECTED!!! ...")` calls for refused and faulting client messages | NOPs (the argument pushes are left) |
-
-The default build is the original. `build.cmd agent AGENT_XTRAP_DETECTION_OFF=1` builds the patched behaviour
-(the changed define recompiles the AgentServer objects by itself).
-
-### Reconstructed parts
-
-These are not in the patched binary and were rebuilt from what is left around them; they are
-marked `// RECONSTRUCTED:` in the code.
-
-- **The branch at 0x4046e5** (`XTrap.cpp`, `XTrap_BroadcastStep1`). The patch left "eb 7e" after
-  `test ebx, ebx` (ebx = the `XTrap_CS_Step1` result). The original is taken to be `jz` (74 7e):
-  0 is XTrap's success value, so a non-zero result runs the "Hack Detect" block, which the patch
-  made unreachable. `jnz` would mean "detected on success" and is not plausible.
-- **The action for each detected user at 0x40479b** (`XTrap.cpp`). One 5-byte instruction after
-  `mov esi, [node + 8]` (the user) and without argument pushes, i.e. a direct call with the user in
-  a register. No helper of that kind is left in the binary (the call was its only use). The port
-  closes the user's session (`DisconnectSession(session, 1)`), which is what the module does with
-  every misbehaving client (traffic filter, 0x620D, 0x6905); the lost session then logs the user
-  out as usual. The exact original target is not known.
-- **The four log calls of 0x401df0** (`AgentMainProcess.cpp`, `AgentMainProcess_ReportSuspect`).
-  The flags (0x2000001), the format strings and the arguments are still pushed and the stack
-  cleanup after the NOPs (`add esp, 0x18 / 0x18 / 0x10 / 0x0c`) gives 6, 6, 4 and 3 cdecl
-  arguments: `LogPrintf` (0x434400), the log function of every other line of the module.
-
 ## Files
 
 | File | Content |
@@ -89,7 +44,6 @@ marked `// RECONSTRUCTED:` in the code.
 | `AgentMainProcess.h/.cpp` | `CAgentMainProcess` and all packet handlers |
 | `Token.h/.cpp` | `CToken`, `CTokenManager`, the token ID pool |
 | `User.h/.cpp` | `sUser`, the user pool, `CUserManager` and the traffic filter |
-| `XTrap.h/.cpp` | XTrap4Server.dll loading, start, challenges |
 | `WinMain.cpp` | `WinMain` |
 
 Bugs of the original: AS-001 .. AS-006 (`docs\original-bugs`).

@@ -6,7 +6,6 @@
 #include <string>
 
 #include "BSLib/ChunkAllocator.h"
-#include "XTrap.h"
 
 // The clients logged in to this AgentServer. A client session becomes a user when its 0x6103
 // login carries a valid token (Token.h); its packets are then forwarded to the game server of the
@@ -23,7 +22,7 @@ struct AGENT_MAC_ADDRESS
 
 C_ASSERT(sizeof(AGENT_MAC_ADDRESS) == 6);
 
-// sUser (0x190 bytes), from g_UserPool.
+// sUser (0x4C bytes), from g_UserPool.
 struct sUser
 {
     // sub_40BA90 (the pool's element constructor)
@@ -60,9 +59,7 @@ struct sUser
     WORD            w3E;                // +3E
     DWORD           dwRecvCount;        // +40  traffic filter: packets since dwRecvTick
     DWORD           dwRecvTick;         // +44
-    BYTE            abXTrapSession[XTRAP_SESSION_SIZE];     // +48
-    DWORD           dwXTrapTick;        // +188 last challenge (or the session start)
-    BYTE            bInUse;             // +18C set by UserPool_Alloc
+    BYTE            bInUse;             // +48 set by UserPool_Alloc
 };
 
 C_ASSERT(FIELD_OFFSET(sUser, dwSessionID) == 0x4);
@@ -71,10 +68,8 @@ C_ASSERT(FIELD_OFFSET(sUser, dwIP) == 0x14);
 C_ASSERT(FIELD_OFFSET(sUser, strID) == 0x1C);
 C_ASSERT(FIELD_OFFSET(sUser, dwMacLow) == 0x38);
 C_ASSERT(FIELD_OFFSET(sUser, dwRecvCount) == 0x40);
-C_ASSERT(FIELD_OFFSET(sUser, abXTrapSession) == 0x48);
-C_ASSERT(FIELD_OFFSET(sUser, dwXTrapTick) == 0x188);
-C_ASSERT(FIELD_OFFSET(sUser, bInUse) == 0x18C);
-C_ASSERT(sizeof(sUser) == 0x190);
+C_ASSERT(FIELD_OFFSET(sUser, bInUse) == 0x48);
+C_ASSERT(sizeof(sUser) == 0x4C);
 
 // 0x56B310: the user objects (500 per block).
 extern CChunkAllocatorST<sUser> g_UserPool;

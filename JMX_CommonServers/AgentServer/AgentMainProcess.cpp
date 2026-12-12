@@ -4,7 +4,6 @@
 
 #include "Token.h"
 #include "User.h"
-#include "XTrap.h"
 #include "BSLib/thread/Task.h"
 #include "ServerFramework/CertArch.h"
 #include "ServerFramework/ServerApp.h"
@@ -17,16 +16,6 @@ BS_IMPLEMENT_DYNCREATE(CAgentMainProcess, &CServerProcessMain::classCServerProce
 
 DWORD g_dwAgentMsgSentCount;
 DWORD g_dwAgentMsgSentBytes;
-
-#pragma pack(push, 1)
-// The data of an XTrap answer (0x2113): BYTE step, then the step data.
-struct AGENT_XTRAP_PACKET
-{
-    BYTE    abData[1 + XTRAP_PACKET_SIZE];
-};
-#pragma pack(pop)
-
-C_ASSERT(sizeof(AGENT_XTRAP_PACKET) == 1025);
 
 static void WriteByte(CMsg* pMsg, BYTE b)
 {
@@ -98,9 +87,6 @@ static CMsg* NewMoveFailure(DWORD dwJID, BYTE byError)
 // ---------------------------------------------------------------------------------------------
 // Reports
 
-// The user's AgentServer.exe has the four LogPrintf calls of this function replaced by NOPs (the
-// argument pushes and the stack cleanup are still there); AGENT_XTRAP_DETECTION_OFF builds that
-// variant: the lookups run, nothing is logged.
 // RECONSTRUCTED: the NOPed instructions are 5-byte calls (0x401ea2, 0x401ed2, 0x401f00, 0x401f19)
 // after pushes of the flags 0x2000001 and a format string, followed by "add esp, 0x18 / 0x10 /
 // 0x0c" = 6 / 4 / 3 cdecl arguments: LogPrintf (0x434400) as everywhere else in the module.
@@ -109,11 +95,6 @@ void CAgentMainProcess::ReportSuspect(const WORD* pwOpcode, const DWORD* pdwSess
     std::string strIP;
     sUser* pUser = g_UserManager.Find(*pdwSessionID);
     BOOL bAddress = g_pBSNet->GetSessionPeerAddress(*pdwSessionID, &strIP, NULL, NULL);
-#ifdef AGENT_XTRAP_DETECTION_OFF
-    (void)pUser;
-    (void)pwOpcode;
-    (void)bAddress;
-#else
     if (pUser)
     {
         if (bAddress == 1)
@@ -138,7 +119,6 @@ void CAgentMainProcess::ReportSuspect(const WORD* pwOpcode, const DWORD* pdwSess
     {
         LogPrintf(0x2000001, "WARNING!! A SUSPECT DETECTED!!! MsgID[0x%x]", *pwOpcode);
     }
-#endif
 }
 
 void CAgentMainProcess::LogRegisterFailure(WORD wOpcode, BYTE byError)
@@ -224,12 +204,6 @@ static void DispatchProtected(CAgentMainProcess* pProcess, CMsg* pMsg, int nInde
 {
     try
     {
-        DWORD dwTick = GetTickCount();
-        if (dwTick - g_dwXTrapLastBroadcastTick > XTRAP_BROADCAST_PERIOD)
-        {
-            g_dwXTrapLastBroadcastTick = dwTick;
-            XTrap_BroadcastStep1();
-        }
         if (!nIndex)
             BSAssertFail();
         pMsg->m_pOwner = (void*)(INT_PTR)nIndex;
@@ -297,7 +271,6 @@ void CAgentMainProcess::InitMsgHandlers()
     RegisterHandler(AGENT_MSG_BAN_USER_REQ, &CAgentMainProcess::OnMsg_620D);
     RegisterHandler(AGENT_MSG_BILLING_NOTICE_REQ, &CAgentMainProcess::OnMsg_6902);
     RegisterHandler(AGENT_MSG_BILLING_BAN_REQ, &CAgentMainProcess::OnMsg_6905);
-    RegisterHandler(AGENT_MSG_XTRAP, &CAgentMainProcess::OnMsg_2113);
 }
 
 bool CAgentMainProcess::IsClientMsgAllowed(CMsg* pMsg, CMassiveMsg* pMassive)
@@ -326,7 +299,6 @@ bool CAgentMainProcess::IsClientMsgAllowed(CMsg* pMsg, CMassiveMsg* pMassive)
     case 0x2001:
     case 0x2002:
     case 0x2110:
-    case 0x2113:
     case 0x6103:
     case 0x6110:
     case 0x6314:
@@ -638,23 +610,6 @@ void CAgentMainProcess::OnMsg_6103(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
         pUser->byLoginResult = 0;
         pUser->wMacHigh = mac.wHigh;
         pUser->ResetTrafficCounter();
-        DWORD dwXTrapInit = g_pfnXTrap_S_SessionInit(XTRAP_TIMEOUT, XTRAP_MAP_COUNT, g_abXTrapMap,
-                                                     pUser->abXTrapSession);
-        if (!dwXTrapInit)
-        {
-            pUser->dwXTrapTick = GetTickCount();
-        }
-        else
-        {
-            // "[For Xtrap] SessionInit failed user : %s " (Korean, code page 949)
-            LogPrintf(0x2000000, "[For Xtrap] SessionInit \xbd\xc7\xc6\xd0 \xc0\xaf\xc0\xfa : %s ",
-                      pUser->strID.c_str());
-            LogPrintf(0x2000001, "[For Xtrap] SessionInit \xbd\xc7\xc6\xd0 \xc0\xaf\xc0\xfa : %s ",
-                      pUser->strID.c_str());
-            XTrap_WriteAdminLog("[SessionInitFailed] UserID=%s JID=%lu SessionID=%lu Result=0x%08X(%lu)",
-                                pUser->strID.c_str(), pUser->dwJID, pUser->dwSessionID,
-                                dwXTrapInit, dwXTrapInit);
-        }
         if (!g_UserManager.Register(pUser))
         {
             pUser->Release();
@@ -1091,52 +1046,4 @@ void CAgentMainProcess::OnMsg_220F(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
         *pMsg >> dwSessionID;
         pBroadcast->vecTarget.push_back(dwSessionID);
     }
-}
-
-// ---------------------------------------------------------------------------------------------
-// XTrap
-
-// 0x2113 {BYTE type, ...} from a user: type 2 {BYTE step, 1024 bytes}: step 2 goes to
-// XTrap_CS_Step3. Other types are logged ("wrong packet sent!!").
-void CAgentMainProcess::OnMsg_2113(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
-{
-    sUser* pUser = g_UserManager.Find(pMsg->m_dwSessionID);
-    AGENT_XTRAP_PACKET answer;
-    const unsigned int payloadSize = pMsg->GetUnreadSize();
-    if (!pUser)
-    {
-        XTrap_WriteAdminLog("[ResponseRejected] SessionID=%lu Bytes=%u Reason=UnknownSession",
-                            pMsg->m_dwSessionID, payloadSize);
-        return;
-    }
-    if (payloadSize != 1 + sizeof(answer))
-    {
-        XTrap_WriteAdminLog("[ResponseRejected] JID=%lu SessionID=%lu Bytes=%u Expected=%u Reason=InvalidSize",
-                            pUser->dwJID, pUser->dwSessionID, payloadSize, (unsigned int)(1 + sizeof(answer)));
-        return;
-    }
-    BYTE byType = 0;
-    *pMsg >> byType;
-    if (byType != 2)
-    {
-        // "[For Xtrap] wrong packet sent!!" (Korean, code page 949)
-        LogPrintf(0x2000000, "[For Xtrap] \xc0\xdf\xb8\xf8\xb5\xc8 \xc6\xd0\xc5\xb6 "
-                             "\xc0\xfc\xbc\xdb!!");
-        XTrap_WriteAdminLog("[WrongPacket] UserID=%s JID=%lu SessionID=%lu Type=%u",
-                            pUser->strID.c_str(), pUser->dwJID, pUser->dwSessionID,
-                            (unsigned int)byType);
-        return;
-    }
-    *pMsg >> answer;
-    if (answer.abData[0] != 2)
-    {
-        XTrap_WriteAdminLog("[ResponseRejected] JID=%lu SessionID=%lu Bytes=%u Step=%u Reason=InvalidStep",
-                            pUser->dwJID, pUser->dwSessionID, payloadSize, (unsigned int)answer.abData[0]);
-        return;
-    }
-    const DWORD elapsedMs = GetTickCount() - pUser->dwXTrapTick;
-    const DWORD dwStep3 = g_pfnXTrap_CS_Step3(pUser->abXTrapSession, answer.abData + 1);
-    XTrap_WriteAdminLog("[%s] JID=%lu SessionID=%lu Bytes=%u ChallengeAgeMs=%lu Step3Result=0x%08lX",
-                        dwStep3 ? "Step3Error" : "Step3OK", pUser->dwJID, pUser->dwSessionID,
-                        payloadSize, elapsedMs, dwStep3);
 }

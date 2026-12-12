@@ -14,7 +14,6 @@ enum
     AGENT_MSG_LOGIN_REQ             = 0x6103,   // DWORD token, string ID, string password,
                                                 // BYTE content, 6 bytes MAC
     AGENT_MSG_LOGIN_ACK             = 0xA103,   // {1} or {2, error}
-    AGENT_MSG_XTRAP                 = 0x2113,   // {BYTE 1, BYTE 1, 1024} / {BYTE 2, BYTE 2, 1024}
     AGENT_MSG_BILLING_NOTICE        = 0x6902,   // to the client: BYTE, BYTE, DWORD
     // GatewayServer (relayed)
     AGENT_MSG_TOKEN_REQ             = 0x6203,
@@ -87,7 +86,7 @@ extern DWORD g_dwAgentMsgSentBytes;
 // Main process of AgentServer (task SERVER_TASK_MAIN). Besides the framework packets it keeps
 // the login tokens of the gateway, logs the clients in (with the GlobalManager and the game
 // server), relays their packets to the game server and the game server's packets to them, and
-// runs the XTrap challenges and the traffic filter.
+// runs the traffic filter.
 class CAgentMainProcess : public ServerFramework::CServerProcessMain
 {
     BS_DECLARE_DYNCREATE(CAgentMainProcess)                                     // 0
@@ -100,7 +99,7 @@ public:
 
     // vf02 (0x4017b0): the base initialisation, then the token timeout timer (3 s).
     virtual BOOL Initialize(void* pOwner, void* pParam);                       // 2
-    // vf03 (0x404310): the base loop plus the XTrap challenge pass once a second; a handler
+    // vf03 (0x404310): the guarded message loop; a handler
     // that throws closes the message's session.
     virtual DWORD Run(volatile LONG* pbStop, int nIndex);                      // 3
     // vf04 (0x4017f0): deletes the pending multi-session relays, then the base.
@@ -158,18 +157,16 @@ public:
                     ServerFramework::CMassiveMsg* pMassive);
     void OnMsg_6905(CMsg* pMsg, DWORD dwRelayID, DWORD dwContext,
                     ServerFramework::CMassiveMsg* pMassive);
-    void OnMsg_2113(CMsg* pMsg, DWORD dwRelayID, DWORD dwContext,
-                    ServerFramework::CMassiveMsg* pMassive);
 
     // sub_401C20: the opcodes a client may send before it is a user (0x2001, 0x2002, 0x2110,
-    // 0x2113, 0x6103, 0x6110, 0x6314, 0x6316); for 0x600D the inner opcode counts.
+    // 0x6103, 0x6110, 0x6314, 0x6316); for 0x600D the inner opcode counts.
     bool IsClientMsgAllowed(CMsg* pMsg, ServerFramework::CMassiveMsg* pMassive);
 
 public:
     AgentBroadcastMap   m_mapBroadcast;     // +400C8 by server session
 public:
     // sub_401DF0: the "WARNING!! A SUSPECT DETECTED!!!" report (0x2000001) of a refused or faulting
-    // client message; with AGENT_XTRAP_DETECTION_OFF nothing is logged (see the .cpp).
+    // client message.
     static void ReportSuspect(const WORD* pwOpcode, const DWORD* pdwSessionID);
     // sub_402680 (not referenced): logs "Msg[<0xA201 / 0xA204 name>] Failed - <error>".
     static void LogRegisterFailure(WORD wOpcode, BYTE byError);

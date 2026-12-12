@@ -1378,7 +1378,6 @@
     <ClInclude Include="..\SilkroadOnline\Client\client\Core\USU.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\Core\WStringFormat.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\Core\WStringFromQuotedLine.h" />
-    <ClInclude Include="..\SilkroadOnline\Client\client\Core\XTrapClient.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\Data\ActionWndData.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\Data\CCharacterData.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\Data\CItemData.h" />

@@ -3,6 +3,8 @@
 #include "Condition_Item.h"                 // the owned condition class (Condition_* batch)
 #include "CCObjCharacter.h"                 // the queried character model (equipment slots)
 #include "Data/RefShopLookups.h"            // SItemRecord, g_GlobalDataManager (0x93F5F0 item lookup)
+#include "Data/CCharacterData.h"
+#include "SilkroadOnline/OldCapeOptions.h"
 
 typedef CharacterVisualChange::Condition   Condition;
 typedef CharacterVisualChange::VisualData  VisualData;
@@ -70,7 +72,17 @@ int CharacterVisualChange::CObjItem::BuildVisualOutput(const CCObjCharacter* pCh
         return 0;
 
     const LString* pName = &pItem->strModelFile;
-    if (pItem->strModelFile.empty())
+    if (OldCapeOptions::Enabled && OldCapeOptions::IsVoucherId(pItem->dwID))
+    {
+        const SCharacterRecord* pCharacter = static_cast<const SCharacterRecord*>(pChar->m_pResData);
+        const DWORD dwFirstCape = pCharacter && pCharacter->dwExt1C4 == 0
+            ? OldCapeOptions::FirstFemaleCapeId : OldCapeOptions::FirstMaleCapeId;
+        CItemData* pCape = g_GlobalDataManager.FindItemDataOnDemand(
+            dwFirstCape + pItem->dwID - OldCapeOptions::FirstVoucherId);
+        if (pCape && !pCape->GetRecord()->strModelFile.empty())
+            pName = &pCape->GetRecord()->strModelFile;
+    }
+    if (pName->empty())
     {
         if (pItem->dwOrgObjID)
             pName = &g_GlobalDataManager.GetItemData(pItem->dwOrgObjID)->strModelFile;

@@ -8,6 +8,11 @@
 static const char s_szIMemoryFileMgr[] = "D:\\vss-od\\JMX_Library\\EngineCommon/IMemory.h";
 
 // 0xED7CD8
+// Client globals can return pooled objects from their destructors.
+#pragma warning(push)
+#pragma warning(disable: 4073)
+#pragma init_seg(lib)
+#pragma warning(pop)
 CMemPoolManager g_MemPoolManager;
 
 CMemPoolManager::CMemPoolManager()

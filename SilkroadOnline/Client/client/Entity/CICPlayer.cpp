@@ -78,6 +78,7 @@ BYTE  g_byPlayerUnknownEF1B76 = 0;               // 0x00EF1B76
 class CIFMainPopup;
 class CIFInventory;
 #include "CInterfaceNetSender.h"   // g_InterfaceNetSender: the movement-mode request (0x81E750)
+#include "CUIWindowSwitch.h"
 // Insert a key into a distance index (lib code; returns the node, the caller stores its value).
 
 namespace
@@ -418,7 +419,12 @@ void CICPlayer::ReadSpawnData(CMsgStreamBuffer* pMsg)
         g_pCGInterface->GetFrPvpWnd()->m_pCapeButtons->SetCapeChecksEnabled(1);
 
     // The free PVP state of the cape.
-    if (m_byPvpCape == PVP_CAPE_NONE || m_byPvpCape == 0)
+    if (CUIWindowSwitch::Instance().bOldCape)
+    {
+        m_bFreePvpMode = 0;
+        g_pCGInterface->ToggleFrPvpWnd(0);
+    }
+    else if (m_byPvpCape == PVP_CAPE_NONE || m_byPvpCape == 0)
     {
         SetFreePvpIcons(kIconFreePvpOff);
         m_bFreePvpMode = 0;
@@ -1305,6 +1311,9 @@ void CICPlayer::SetCapeMenuButton(BYTE byCape)
 // 0x9D7100
 void CICPlayer::ToggleFreePvpMode()
 {
+    if (CUIWindowSwitch::Instance().bOldCape)
+        return;
+
     if (m_bFreePvpMode == 1)
     {
         CNIFFreeBattlePvp* pFrPvp = g_pCGInterface->GetFrPvpWnd();

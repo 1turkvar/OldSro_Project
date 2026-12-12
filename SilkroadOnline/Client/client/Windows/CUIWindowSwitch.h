@@ -23,6 +23,7 @@ public:
     bool bOldTooltip;         // Use legacy item tooltip layout without socket/adv. elixir/second bubble
     bool bOldSkillName;       // Align mastery name (+45px) and hide extra skill name labels (0x14202..0x14205) in CIFSkillBoard
     bool bOldTarget;          // Use compact CommonEnemyPage (no Lv box) for normal mobs in CIFTargetWindow
+    bool bOldCape;            // Select Free PvP by equipping the cape item.
     bool bOldLogin;           // Use legacy China Wharf (0x5fbc) character select scene instead of Europe (0x6951)
     bool bNewExtQuickSlot;    // Enable VSRO274 multi-page ExtQuickSlot (F5..F8, 41..80) + ExtQuickSlotSecond (81..120)
     bool bSroMacroBot;        // Enable SRO Macro and route AutoPotion to its potion tab

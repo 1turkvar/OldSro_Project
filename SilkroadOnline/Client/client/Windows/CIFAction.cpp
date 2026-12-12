@@ -4,6 +4,7 @@
 #include "CGlobalDataManager.h"                 // g_GlobalDataManager (actionwnddata.txt)
 #include "CNIFUnderMenuBar.h"                   // VirtualKeyToText
 #include "CTextStringManager.h"                 // g_TextStringManager
+#include "CUIWindowSwitch.h"
 #include "Data/ActionWndData.h"
 #include "BSLib/BSDebug.h"                      // BSAssertDialog
 #include "SGWndRuntimeClass.h"
@@ -135,6 +136,8 @@ char CIFAction::OnCreate(int /*nParam*/)
         SActionWndRecord* pRecord = it->second->GetData();
         if ( !pRecord->dwEnable )
             continue;
+        if ( pRecord->dwID == ACTION_FREE_PVP && CUIWindowSwitch::Instance().bOldCape )
+            continue;
         if ( pRecord->dwSlotTab >= 1 && pRecord->dwSlotTab <= SLOT_TAB_COUNT )
             pSlot = m_appSlotTabs[pRecord->dwSlotTab - 1][pRecord->dwSlotIndex];
         else if ( !BSAssertDialog(198, s_szSourceFile, "Slot Overflow") )
@@ -214,10 +217,12 @@ void CIFAction::SetActionIcon(int nIcon)
         ShowActionIcon(ACTION_SIT_STAND, "icon\\action\\icon_cha_stand.ddj", L"UIIT_CTL_STAND");
         break;
     case ICON_FREE_PVP_ON:
-        ShowActionIcon(ACTION_FREE_PVP, "icon\\action\\icon_cha_frpvp_on.ddj", L"UIIT_STT_FRPVP_ON");
+        if ( !CUIWindowSwitch::Instance().bOldCape )
+            ShowActionIcon(ACTION_FREE_PVP, "icon\\action\\icon_cha_frpvp_on.ddj", L"UIIT_STT_FRPVP_ON");
         break;
     case ICON_FREE_PVP_OFF:
-        ShowActionIcon(ACTION_FREE_PVP, "icon\\action\\icon_cha_frpvp_off.ddj", L"UIIT_STT_FRPVP_OFF");
+        if ( !CUIWindowSwitch::Instance().bOldCape )
+            ShowActionIcon(ACTION_FREE_PVP, "icon\\action\\icon_cha_frpvp_off.ddj", L"UIIT_STT_FRPVP_OFF");
         break;
     default:
         break;

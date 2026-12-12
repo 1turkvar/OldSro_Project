@@ -76,6 +76,7 @@
 #include "SR_GameServer/GameWorld_Siege.h"
 #include "SR_GameServer/GItem.h"
 #include "SR_GameServer/GItemEquip.h"
+#include "SilkroadOnline/OldCapeOptions.h"
 #include "SR_GameServer/TJ_CompositeItemKeeperForPet.h"
 #include "SR_GameServer/GStorageOPPool.h"
 #include "SR_GameServer/TradeMgr.h"
@@ -2747,7 +2748,7 @@ void CGObjPC::StorageOperation(DWORD dwArg1)
             wResult = STORAGE_ERR_BUSY;
     }
 
-    if (!wResult && update.m_byOperation == 0 && update.m_bySlot == 8)
+    if (!wResult && update.m_byOperation == 0 && update.m_bySlot == OldCapeOptions::EquipSlot)
     {
         CGItem* pItem = GetInventoryItem(update.m_bySrcSlot);
         if (pItem)
@@ -2760,10 +2761,42 @@ void CGObjPC::StorageOperation(DWORD dwArg1)
         }
     }
 
+    if (!wResult && OldCapeOptions::Enabled && update.m_byOperation == 0 &&
+        (update.m_bySlot == OldCapeOptions::EquipSlot || update.m_bySrcSlot == OldCapeOptions::EquipSlot))
+    {
+        CGItem* pItem = GetInventoryItem(update.m_bySrcSlot);
+        if (pItem && pItem->IsFreeBattleEquip())
+        {
+            // Actual attacks cancel the pending equipment job. The combat flag can outlast a fight.
+            if (IsCasting())
+                wResult = STORAGE_ERR_BUSY;
+            else if (m_COSManager.m_pRide || m_COSManager.GetCart())
+                wResult = 0x18CA;
+            else if (update.m_bySlot == OldCapeOptions::EquipSlot)
+            {
+                GOBJ_POSITION pos;
+                GetWorldID(&pos);
+                if (!GetOldCapeTeam(pItem) || WearsJobSuit() == 1 ||
+                    GetSingleton_CFlagWorldManager()->HasWorld((const DWORD*)&pos) ||
+                    GetSingleton_CBattleArenaManager()->IsArenaSlotTimeOver((const DWORD*)&pos) ||
+                    (GetSingleton_CGameWorldMgr()->IsSiegeWorld(pos.wGameWorldID) == 1 &&
+                     GetSingleton_CSiegeFortressMgr()->IsSiegeRunning()))
+                    wResult = STORAGE_ERR_DENIED;
+            }
+        }
+    }
+
     if (!wResult)
     {
         if (m_pLifeState[0x13])
         {
+            if (OldCapeOptions::Enabled && update.m_byOperation == 0 &&
+                m_StorageUpdate.m_byOperation == 0 &&
+                update.m_bySrcSlot == m_StorageUpdate.m_bySrcSlot &&
+                update.m_bySlot == m_StorageUpdate.m_bySlot &&
+                (update.m_bySlot == OldCapeOptions::EquipSlot || update.m_bySrcSlot == OldCapeOptions::EquipSlot) &&
+                GetOldCapeTeam(GetInventoryItem(update.m_bySrcSlot)))
+                return;
             SetStateByte13(0);
             wResult = STORAGE_ERR_DENIED;
         }
@@ -6989,6 +7022,12 @@ void CGObjPC::OnOpenMarketSearchEndReq(CMsg* /*pMsg*/)
 
 void CGObjPC::OnFreeBattleTeamReq(CMsg* pMsg)
 {
+    if (OldCapeOptions::Enabled)
+    {
+        pMsg->SkipRemaining();
+        SendError(MSG_FREE_BATTLE_ACK, FREE_BATTLE_ERROR_STATE);
+        return;
+    }
     BYTE byTeam = pMsg->ReadForwardOnly<BYTE>();
     BYTE byCurrentTeam = m_byFreeBattleTeam;
     if (byTeam > FREE_BATTLE_MAX_TEAM)

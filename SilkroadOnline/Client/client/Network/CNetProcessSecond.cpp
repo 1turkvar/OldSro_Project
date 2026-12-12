@@ -1150,6 +1150,8 @@ namespace
     void ApplyOwnPvpCape(BYTE byCape)
     {
         g_pLocalPlayer->SetPvpCape(byCape);
+        if ( CUIWindowSwitch::Instance().bOldCape )
+            return;
         CNIFFreeBattlePvpSlot* pCapes = FreePvpCapeButtons();
         if ( pCapes )
         {
@@ -1194,12 +1196,13 @@ namespace
     // The cape byCape of the user dwGID (0x891250, result 1).
     void ApplyUserPvpCape(DWORD dwGID, BYTE byCape)
     {
-        // (The original does not check the object for NULL.)
         CIGIDObject* pObject = CIGIDObject::GetGidObject(dwGID);
-        if ( !pObject->IsKindOf(&g_CICUserRuntimeClass) )
+        if ( !pObject || !pObject->IsKindOf(&g_CICUserRuntimeClass) )
             return;
         CICUser* pUser = static_cast<CICUser*>(pObject);
         pUser->SetPvpCape(byCape);
+        if ( CUIWindowSwitch::Instance().bOldCape )
+            return;
         if ( byCape == PVP_CAPE_NONE || byCape == PVP_CAPE_NONE_SPAWN )
         {
             CICUser::s_bySpawnNameFlags = (BYTE)(pUser->GetNameEffects() & ~CICUser::NAME_PVP_CAPE);
@@ -1233,6 +1236,8 @@ void CNetProcessSecond::OnFreePvpCapeAnswer(CMsgStreamBuffer* pMsg)
     {
         WORD wError = 0;
         *pMsg >> wError;
+        if ( CUIWindowSwitch::Instance().bOldCape )
+            return;
         LWString strKey;
         switch ( wError )
         {

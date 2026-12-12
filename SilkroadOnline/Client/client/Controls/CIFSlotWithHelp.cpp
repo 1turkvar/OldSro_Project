@@ -3058,7 +3058,10 @@ char CIFSlotWithHelp::ActivateInventoryItem()
     CSOItem* pItem = pInventoryWnd->GetItemAt(GetSourceIndex());
     if ( !pItem->IsValid() )
         return 0;
-    STypeID type(pItem->GetRefObjData()->wTypeBits);
+    SItemRecord* pRecord = pItem->GetRefObjData();
+    if ( !pRecord )
+        return 0;
+    STypeID type(pRecord->wTypeBits);
     const BYTE byTid4 = type.GetTID4();
 
     // not while the character waits out a team-event equipment delay
@@ -3099,6 +3102,12 @@ char CIFSlotWithHelp::ActivateInventoryItem()
         return 0;
     }
 
+    if ( CUIWindowSwitch::Instance().bOldCape && type.IsTypeId_3_1_7_5() )
+    {
+        CIFEquipment* pEquipment = g_pCGInterface->GetMainPopup()->GetEquipment();
+        return pEquipment ? pEquipment->DefaultReject(this, 0, 0) : 0;
+    }
+
     CMessageBoxManager* pBoxes = g_pCGInterface->GetMessageBoxManager();
     const int nSlot = GetSourceIndex();
 
@@ -3110,7 +3119,6 @@ char CIFSlotWithHelp::ActivateInventoryItem()
             pBox->SetParam("1", nSlot);
         return 1;
     }
-    SItemRecord* pRecord = pItem->GetRefObjData();
     if ( !pRecord->byCanUse )
         return 0;
     if ( type.IsTypeId_3_3_12_123() && byTid4 == 1 )

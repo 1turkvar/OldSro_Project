@@ -3164,14 +3164,13 @@ void CNetProcessIn::OnEquipCooldown(CMsgStreamBuffer* pMsg)
     *pMsg >> bySeconds;
     if ( g_pLocalPlayer->m_dwGID != dwGID )
     {
-        // (The original does not check the object for NULL.)
         CIGIDObject* pObject = CIGIDObject::GetGidObject(dwGID);
-        if ( pObject->IsKindOf(&g_CICUserRuntimeClass) )
+        if ( pObject && pObject->IsKindOf(&g_CICUserRuntimeClass) )
             static_cast<CICUser*>(pObject)->StartEquipCooldown(bySeconds);
         return;
     }
     g_pLocalPlayer->StartEquipCooldown(bySeconds);
-    if ( byState != EQUIP_COOLDOWN_STARTED || !bySeconds )
+    if ( byState != EQUIP_COOLDOWN_STARTED || !bySeconds || CUIWindowSwitch::Instance().bOldCape )
         return;
     // The free-PVP cape of the own character (1 .. 5): its effect, its timer; the cape choice locks.
     for ( DWORD dwCape = 1; dwCape <= FREE_PVP_CAPE_COUNT; ++dwCape )
@@ -3322,9 +3321,8 @@ void CNetProcessIn::OnEquipCooldownCancelled(CMsgStreamBuffer* pMsg)
     *pMsg >> byKind;
     if ( g_pLocalPlayer->m_dwGID != dwGID )
     {
-        // (The original does not check the object for NULL.)
         CIGIDObject* pObject = CIGIDObject::GetGidObject(dwGID);
-        if ( pObject->IsKindOf(&g_CICUserRuntimeClass) )
+        if ( pObject && pObject->IsKindOf(&g_CICUserRuntimeClass) )
             static_cast<CICUser*>(pObject)->StartEquipCooldown(0);
         return;
     }
@@ -3369,7 +3367,8 @@ void CNetProcessIn::OnEquipCooldownCancelled(CMsgStreamBuffer* pMsg)
     {
         if ( byCape <= FREE_PVP_CAPE_COUNT )
         {
-            g_pLocalPlayer->SetAttachedEffect(EFFECT_PVP_CAPE_FIRST + (byCape - 1));
+            if ( !CUIWindowSwitch::Instance().bOldCape )
+                g_pLocalPlayer->SetAttachedEffect(EFFECT_PVP_CAPE_FIRST + (byCape - 1));
             if ( pFreePvp && pFreePvp->GetCapeButtons() )
                 SetCapeChecks(pFreePvp->GetCapeButtons(), byCape);
         }

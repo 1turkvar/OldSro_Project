@@ -18,6 +18,7 @@
 #include "Data/SObjectDefinition.h"
 #include "Data/CCharacterData.h"
 #include "Data/CItemData.h"
+#include "SilkroadOnline/OldCapeOptions.h"
 #include "Data/CTeleportBuilding.h"
 #include "Data/MasteryData.h"
 #include "Data/GameGuideData.h"
@@ -2551,13 +2552,43 @@ BOOL CGlobalDataManager::LoadRecordOnDemand(DWORD nRecordFile, DWORD dwID)
 CItemData* CGlobalDataManager::FindItemDataOnDemand(DWORD dwRefObjId)
 {
     LMap<DWORD, CItemData*>::Type::iterator it = m_dsItemMap.find(dwRefObjId);
-    if (it == m_dsItemMap.end())
-    {
-        if (!LoadRecordOnDemand(RECORD_FILE_ITEM, dwRefObjId))
-            return NULL;
+    if (it == m_dsItemMap.end() && LoadRecordOnDemand(RECORD_FILE_ITEM, dwRefObjId))
         it = m_dsItemMap.find(dwRefObjId);
+
+    CItemData* pItem = it == m_dsItemMap.end() ? NULL : it->second;
+    if (!OldCapeOptions::Enabled || !OldCapeOptions::IsVoucherId(dwRefObjId))
+        return pItem;
+
+    const DWORD dwCapeId = OldCapeOptions::FirstMaleCapeId + dwRefObjId - OldCapeOptions::FirstVoucherId;
+    if (pItem && (!STypeID(pItem->GetRecord()->wTypeBits).IsTypeId_3_1_7_5() ||
+                  pItem->GetRecord()->dwOrgObjID == dwCapeId))
+        return pItem;
+
+    CItemData* pCape = FindItemDataOnDemand(dwCapeId);
+    if (!pCape || !STypeID(pCape->GetRecord()->wTypeBits).IsTypeId_3_1_7_5())
+        return pItem;
+    const SItemRecord& cape = *pCape->GetRecord();
+    if (!pItem)
+    {
+        pItem = new CItemData;
+        SItemRecord& voucher = *pItem->GetRecord();
+        wchar_t szCodeName[] = L"ITEM_ETC_FRPVP_VOUCHER_A";
+        szCodeName[_countof(szCodeName) - 2] += (wchar_t)(dwRefObjId - OldCapeOptions::FirstVoucherId);
+        voucher.dwID = dwRefObjId;
+        voucher.strCodeName = szCodeName;
+        voucher.wTypeBits = cape.wTypeBits;
+        voucher.dwItemCategoryMask = cape.dwItemCategoryMask;
+        voucher.dwExt1C4 = 2; // The shard's voucher allows either gender.
+        voucher.dwMaxContain = 1;
+        voucher.strAssocFileDrop = cape.strAssocFileDrop;
+        m_dsItemMap.insert(std::make_pair(dwRefObjId, pItem));
     }
-    return it->second;
+    SItemRecord& voucher = *pItem->GetRecord();
+    voucher.strNameStrID = cape.strNameStrID;
+    voucher.strDescStrID = cape.strDescStrID;
+    voucher.strAssocFileIcon = cape.strAssocFileIcon;
+    voucher.dwOrgObjID = dwCapeId;
+    return pItem;
 }
 
 // 0x93F5F0. The assert text is the original's CP949 bytes ("item:%d" in Korean).

@@ -13,6 +13,7 @@
 #include "ServerCommon/RefDataQuest.h"
 #include "ServerFramework/ServerDataExtern.h"
 #include "ServerCommon/RefInstanceGenerator.h"
+#include "SilkroadOnline/OldCapeOptions.h"
 
 static const char s_szReferenceDataFile[] =
     "D:\\WORK2005\\Source\\SilkroadOnline\\Server\\ServerCommon\\ReferenceData.cpp";
@@ -120,8 +121,15 @@ int RefObjCommon::Read(CRefRow& row, int)
         | (16 * (btCanDrop & 1 | ((btCanDrop & 2) << 9)));
 
     row >> Price >> CostRepair >> CostRevive >> CostBorrow >> KeepingFee >> SellPrice;
+    const bool bOldCapeVoucher = OldCapeOptions::Enabled && OldCapeOptions::IsVoucherId(ID) &&
+        RefTypeID_Is(TypeID, 0, 3, 1, 7, 5);
     for (int i = 0; i < 4; ++i)
+    {
         row >> ReqLevel[i].Type >> ReqLevel[i].Level;
+        // Legacy voucher rows use 0/0 for unused requirements. The equipment check expects -1.
+        if (bOldCapeVoucher && ReqLevel[i].Type == 0 && ReqLevel[i].Level == 0)
+            ReqLevel[i].Type = -1;
+    }
     if (btTID1 != 3 || btTID2 != 3 || btTID3 != 13 || btTID4 != 13)
     {
         for (int i = 0; i < 4; ++i)

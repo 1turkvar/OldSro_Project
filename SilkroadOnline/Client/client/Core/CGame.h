@@ -153,7 +153,7 @@ public:
     // second Data / Map / Media / Particles.pk2 for the background texture loader.
     void OpenPackFiles();
     // 0x842FF0: poll the network, then handle the received messages while the pump runs: 0xFFB arms
-    // the connection timer and stops, 0x2113 answers the anti-cheat challenge, 0x2110 is skipped,
+    // the connection timer and stops, 0x2110 is skipped,
     // the rest goes to the current screen's handlers; a message not read to the end is asserted. 1.
     char PumpClientMessages();
     // 0x840760 (GFXMSG_RENDER_3D): clear the draw counters, apply the game camera, publish its view

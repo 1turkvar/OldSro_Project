@@ -6,7 +6,6 @@
 #include "ClientLog.h"
 #include "BSLib/CrashReport.h"                  // not in the original: CrashReport_Configure / _SubmitCrashDump
 #include "BSLib/PoolStl.h"                      // LString
-#include "EngineCommon/MemPoolManager.h"        // g_MemPoolManager
 #include "gfx/gfxmainframe/FrameTime.h"         // g_dwFrameTime, InitFrameTime
 #include "CGFXMainFrame.h"                      // g_pMainFrame (the CGame object), g_pControler
 #include "CGFXVideo3d.h"                        // g_pCamera (the video object)
@@ -18,7 +17,6 @@
 #include "SLogEntry.h"
 #include "CGame.h"                              // g_Game (the main frame object, its settings)
 #include "CSysInfo.h"                           // AppendSystemInfo (0xB3F380) of the crash report
-#include "XTrapClient.h"                         // XTrap_C_KeepAlive (0xB78EE0)
 #include "CPSTitle.h"                            // the server list screen: WndProc hands it the server-status message
 #include "StringConvert.h"                      // WideToLString
 #include <stdio.h>                              // sprintf_s
@@ -163,7 +161,6 @@ static BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
     HWND hWnd = CreateWindowExA(0, s_szWindowClass, s_szTitle, WS_POPUP | WS_CLIPCHILDREN,
                                 (rcDesktop.right - 1024) / 2, (rcDesktop.bottom - 768) / 2, 1024, 768,
                                 GetDesktopWindow(), NULL, hInstance, NULL);
-    XTrap_C_KeepAlive();   // 0xB78EE0
     if ( !hWnd )
         return FALSE;
 
@@ -277,10 +274,12 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
     }
 
     g_Game.SetNextProcess(NULL);
-    g_MemPoolManager.ClearAll();
+    MsgHooker_Shutdown();
+    // Static destructors can report debug output after WinMain has returned.
+    // Detach the callback before its queue and its critical section are destroyed.
+    BSDebugSetOutputCallback(NULL);
     while ( s_logQueue.GetCount() != 0 )
         delete s_logQueue.Pop();
-    MsgHooker_Shutdown();
     ClientLog_Shutdown();
     if ( hClientMutex )
         CloseHandle(hClientMutex);

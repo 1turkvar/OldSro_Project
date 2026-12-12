@@ -1358,7 +1358,8 @@ void CInterfaceNetSender::SendSocketCancel()
 // 0x8231D0
 void CInterfaceNetSender::SendFreePvpCape(BYTE byCape)
 {
-    SendValue(OPCODE_FREE_PVP_CAPE, byCape);
+    if ( !CUIWindowSwitch::Instance().bOldCape )
+        SendValue(OPCODE_FREE_PVP_CAPE, byCape);
 }
 
 // 0x823290

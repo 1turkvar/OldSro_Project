@@ -60,14 +60,12 @@
     <ClCompile Include="..\JMX_CommonServers\AgentServer\Token.cpp" />
     <ClCompile Include="..\JMX_CommonServers\AgentServer\User.cpp" />
     <ClCompile Include="..\JMX_CommonServers\AgentServer\WinMain.cpp" />
-    <ClCompile Include="..\JMX_CommonServers\AgentServer\XTrap.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\JMX_CommonServers\AgentServer\AgentMainProcess.h" />
     <ClInclude Include="..\JMX_CommonServers\AgentServer\AgentServer.h" />
     <ClInclude Include="..\JMX_CommonServers\AgentServer\Token.h" />
     <ClInclude Include="..\JMX_CommonServers\AgentServer\User.h" />
-    <ClInclude Include="..\JMX_CommonServers\AgentServer\XTrap.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

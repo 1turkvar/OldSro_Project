@@ -1385,7 +1385,6 @@
     <ClInclude Include="..\SilkroadOnline\Client\client\Core\USU.h"><Filter>Core</Filter></ClInclude>
     <ClInclude Include="..\SilkroadOnline\Client\client\Core\WStringFormat.h"><Filter>Core</Filter></ClInclude>
     <ClInclude Include="..\SilkroadOnline\Client\client\Core\WStringFromQuotedLine.h"><Filter>Core</Filter></ClInclude>
-    <ClInclude Include="..\SilkroadOnline\Client\client\Core\XTrapClient.h"><Filter>Core</Filter></ClInclude>
     <ClInclude Include="..\SilkroadOnline\Client\client\Data\ActionWndData.h"><Filter>Data</Filter></ClInclude>
     <ClInclude Include="..\SilkroadOnline\Client\client\Data\CCharacterData.h"><Filter>Data</Filter></ClInclude>
     <ClInclude Include="..\SilkroadOnline\Client\client\Data\CItemData.h"><Filter>Data</Filter></ClInclude>

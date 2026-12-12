@@ -73,9 +73,11 @@ void ShutdownAsyncObjects()
     }
     LeaveCriticalSection(&g_asyncRequestQueue.m_cs);
     g_asyncRequestQueue.Enqueue(NULL);
-    // Wait until the thread is out of its critical section, then delete it.
-    EnterCriticalSection(&g_csDownloadThread);
-    LeaveCriticalSection(&g_csDownloadThread);
+    // An idle worker may still wake up and enter the critical section to consume the sentinel.
+    WaitForSingleObject(g_hDownloadThread, INFINITE);
+    CloseHandle(g_hDownloadThread);
+    g_hDownloadThread = NULL;
+    g_dwDownloadThreadId = 0;
     DeleteCriticalSection(&g_csDownloadThread);
 }
 
@@ -123,6 +125,8 @@ CFTPRuntimeTexture* RequestRemoteTexture(const char* pszFileName, DWORD dwRevisi
             {
                 InitializeCriticalSection(&g_csDownloadThread);
                 g_hDownloadThread = CreateThread(NULL, 0, AsyncTextureDownloadThread, NULL, 0, &g_dwDownloadThreadId);
+                if (!g_hDownloadThread)
+                    DeleteCriticalSection(&g_csDownloadThread);
             }
         }
     }
@@ -152,13 +156,15 @@ DWORD WINAPI AsyncTextureDownloadThread(LPVOID /*pParameter*/)
     for (;;)
     {
         // Nothing queued: drop the connection until the next request.
-        LONG lPending = 0;
-        InterlockedExchange(&lPending, g_asyncRequestQueue.m_lPending);
-        if (!lPending)
+        EnterCriticalSection(&g_asyncRequestQueue.m_cs);
+        const bool queueEmpty = g_asyncRequestQueue.m_requests.empty();
+        if (queueEmpty)
+            ResetEvent(g_asyncRequestQueue.m_hEvent);
+        LeaveCriticalSection(&g_asyncRequestQueue.m_cs);
+        if (queueEmpty)
         {
             bConnected = FALSE;
             ftp.Close();
-            ResetEvent(g_asyncRequestQueue.m_hEvent);
         }
 
         EnterCriticalSection(&g_csDownloadThread);

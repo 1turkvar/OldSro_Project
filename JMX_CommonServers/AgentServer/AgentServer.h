@@ -9,9 +9,8 @@
 // AgentServer: the server a game client plays through. The GatewayServer certifies the account
 // and hands the login over (0x6203 token); the client connects here, logs in with the token
 // (0x6103), is registered at the GlobalManager and the shard's game server, and from then on its
-// packets are relayed to the game server and back. The server also runs the XTrap anti-cheat
-// challenges and a traffic filter.
-
+// packets are relayed to the game server and back.
+//
 // The application object.
 class CAgentServer : public ServerFramework::CServerApp
 {
@@ -26,7 +25,7 @@ public:
     // CreateMainProcess (0x401500): structured exceptions become C++ exceptions, then the main
     // process (CAgentMainProcess).
     virtual bool RegisterMainProcessTask();                                 // 7
-    // vf11 (0x401640): state 4, the monitor graphs, the traffic filter and XTrap. True.
+    // vf11 (0x401640): state 4, the monitor graphs, the traffic filter. True.
     virtual bool OnLocalDataInitialized();                                  // 11
     // vf12 (0x401790): removes the users and the tokens. True.
     virtual bool OnShutdown();                                              // 12

@@ -1058,6 +1058,7 @@ public:
     // CGObjPC::NotifyIfBlocked, GameServerExtern.h's CGObjChar::ApplyJobEquipMove and GCharAutoCommandActor.h's
     // CGObjChar::CanUseStructure.
     void SetFreeBattleTeam(BYTE byTeam);                    // 0x4F0E90
+    static BYTE GetOldCapeTeam(CGItem* pItem);
     // Obj::SetField_0x21D4 (0x4F0F20, player in eax, value in ecx)
     void SetField21D4(DWORD dwValue);                       // 0x4F0F20
     void CheckSiegeWeaponAuthority(WORD* pwResult);         // 0x4F1130

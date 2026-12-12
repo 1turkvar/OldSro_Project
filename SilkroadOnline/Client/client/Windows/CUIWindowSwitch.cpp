@@ -1,4 +1,5 @@
 #include "CUIWindowSwitch.h"
+#include "SilkroadOnline/OldCapeOptions.h"
 
 CUIWindowSwitch::CUIWindowSwitch()
     : bOldMainPopupTabs(true),
@@ -16,6 +17,7 @@ CUIWindowSwitch::CUIWindowSwitch()
       bOldTooltip(true),
       bOldSkillName(true),
       bOldTarget(true),
+      bOldCape(OldCapeOptions::Enabled),
       bOldLogin(true),
       bNewExtQuickSlot(true),
       bSroMacroBot(true)

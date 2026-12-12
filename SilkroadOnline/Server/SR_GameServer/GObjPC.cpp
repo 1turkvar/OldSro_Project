@@ -54,6 +54,7 @@
 #include "SR_GameServer/CmdSrcNet.h"
 #include "SR_GameServer/GItemCOSSummoner.h"
 #include "SR_GameServer/GItemEquip.h"
+#include "SilkroadOnline/OldCapeOptions.h"
 #include "SR_GameServer/PotionRecovery.h"
 #include <stdlib.h>
 #include "BSNet/IBSNet.h"
@@ -873,9 +874,7 @@ QUERY_RESULT OnCharDataLoaded(CGObjPC* pPC, AQ_Base* pBase)
     AQ_CharDataLoader* pJob = static_cast<AQ_CharDataLoader*>(pBase);
     if (!pJob->m_dw34)
         BSAssertFail();
-    if (CGObjNPCNPC::OnStorageLoaded(pJob, pPC))
-        return QUERY_DONE;
-    return QUERY_FAILED;
+    return CGObjNPCNPC::OnStorageLoaded(pJob, pPC) ? QUERY_DONE : QUERY_FAILED;
 }
 
 // Type 1 (AQ_StorageUpdater): the logs, the integrity of the equipment sets, then the answer;
@@ -917,6 +916,12 @@ QUERY_RESULT OnStorageUpdated(CGObjPC* pPC, AQ_Base* pBase)
         }
     }
     pPC->SendStorageUpdate(pJob->m_dwOwnerID, pUpdate);
+    if (OldCapeOptions::Enabled && pJob->m_dwOwnerID == pPC->m_dwGameID)
+    {
+        const BYTE byTeam = CGObjPC::GetOldCapeTeam(pPC->m_Inventory.GetItem(OldCapeOptions::EquipSlot));
+        if (byTeam != pPC->m_byFreeBattleTeam)
+            pPC->SetFreeBattleTeam(byTeam);
+    }
     return QUERY_DONE;
 }
 
@@ -4234,8 +4239,12 @@ int CGObjPC::CreateInventory(DWORD dwArg1)
     std::vector<DWORD>* pSlots = &pData->m_vecInventorySlot;
     if (!pSlots->empty() && (unsigned int)nSize < pSlots->size())
         BSAssertFail();
-    return m_Inventory.Init(nSize, nSize, 0, this, &pData->m_listItem, &pData->m_listBindingOption,
-                            &pData->m_listRentItemInfo, (PCDATA_ITEM_ENTRY*)pSlots) != 0;
+    if (!m_Inventory.Init(nSize, nSize, 0, this, &pData->m_listItem, &pData->m_listBindingOption,
+                          &pData->m_listRentItemInfo, (PCDATA_ITEM_ENTRY*)pSlots))
+        return 0;
+    if (OldCapeOptions::Enabled)
+        m_byFreeBattleTeam = GetOldCapeTeam(m_Inventory.GetItem(OldCapeOptions::EquipSlot));
+    return 1;
 }
 
 // CGObjPC::vf352 (0x4E1340): the avatar inventory, 5 slots of type 5 (more loaded slots
@@ -10462,6 +10471,8 @@ void CGObjChar::ApplyJobEquipMove()
         return;
     }
 
+    const bool bOldCape = OldCapeOptions::Enabled && CGObjPC::GetOldCapeTeam(pItem) != 0;
+
     if (update.m_bySrcSlot < 13)
     {
         if (update.m_bySlot >= 13 && update.m_bySlot < 0x70)
@@ -10489,6 +10500,11 @@ void CGObjChar::ApplyJobEquipMove()
     }
     else if (update.m_bySrcSlot < 0x70 && update.m_bySlot < 13)
     {
+        if (bOldCape && (wResult = pItem->CheckEquipSlot(pPC, update.m_bySlot)) != 1)
+        {
+            pPC->SendError(0xB034, wResult);
+            return;
+        }
         if (!pItem->CheckEquip(&wResult))
         {
             if (wResult != 1)
@@ -10508,7 +10524,21 @@ void CGObjChar::ApplyJobEquipMove()
         pPC->SendError(0xB034, 2);
         return;
     }
+    if (bOldCape)
+    {
+        pPC->ApplyEquipChanges(&update, &wResult);
+        if (wResult != 1)
+        {
+            pPC->Disconnect(4);
+            return;
+        }
+    }
     wResult = StorageUpdate_Post(&update);
+    if (bOldCape && wResult != 1)
+    {
+        pPC->Disconnect(4);
+        return;
+    }
     if (wResult != 1)
         pPC->SendError(0xB034, wResult);
 }
@@ -10517,6 +10547,33 @@ void CGObjChar::ApplyJobEquipMove()
 void CGObjPC::SerializeClientConfig()
 {
     m_ClientConfig.Serialize();
+}
+
+BYTE CGObjPC::GetOldCapeTeam(CGItem* pItem)
+{
+    if (!pItem || !pItem->IsFreeBattleEquip())
+        return 0;
+
+    const char szMale[] = "ITEM_CH_M_FRPVP_VOUCHER_";
+    const char szFemale[] = "ITEM_CH_F_FRPVP_VOUCHER_";
+    const char szVoucher[] = "ITEM_ETC_FRPVP_VOUCHER_";
+    const char* pszCode = pItem->GetCodeName();
+    if (!pszCode)
+        return 0;
+    const char* pszColor;
+    if (!strncmp(pszCode, szVoucher, sizeof(szVoucher) - 1))
+        pszColor = pszCode + sizeof(szVoucher) - 1;
+    else if (!strncmp(pszCode, szMale, sizeof(szMale) - 1) ||
+             !strncmp(pszCode, szFemale, sizeof(szFemale) - 1))
+        pszColor = pszCode + sizeof(szMale) - 1;
+    else
+        return 0;
+    const char chColor = pszColor[0];
+    if (chColor < 'A' || chColor > 'E' || pszColor[1] != '\0')
+        return 0;
+
+    static const BYTE aTeamByColor[] = { 3, 4, 1, 2, 5 };
+    return aTeamByColor[chColor - 'A'];
 }
 
 // sub_4F0E90 (__thiscall player, team pushed; sub_4F0C90): the free battle team (kept below 6)

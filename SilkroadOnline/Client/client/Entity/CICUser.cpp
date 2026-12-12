@@ -1,4 +1,5 @@
 #include "CICUser.h"
+#include "CUIWindowSwitch.h"
 #include "CCObjCharacter.h"               // the character model (m_pAnimation)
 #include "AnimationSetNames.h"            // g_aAnimationSetNames (0x00EC6280)
 #include "ScreenPrimitives.h"                  // DrawScreenFilledRect (0x842230)
@@ -854,7 +855,7 @@ void CICUser::ReadSpawnData(CMsgStreamBuffer* pMsg)
     ReadSpawnPosition(pMsg);
     LoadReferenceModel(0);
     UpdateModelHeight();
-    if (m_byPvpCape >= 1 && m_byPvpCape <= PVP_CAPE_YELLOW)
+    if (!CUIWindowSwitch::Instance().bOldCape && m_byPvpCape >= 1 && m_byPvpCape <= PVP_CAPE_YELLOW)
         SetAttachedEffect(kEffectPvpCapeFirst + m_byPvpCape - 1);
     ApplySpawnPosition();
     RegisterNameMapping(m_strName);
@@ -1381,6 +1382,9 @@ BYTE CICUser::GetCombatRelationFlags()
 // 0x9DDB00
 void CICUser::UpdateNameEffects()
 {
+    const bool bOldCape = CUIWindowSwitch::Instance().bOldCape;
+    if (bOldCape)
+        m_byNameEffects &= ~NAME_PVP_CAPE;
     BYTE byEffects = m_byNameEffects;
     if (m_byAppliedNameEffects != byEffects)
     {
@@ -1405,7 +1409,7 @@ void CICUser::UpdateNameEffects()
     }
 
     // The wanted bits for the next frame: a PVP cape outside a siege, else a guild at war.
-    if (IsPvpCapeWorn(m_byPvpCape) && !IsLocalInSiegeFortress())
+    if (!bOldCape && IsPvpCapeWorn(m_byPvpCape) && !IsLocalInSiegeFortress())
     {
         m_byNameEffects |= NAME_PVP_CAPE;
         return;

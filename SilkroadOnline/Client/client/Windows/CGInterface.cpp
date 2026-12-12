@@ -1270,7 +1270,7 @@ void CGInterface::ToggleOpenMarketResources(BYTE bOpen)
 void CGInterface::ToggleFrPvpWnd(BYTE bOpen)
 {
     CNIFWnd* pWnd = g_NInterfaceResource.GetInterface(NIF_FR_PVP);
-    if ( bOpen )
+    if ( bOpen && !CUIWindowSwitch::Instance().bOldCape )
     {
         if ( !pWnd )
             g_NInterfaceResource.LoadInterfaceFile("res_ui\\frpvp.2dt", this, false);
@@ -7910,7 +7910,7 @@ void CGInterface::RefreshPlayerActionState(int bShowEffect)
             case 5: pCapes->SetYellowCapeChecked(1); break;
             }
         }
-        if ( bShowEffect )
+        if ( bShowEffect && !CUIWindowSwitch::Instance().bOldCape )
             g_pLocalPlayer->SetAttachedEffect(EFFECT_PVP_CAPE_RED + byCape - 1);
     }
     g_pLocalPlayer->SetUnknown828(0);

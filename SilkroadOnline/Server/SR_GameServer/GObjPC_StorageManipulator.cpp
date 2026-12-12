@@ -23,6 +23,7 @@
 #include "SR_GameServer/GameServerExtern.h"
 #include "SR_GameServer/GameWorldExtern.h"
 #include "SR_GameServer/GItem.h"
+#include "SilkroadOnline/OldCapeOptions.h"
 #include "SR_GameServer/GItemEquip.h"           // CGItem::IsAvatarPeriodValid
 #include "SR_GameServer/GItemExpendable.h"      // GObjPC_GetGuild, GuildMember::GetSiegeAuthority
 #include "SR_GameServer/GItemStorage.h"         // CGItem::IsMatchingExpendable
@@ -374,7 +375,7 @@ WORD CGObjPC::AttachJobEquipItem(STORAGE_UPDATE* pUpdate)
     DWORD dwResult = wResult;
     if (!pItem->CheckEquip((WORD*)&dwResult))
         return (WORD)dwResult;
-    if (pItem->IsJobSuit() == 1)
+    if (pItem->IsJobSuit() == 1 || (OldCapeOptions::Enabled && GetOldCapeTeam(pItem)))
         return SendJobSuitChange(this, pUpdate);
     pUpdate->m_byMoveType = 0;
     pInventory->MoveItem(pUpdate->m_bySrcSlot, pUpdate->m_bySlot);
@@ -405,7 +406,7 @@ WORD CGObjPC::DetachJobEquipItem(STORAGE_UPDATE* pUpdate)
     DWORD dwResult = 1;
     if (!pItem->CheckUnequip((WORD*)&dwResult))
         return (WORD)dwResult;
-    if (pItem->IsJobSuit() == 1)
+    if (pItem->IsJobSuit() == 1 || (OldCapeOptions::Enabled && GetOldCapeTeam(pItem)))
         return SendJobSuitChange(this, pUpdate);
     pUpdate->m_bySlot = byFree;
     pUpdate->m_byMoveType = 0;

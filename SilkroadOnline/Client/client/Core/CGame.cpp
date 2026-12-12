@@ -449,6 +449,7 @@ char CGame::Initialize(int /*nParam*/)
 // slot 8 (0x844180)
 char CGame::Shutdown()
 {
+    ShutdownAsyncObjects();
     ClearRegionNames();
     g_GlobalDataManager.ReleaseAllData();
     g_GlobalEffectManager.ClearItemOptionTables();
@@ -918,29 +919,6 @@ char CGame::PumpClientMessages()
             pMsg->m_nRead = pMsg->m_nWritten;
             ReleaseMessageStream(pMsg);
             return 1;
-
-        case 0x2113:
-        {
-            const int payloadSize = pMsg->m_nWritten - pMsg->m_nRead;
-            const int expectedSize = 2 + 0x400;
-            BYTE byKind = 0;
-            BYTE byStep = 0;
-            if ( payloadSize >= 2 )
-            {
-                pMsg->ReadBytes(&byKind, 1);
-                pMsg->ReadBytes(&byStep, 1);
-            }
-            if ( payloadSize != expectedSize || byKind != 1 || byStep != 1 )
-                ClientLog_Write(CLOG_WARN, "XTRAP",
-                    "Invalid challenge opcode=0x2113 bytes=%d expected=%d kind=%u step=%u",
-                    payloadSize, expectedSize, (unsigned)byKind, (unsigned)byStep);
-            else
-                ClientLog_Write(CLOG_ERR, "XTRAP",
-                    "Challenge received opcode=0x2113 bytes=%d kind=1 step=1, Step2 unavailable: XTrap client library is not linked",
-                    payloadSize);
-            pMsg->m_nRead = pMsg->m_nWritten;
-            break;
-        }
 
         case 0x2110:   // ignored
             pMsg->m_nRead = pMsg->m_nWritten;
