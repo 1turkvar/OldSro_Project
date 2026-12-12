@@ -88,3 +88,5 @@ Geliştirmenin ilk adımında beceri göndericisi, isteğin gönderim yoluna al�
 ## Sağ alt MessageSystem bildirimleri
 
 `SetMacroStatus` önceden ayar sayfasının durum metnini ve anahtarın araç ipucunu güncelliyordu. Bu yol sağ alttaki `CIFSystemMessage` penceresine satır eklemiyordu. İstemci artık açma, kapatma, kaydetme ve sunucu reddi gibi bildirimleri mevcut sistem mesajı arabirimine gönderiyor. Her av çevriminde yenilenen hedef arama ve bekleme durumları Macro durum alanında kalıyor. [Macro durum işleyicisi](../SilkroadOnline/Client/client/Windows/CNIFMacroWnd.cpp) · [Sistem mesajı arabirimi](../SilkroadOnline/Client/client/Windows/CGInterface.cpp)
+
+Yalnızca Av yarıçapı listesi, oluşturulduktan sonra `.2dt` ölçüleriyle yeniden boyutlandırılıyordu. `CNIFComboBox::SetExtentAlias` normal ok dokusunu yeniden yüklerken devre dışı doku atamasını geçersiz kılıyordu. Macro, yarıçap okunun devre dışı dokusunu son yerleşimden hemen sonra yeniden atar. [Yarıçap yerleşimi](../SilkroadOnline/Client/client/Windows/CNIFMacroWnd.cpp) · [Liste boyutlandırması](../SilkroadOnline/Client/client/Windows/CNIFComboBox.cpp)

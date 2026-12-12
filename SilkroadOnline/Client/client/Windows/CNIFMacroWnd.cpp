@@ -512,6 +512,8 @@ namespace
         {
             SetDefaultFont(combo);
             SetDefaultFont(combo->m_pLabel);
+            // Preserve the arrow texture while the running hunt locks the list.
+            combo->m_pArrowButton->SetDisabledTexture(combo->m_pArrowButton->m_primaryTextureName);
         }
         return combo;
     }
@@ -1196,6 +1198,9 @@ char CNIFMacroWnd::OnCreate(int nParam)
                 const RECT rangeBox={x+210,y+12,128,22};
                 PlaceControl(m_pRangeTitle,rangeTitle,origin);
                 PlaceControl(m_pRange,rangeBox,origin);
+                // Resizing the combo reloads the default arrow textures.
+                CNIFButton* rangeArrow=m_pRange->m_pArrowButton;
+                rangeArrow->SetDisabledTexture(rangeArrow->m_primaryTextureName);
                 m_pRangeTitle->SetLayoutValue1(0);
                 const wchar_t* cardTitles[]={
                     MacroText(L"UIIT_OLDSRO_MACRO_HUNT_COMBAT",L"Av davran\u0131\u015f\u0131"),
