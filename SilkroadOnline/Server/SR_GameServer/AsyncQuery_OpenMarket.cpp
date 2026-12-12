@@ -19,6 +19,7 @@
 #include "SR_GameServer/GObjPC.h"
 
 #include <strsafe.h>
+#include <limits.h>
 #include "ServerFramework/ServerDataExtern.h"
 
 AQ_JOB_POOL(AQ_OpenMarket);
@@ -29,9 +30,6 @@ namespace
 // The statement buffers of the fills and DoWork functions (0xC00 characters).
 enum { OPEN_MARKET_SQL_SIZE = 0xC00 };
 
-// The source file name the original passes to one log (see DoWorkReceipt).
-const char* const OPEN_MARKET_SOURCE_FILE =
-    "D:\\WORK2005\\Source\\SilkroadOnline\\Server\\SR_GameServer\\AsyncQuery_OpenMarket.cpp";
 
 // The parameters of a DoWork statement (sub_44C350 / sub_44C710): nCount int outputs with
 // nValue (the first is the return value of the procedure).
@@ -175,6 +173,7 @@ AQ_OpenMarket::AQ_OpenMarket()
 {
     m_nType = AQ_TYPE_OPEN_MARKET;
     m_nKind = OPEN_MARKET_OP_NONE;
+    m_dwRequesterObjectID = 0;
     m_nResult = 0;
     m_dwSearchArg = 0;
     m_bySelectArg = 0;
@@ -191,6 +190,16 @@ AQ_OpenMarket::~AQ_OpenMarket()
 void AQ_OpenMarket::ReleaseId()
 {
     COverlapJob::ReleaseId();
+    if (m_nKind == OPEN_MARKET_OP_INSERT || m_nKind == OPEN_MARKET_OP_RECEIPT ||
+        m_nKind == OPEN_MARKET_OP_CANCLE_2 || m_nKind == OPEN_MARKET_OP_CANCLE_3)
+    {
+        for (GoodsList::iterator it = m_listGoods.begin(); it != m_listGoods.end(); ++it)
+        {
+            (*it)->Reset();
+            OpenMarketGoods_Release(&*it);
+        }
+    }
+    m_dwRequesterObjectID = 0;
     m_dwCharID = 0;
     m_nKind = -1;
     m_nResult = 0;
@@ -204,9 +213,8 @@ bool AQ_OpenMarket::Execute()
     switch (m_nKind)
     {
     case OPEN_MARKET_OP_INSERT:
-        return DoWorkInsert();
     case OPEN_MARKET_OP_RECEIPT:
-        return DoWorkReceipt();
+        return DoWorkGoodsTransaction();
     case OPEN_MARKET_OP_CANCLE_2:
     case OPEN_MARKET_OP_CANCLE_3:
         return DoWorkCancle();
@@ -258,7 +266,7 @@ void AQ_OpenMarket::OnUnpost()
         return;
     CGObjPC* pPC = CGame::FindPCByCharID(m_dwCharID);
     // All 64 bits of slot 224 are compared with the zero-extended CharID.
-    if (pPC && GObj_Cast((CGObjChar*)pPC)->IsPC() &&
+    if (pPC && pPC->GetObjectID() == m_dwRequesterObjectID && GObj_Cast((CGObjChar*)pPC)->IsPC() &&
         pPC->GetCharID64() == (__int64)(unsigned __int64)m_dwCharID)
         ((CGObjChar*)pPC)->SetAsyncQueryPending(0);
 }
@@ -274,6 +282,7 @@ BOOL AQ_OpenMarket::Init(GoodsList* pGoods, int nKind, DWORD dwCharID, DWORD dwA
     CGObjPC* pPC = CGame::FindPCByCharID(dwCharID);
     if (!pPC)
         return FALSE;
+    m_dwRequesterObjectID = pPC->GetObjectID();
     switch (m_nKind)
     {
     case OPEN_MARKET_OP_INSERT:
@@ -320,15 +329,38 @@ BOOL AQ_OpenMarket::FillEach(GoodsList* pGoods, PFN_FORMAT pfnFormat, BOOL bAsse
 
 BOOL AQ_OpenMarket::FillInsert(GoodsList* pGoods)
 {
-    return FillEach(pGoods, &AQ_OpenMarket::FormatInsert, TRUE);
+    if (pGoods->empty() || pGoods->size() > 255)
+        return FALSE;
+    char szQuery[OPEN_MARKET_SQL_SIZE];
+    for (GoodsList::const_iterator it = pGoods->begin(); it != pGoods->end(); ++it)
+    {
+        openmarket_goods* pGoodsEntry = *it;
+        if (pGoodsEntry->Deposit < 0 || m_nResult < -_I64_MAX + pGoodsEntry->Deposit ||
+            FAILED(FormatInsert(pGoodsEntry, szQuery)))
+            return FALSE;
+        m_nResult -= pGoodsEntry->Deposit;
+        m_listQuery.push_back(szQuery);
+    }
+    // The job owns the request records even when posting subsequently fails.
+    m_listGoods.splice(m_listGoods.end(), *pGoods);
+    return TRUE;
 }
 
 HRESULT AQ_OpenMarket::FormatInsert(openmarket_goods* p, char* pszQuery)
 {
     return StringCchPrintfA(pszQuery, OPEN_MARKET_SQL_SIZE,
-                            "{?=CALL _OpenMarket_Insert(%d,?,%d,%d,%d,%d,%d,%d,%I64d,%I64d,%d,"
-                            "'%d-%d-%d %d:%d:%d','%d-%d-%d %d:%d:%d',%I64d,%I64d,%I64d,%d)}",
-                            p->JID, m_dwCharID, p->m_bySlot, p->Status, p->RefItemID,
+                            "IF NOT EXISTS (SELECT 1 FROM dbo._Inventory WITH (UPDLOCK,HOLDLOCK) "
+                            "WHERE CharID=%d AND Slot=%d AND ItemID=%I64d) "
+                            "RAISERROR('Open Market source item changed.',16,1); "
+                            "SELECT @ListingID=MAX(PersnalID) FROM dbo._OpenMarket WITH (UPDLOCK,HOLDLOCK) WHERE JID=%d; "
+                            "SET @ListingID=NULL; SET @Result=NULL; "
+                            "EXEC @Result=dbo._OpenMarket_Insert %d,@ListingID OUTPUT,%d,%d,%d,%d,%d,%d,%I64d,%I64d,%d,"
+                            "'%04d%02d%02d %02d:%02d:%02d','%04d%02d%02d %02d:%02d:%02d',%I64d,%I64d,%I64d,%d; "
+                            "IF @Result IS NULL OR @Result<>0 OR @ListingID IS NULL OR @ListingID<0 "
+                            "OR XACT_STATE()<>1 OR @@TRANCOUNT<>1 RAISERROR('Open Market listing failed.',16,1); "
+                            "INSERT @Done(ListingID) VALUES(@ListingID); ",
+                            m_dwCharID, p->m_bySlot, p->ItemID, p->JID, p->JID,
+                            m_dwCharID, p->m_bySlot, p->Status, p->RefItemID,
                             p->TidGroupID, p->ItemClass, p->ItemID, p->Serial64, p->SellCnt,
                             p->RegDate.year, p->RegDate.month, p->RegDate.day, p->RegDate.hour,
                             p->RegDate.minute, p->RegDate.second, p->EndDate.year,
@@ -338,26 +370,90 @@ HRESULT AQ_OpenMarket::FormatInsert(openmarket_goods* p, char* pszQuery)
 
 BOOL AQ_OpenMarket::FillReceipt(GoodsList* pGoods)
 {
-    return FillEach(pGoods, &AQ_OpenMarket::FormatReceipt, FALSE);
+    if (pGoods->empty() || pGoods->size() > 255)
+        return FALSE;
+    char szQuery[OPEN_MARKET_SQL_SIZE];
+    for (GoodsList::const_iterator it = pGoods->begin(); it != pGoods->end(); ++it)
+    {
+        openmarket_goods* p = *it;
+        if (!p || FAILED(FormatReceipt(p, szQuery)))
+            return FALSE;
+        openmarket_goods* pCopy = OpenMarketGoods_Alloc();
+        if (!pCopy)
+            return FALSE;
+        pCopy->Reset();
+        pCopy->JID = p->JID;
+        pCopy->PersnalID = p->PersnalID;
+        pCopy->RefItemID = p->RefItemID;
+        pCopy->SellCnt = p->SellCnt;
+        pCopy->Price = p->Price;
+        pCopy->Deposit = p->Deposit;
+        pCopy->SellFee = p->SellFee;
+        pCopy->Serial64 = p->Serial64;
+        pCopy->ItemID = p->ItemID;
+        pCopy->m_bySlot = p->m_bySlot;
+        pCopy->m_dwSellerCharID = p->m_dwSellerCharID;
+        pCopy->RegDate = p->RegDate;
+        pCopy->EndDate = p->EndDate;
+        pCopy->UseCash = p->UseCash;
+        pCopy->m_strItemText = p->m_strItemText;
+        m_listGoods.push_back(pCopy);
+        m_listQuery.push_back(szQuery);
+        m_nResult += p->Price + p->Deposit - p->SellFee;
+    }
+    return TRUE;
 }
 
 HRESULT AQ_OpenMarket::FormatReceipt(openmarket_goods* p, char* pszQuery)
 {
     return StringCchPrintfA(pszQuery, OPEN_MARKET_SQL_SIZE,
-                            "{?=CALL _OpenMarket_Receipt(%d,%d,%d)}", p->JID, p->PersnalID,
-                            p->Status);
+                            "UPDATE dbo._OpenMarket SET Status=255,ItemID=0,Price=0,Deposit=0 "
+                            "WHERE JID=%d AND PersnalID=%d AND Status=1 AND (ItemID=0 OR ItemID=%I64d) "
+                            "AND Serial64=%I64d AND Price=%I64d AND Deposit=%I64d AND SellFee=%I64d; "
+                            "IF @@ROWCOUNT<>1 RAISERROR('Open Market receipt unavailable.',16,1); "
+                            "INSERT @Done(ListingID) VALUES(%d); ",
+                            p->JID, p->PersnalID, p->ItemID, p->Serial64, p->Price, p->Deposit,
+                            p->SellFee, p->PersnalID);
 }
 
 BOOL AQ_OpenMarket::FillCancle(GoodsList* pGoods)
 {
-    return FillEach(pGoods, &AQ_OpenMarket::FormatCancle, TRUE);
+    if (pGoods->empty() || pGoods->size() > 255)
+        return FALSE;
+    char szQuery[OPEN_MARKET_SQL_SIZE];
+    for (GoodsList::const_iterator it = pGoods->begin(); it != pGoods->end(); ++it)
+    {
+        openmarket_goods* p = *it;
+        if (!p || FAILED(FormatCancle(p, szQuery)))
+            return FALSE;
+        openmarket_goods* pCopy = OpenMarketGoods_Alloc();
+        if (!pCopy)
+            return FALSE;
+        pCopy->Reset();
+        pCopy->PersnalID = p->PersnalID;
+        pCopy->ItemID = p->ItemID;
+        pCopy->m_bySlot = p->m_bySlot;
+        m_listGoods.push_back(pCopy);
+        m_listQuery.push_back(szQuery);
+    }
+    return TRUE;
 }
 
 HRESULT AQ_OpenMarket::FormatCancle(openmarket_goods* p, char* pszQuery)
 {
     return StringCchPrintfA(pszQuery, OPEN_MARKET_SQL_SIZE,
-                            "{?=CALL _OpenMarket_Cancle(%d,%d,%d,%d,%d,%I64d)}", m_dwCharID,
-                            p->JID, p->m_bySlot, p->PersnalID, p->Status, p->ItemID);
+                            "IF NOT EXISTS (SELECT 1 FROM dbo._OpenMarket WITH (UPDLOCK,HOLDLOCK) "
+                            "WHERE JID=%d AND PersnalID=%d AND Status=%d AND ItemID=%I64d) "
+                            "RAISERROR('Open Market withdrawal unavailable.',16,1); "
+                            "IF NOT EXISTS (SELECT 1 FROM dbo._Inventory WITH (UPDLOCK,HOLDLOCK) "
+                            "WHERE CharID=%d AND Slot=%d AND ItemID=0) "
+                            "RAISERROR('Open Market destination changed.',16,1); "
+                            "SET @Result=NULL; EXEC @Result=dbo._OpenMarket_Cancle %d,%d,%d,%d,%d,%I64d; "
+                            "IF @Result IS NULL OR @Result<>0 OR XACT_STATE()<>1 OR @@TRANCOUNT<>1 "
+                            "RAISERROR('Open Market withdrawal failed.',16,1); "
+                            "INSERT @Done(ListingID) VALUES(%d); ",
+                            p->JID, p->PersnalID, p->Status, p->ItemID, m_dwCharID, p->m_bySlot,
+                            m_dwCharID, p->JID, p->m_bySlot, p->PersnalID, p->Status, p->ItemID, p->PersnalID);
 }
 
 BOOL AQ_OpenMarket::FillPurchase(GoodsList* pGoods)
@@ -461,89 +557,101 @@ BOOL AQ_OpenMarket::FillSelectItems(GoodsList* pGoods, BYTE byArg)
 // ---------------------------------------------------------------------------------------------
 // DoWork
 
-bool AQ_OpenMarket::DoWorkInsert()
+bool AQ_OpenMarket::DoWorkGoodsTransaction()
 {
-    CGObjPC* pPC = CGame::FindPCByCharID(m_dwCharID);
-    if (!pPC)
+    if (!g_pShardDB || m_listQuery.empty() || m_listGoods.size() != m_listQuery.size())
         return false;
-    if (m_listQuery.size() == 0)
-    {
-        BSAssertFail();
-        return false;
-    }
-    GoodsList::iterator itGoods = m_listGoods.begin();
-    for (StringList::iterator it = m_listQuery.begin(); it != m_listQuery.end(); ++it, ++itGoods)
-    {
-        InterlockedIncrement(&g_lQueryCount);
-        DBParamList params;
-        OpenMarket_PushParams(&params, 2, -1);
-        if (!OpenMarket_Exec(*it, &params, "AQ_OpenMarket::DoWorkInsert", 194, 202, NULL))
-            return false;
-        (*itGoods)->PersnalID = OpenMarket_SecondParam(&params);
-        GetSingleton_CLogBuilder()->LogOpenMarketGoods(0xA3, pPC, *itGoods);
-    }
-    if (!UpdateGold())
-    {
-        BSAssertFail();
-        return false;
-    }
-    return true;
-}
 
-bool AQ_OpenMarket::DoWorkReceipt()
-{
-    CGObjPC* pPC = CGame::FindPCByCharID(m_dwCharID);
-    if (!pPC)
-        return false;
-    if (m_listQuery.size() == 0)
+    std::string strSql("IF @@TRANCOUNT<>0 BEGIN "
+                       "RAISERROR('Open Market connection already has a transaction.',16,1); RETURN; END; "
+                       "BEGIN TRY BEGIN TRANSACTION; DECLARE @ListingID int,@Result int; "
+                       "DECLARE @Done TABLE (Position int IDENTITY, ListingID int NOT NULL); ");
+    for (StringList::const_iterator it = m_listQuery.begin(); it != m_listQuery.end(); ++it)
+        strSql += *it;
+    if (m_nResult)
     {
-        BSAssertFail();
-        return false;
-    }
-    GoodsList::iterator itGoods = m_listGoods.begin();
-    for (StringList::iterator it = m_listQuery.begin(); it != m_listQuery.end(); ++it, ++itGoods)
-    {
-        InterlockedIncrement(&g_lQueryCount);
-        DBParamList params;
-        OpenMarket_PushParams(&params, 1, -1);
-        // BUG(GS-231): the database error log gets the source file name as its line number.
-        if (!OpenMarket_Exec(*it, &params, "AQ_OpenMarket::DoWorkReceipt",
-                             (int)(INT_PTR)OPEN_MARKET_SOURCE_FILE, 571, NULL))
+        char szGold[OPEN_MARKET_SQL_SIZE];
+        if (FAILED(StringCchPrintfA(szGold, sizeof(szGold),
+                   "UPDATE dbo._Char SET RemainGold=RemainGold+(%I64d) WHERE CharID=%u "
+                   "AND RemainGold >= %I64d; "
+                   "IF @@ROWCOUNT<>1 RAISERROR('Open Market gold update failed.',16,1); ",
+                   m_nResult, m_dwCharID, m_nResult < 0 ? -m_nResult : 0)))
             return false;
-        GetSingleton_CLogBuilder()->LogOpenMarketGoods(0xA7, pPC, *itGoods);
+        strSql += szGold;
     }
-    if (!UpdateGold())
-    {
-        BSAssertFail();
+    strSql += "COMMIT TRANSACTION; END TRY BEGIN CATCH "
+              "IF XACT_STATE()<>0 ROLLBACK TRANSACTION; "
+              "DECLARE @MarketError nvarchar(2048); SET @MarketError=ERROR_MESSAGE(); "
+              "RAISERROR(N'%s',16,1,@MarketError); RETURN; END CATCH; "
+              "SELECT ListingID AS OldSroMarketCommitted FROM @Done ORDER BY Position;";
+
+    SQLHSTMT hStmt = CDatabase::AllocStmt(g_pShardDB->GetSession(), 0);
+    if (!hStmt)
         return false;
+    SQLINTEGER anListingIDs[255];
+    size_t nCount = 0;
+    InterlockedIncrement(&g_lQueryCount);
+    SQLRETURN nResult = SQLExecDirect(hStmt, (SQLCHAR*)strSql.c_str(), SQL_NTS);
+    while (SQL_SUCCEEDED(nResult))
+    {
+        SQLSMALLINT nColumns = 0;
+        nResult = SQLNumResultCols(hStmt, &nColumns);
+        if (!SQL_SUCCEEDED(nResult))
+            break;
+        if (nColumns == 1)
+        {
+            SQLCHAR szName[64] = { 0 };
+            nResult = SQLDescribeCol(hStmt, 1, szName, sizeof(szName), NULL, NULL, NULL, NULL, NULL);
+            if (!SQL_SUCCEEDED(nResult))
+                break;
+            if (strcmp((const char*)szName, "OldSroMarketCommitted") == 0)
+            {
+                while (SQL_SUCCEEDED(nResult = SQLFetch(hStmt)))
+                {
+                    SQLINTEGER nIndicator = 0;
+                    if (nCount == _countof(anListingIDs))
+                    {
+                        nResult = SQL_ERROR;
+                        break;
+                    }
+                    nResult = SQLGetData(hStmt, 1, SQL_C_SLONG, &anListingIDs[nCount],
+                                         sizeof(anListingIDs[nCount]), &nIndicator);
+                    if (!SQL_SUCCEEDED(nResult) || nIndicator == SQL_NULL_DATA)
+                    {
+                        nResult = SQL_ERROR;
+                        break;
+                    }
+                    ++nCount;
+                }
+                if (nResult != SQL_NO_DATA)
+                    break;
+            }
+        }
+        nResult = SQLMoreResults(hStmt);
     }
+    if (!SQL_SUCCEEDED(nResult) && nResult != SQL_NO_DATA)
+        CDatabase::HandleSQLError(nResult, hStmt, strSql.c_str());
+    SQLFreeHandle(SQL_HANDLE_STMT, hStmt);
+    if (nResult != SQL_NO_DATA || nCount != m_listGoods.size())
+        return false;
+
+    size_t nIndex = 0;
+    for (GoodsList::iterator it = m_listGoods.begin(); it != m_listGoods.end(); ++it)
+        (*it)->PersnalID = anListingIDs[nIndex++];
     return true;
 }
 
 bool AQ_OpenMarket::DoWorkCancle()
 {
-    CGObjPC* pPC = CGame::FindPCByCharID(m_dwCharID);
-    if (!pPC)
+    if (!DoWorkGoodsTransaction())
         return false;
-    if (m_listQuery.size() == 0)
+    for (GoodsList::iterator it = m_listGoods.begin(); it != m_listGoods.end(); ++it)
     {
-        BSAssertFail();
-        return true;
-    }
-    GoodsList::iterator itGoods = m_listGoods.begin();
-    for (StringList::iterator it = m_listQuery.begin(); it != m_listQuery.end(); ++it, ++itGoods)
-    {
-        InterlockedIncrement(&g_lQueryCount);
-        DBParamList params;
-        OpenMarket_PushParams(&params, 1, -1);
-        if (!OpenMarket_Exec(*it, &params, "AQ_OpenMarket::DoWorkCancle", 274, 282, NULL))
-            return false;
-        if (!SelectItemsWithInventory(*itGoods))
+        if (!SelectItemsWithInventory(*it))
         {
             BSAssertFail();
             return false;
         }
-        GetSingleton_CLogBuilder()->LogOpenMarketGoods(0xA4, pPC, *itGoods);
     }
     return true;
 }

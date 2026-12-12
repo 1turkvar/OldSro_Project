@@ -17,8 +17,8 @@ struct openmarket_goods;
 // The operations of an AQ_OpenMarket (m_nKind; COpenMarketMgr::PostAsyncQeury passes them).
 enum
 {
-    OPEN_MARKET_OP_INSERT       = 0,    // _OpenMarket_Insert per goods (DoWorkInsert)
-    OPEN_MARKET_OP_RECEIPT      = 1,    // _OpenMarket_Receipt (DoWorkReceipt)
+    OPEN_MARKET_OP_INSERT       = 0,    // transactional listing and fee
+    OPEN_MARKET_OP_RECEIPT      = 1,    // transactional claim and payout
     OPEN_MARKET_OP_CANCLE_2     = 2,    // _OpenMarket_Cancle (DoWorkCancle)
     OPEN_MARKET_OP_CANCLE_3     = 3,    // the same
     OPEN_MARKET_OP_SEARCH       = 4,    // SELECT TOP 500 of a group (LOADTARGET__OPEN_MARKET_SEARCH)
@@ -44,8 +44,7 @@ public:
     // sub_451FE0 (deleting vf00 0x455910): ReleaseId, then the members.
     virtual ~AQ_OpenMarket();                                               // 0
 
-    // AQ_OpenMarket::vf02 (0x452230): the values and the three lists (the goods and records
-    // are not released).
+    // AQ_OpenMarket::vf02 (0x452230): releases staged insert / receipt goods and clears job state.
     virtual void ReleaseId();                                               // 2
     // AQ_OpenMarket::vf06 (0x452270): the DoWork function of the kind; false (asserted) for
     // an unknown kind.
@@ -98,11 +97,8 @@ private:
     BOOL FillSelectItems(GoodsList* pGoods, BYTE byArg);
 
     // The DoWork functions of Execute.
-    // sub_452310 (__stdcall): every statement with two int outputs; the second is the
-    // PersnalID of the goods (item log 0xA3); then the gold of the player.
-    bool DoWorkInsert();
-    // sub_452F90 (__stdcall): every statement (item log 0xA7); then the gold of the player.
-    bool DoWorkReceipt();
+    // Runs the staged insert or receipt batch, including its gold delta, in one SQL transaction.
+    bool DoWorkGoodsTransaction();
     // sub_452630 (__stdcall): every statement, the items of the goods in the inventory (item
     // log 0xA4). True for no statements (asserted).
     bool DoWorkCancle();
@@ -131,13 +127,13 @@ private:
 
 public:
     int             m_nKind;        // +28 OPEN_MARKET_OP_*
-    DWORD           m_dw2C;         // +2C not set by this part
-    __int64         m_nResult;      // +30 the return value of a failed purchase
+    DWORD           m_dwRequesterObjectID; // +2C original player instance
+    __int64         m_nResult;      // +30 failed purchase result or staged insert / receipt gold delta
     StringList      m_listQuery;    // +38
     DWORD           m_dwSearchArg;  // +44 the argument of kind 4
     BYTE            m_bySelectArg;  // +48 the argument of kind 7
     DWORD           m_dwCharID;     // +4C the player
-    GoodsList       m_listGoods;    // +50 the goods of the statements (not owned)
+    GoodsList       m_listGoods;    // +50 owned for insert / receipt, borrowed by other jobs
     CDBRecordList   m_listRecord;   // +5C the selected CInstanceOpenMarket records
 };
 

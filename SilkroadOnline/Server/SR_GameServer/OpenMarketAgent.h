@@ -222,12 +222,9 @@ public:
     openmarket_goods* AddGoods(CGObjPC* pPC, const CInstanceOpenMarket* pRecord);
     // sub_478050 (player in eax; agent, goods pushed): UseCash (slot 27 of the player's
     // service of kind 11), the sell fee, RegDate now, EndDate now + 3 days + slot 30 of the
-    // service (seconds), status 0; the goods at the end of the list. Always 1.
-    BOOL RegisterGoods(CGObjPC* pPC, openmarket_goods* pGoods);
-    // sub_4781C0 (__stdcall; agent, goods, player): every goods of the request takes its item
-    // out of the inventory: JID, CharID, RegisterGoods, the item's ID64, serial, degree (and
-    // for an equipment its text); the item is popped and removed from the game. FALSE when a
-    // slot is empty (the goods before it stay registered).
+    // service (seconds) and status 0. The agent adopts the goods after SQL commit.
+    BOOL PrepareGoods(CGObjPC* pPC, openmarket_goods* pGoods);
+    // Collect listing data without removing inventory items or taking ownership of the goods.
     BOOL PutonGoods(GoodsList* pGoods, CGObjPC* pPC);
     // sub_478380 (player in eax; agent, PersnalID, list pushed): the goods with the PersnalID
     // (on sale or expired) gets the first free inventory slot and moves to pOut. 1, 0x700E
@@ -258,10 +255,7 @@ public:
     // sub_478DB0 (agent in eax, PersnalID in edx): the goods is released (not reset) and its
     // entry erased; 1, 0 when there is none.
     BOOL RemoveGoods(int nPersnalID);
-    // sub_478C60 (agent in eax, gold in ecx, PersnalID in edi, list pushed): a sold goods
-    // (status 1) gets status 0xFF, its price and deposit less the sell fee go to *pnGold and
-    // it goes to pOut (it stays in the list). 1, 0x701E when there is none or it has status
-    // 0xFF, 2 otherwise.
+    // Stage a sold listing once in pOut and add its payout without changing the agent's goods.
     WORD ReceiptGoods(DWORD dwPersnalID, __int64* pnGold, GoodsList* pOut);
     // Obj::FieldPtr_0x4 (0x478d40, agent in eax)
     GoodsList* GetGoodsList() { return &m_listGoods; }

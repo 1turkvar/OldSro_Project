@@ -7,6 +7,7 @@
 #include <strsafe.h>
 
 #include <algorithm>
+#include <limits.h>
 
 #include "BSLib/Util/DateTimeUtil.h"
 #include "BSLib/Util/TimeSpan.h"
@@ -191,12 +192,23 @@ void COpenMarketMgr::OnPutonGoodsReq(DWORD dwObjectID, CMsg* pMsg)
         }
         else
         {
-            BYTE byCount = pMsg->ReadForwardOnly<BYTE>();
+            const BYTE byCount = pMsg->GetUnreadSize() ? pMsg->ReadForwardOnly<BYTE>() : 0;
+            const size_t nEntrySize = sizeof(BYTE) + 3 * sizeof(int) + sizeof(__int64);
+            if (pPC->StateBlock()[4] || !byCount || pMsg->GetUnreadSize() != byCount * nEntrySize)
+            {
+                OnRequestFailed(pMsg, NULL, 0x7009, 0xB508, pPC);
+                return;
+            }
             if (byCount)
             {
                 for (int n = byCount; n; --n)
                 {
                     openmarket_goods* pGoods = OpenMarketGoods_Alloc();
+                    if (!pGoods)
+                    {
+                        OnRequestFailed(pMsg, &list, 2, 0xB508, pPC);
+                        return;
+                    }
                     pGoods->Reset();
                     pGoods->ReadPutonRequest(pMsg);
                     list.push_back(pGoods);
@@ -205,7 +217,7 @@ void COpenMarketMgr::OnPutonGoodsReq(DWORD dwObjectID, CMsg* pMsg)
                 if (wResult == 1)
                 {
                     COpenMarketAgent* pAgent = pPC->GetOpenMarketAgent();
-                    if (!pAgent->CalcFreeSlots(pPC))
+                    if (list.size() > pAgent->CalcFreeSlots(pPC))
                     {
                         wResult = 0x7017;
                     }
@@ -220,7 +232,7 @@ void COpenMarketMgr::OnPutonGoodsReq(DWORD dwObjectID, CMsg* pMsg)
                             if (!pAgent->PutonGoods(&list, pPC))
                             {
                                 LogPrintf(0x2000000,
-                                          "##%s %d##Pop item from inventory is failed. Requester "
+                                          "##%s %d##Preparing Open Market listing failed. Requester "
                                           "will be logout! [CharDBID : %I64d",
                                           "COpenMarketMgr::OnPutonGoodsReq", 916,
                                           pPC->GetCharID64());
@@ -228,8 +240,6 @@ void COpenMarketMgr::OnPutonGoodsReq(DWORD dwObjectID, CMsg* pMsg)
                             }
                             else
                             {
-                                pPC->ChangeGold(-nFee, 0x2B, 1, 0);
-                                pPC->ClearRecordDirty(3);
                                 wResult = PostAsyncQeury(pPC, &list, OPEN_MARKET_OP_INSERT, 0);
                                 if (wResult == 1)
                                     return;
@@ -240,8 +250,6 @@ void COpenMarketMgr::OnPutonGoodsReq(DWORD dwObjectID, CMsg* pMsg)
             }
         }
     }
-    // BUG(GS-332): goods PutonGoods already registered in the agent are released here as well.
-    // BUG(GS-330): without the requester pPC is NULL and error 2 disconnects it.
     OnRequestFailed(pMsg, &list, wResult, 0xB508, pPC);
 }
 
@@ -254,14 +262,20 @@ void COpenMarketMgr::OnPutoutGoodsReq(DWORD dwObjectID, CMsg* pMsg)
     CGObjPC* pPC = (CGObjPC*)CGame::FindObjectByID(dwObjectID);
     if (pPC)
     {
-        if (!OpenMarket_IsInMode(pPC, "COpenMarketMgr::OnPutoutGoodsReq", 993))
+        if (!OpenMarket_IsInMode(pPC, "COpenMarketMgr::OnPutoutGoodsReq", 993) ||
+            pPC->StateBlock()[4])
         {
             wResult = 0x7009;
         }
-        else
+        else if (pMsg->GetUnreadSize())
         {
             int nOperation;
             pMsg->Read(byMode);
+            if (byMode > 1 || pMsg->GetUnreadSize() != (byMode ? sizeof(dwPersnalID) : 0))
+            {
+                OnRequestFailed(pMsg, NULL, wResult, 0xB509, pPC);
+                return;
+            }
             COpenMarketAgent* pAgent = pPC->GetOpenMarketAgent();
             if (byMode == 1)
             {
@@ -291,8 +305,7 @@ void COpenMarketMgr::OnPutoutGoodsReq(DWORD dwObjectID, CMsg* pMsg)
             }
         }
     }
-    // BUG(GS-330): without the requester pPC is NULL and error 2 disconnects it.
-    OnRequestFailed(pMsg, &list, wResult, 0xB509, pPC);
+    OnRequestFailed(pMsg, NULL, wResult, 0xB509, pPC);
 }
 
 void COpenMarketMgr::OnPurchaseGoodsReq(DWORD dwObjectID, CMsg* pMsg)
@@ -355,7 +368,6 @@ void COpenMarketMgr::OnPurchaseGoodsReq(DWORD dwObjectID, CMsg* pMsg)
             }
         }
     }
-    // BUG(GS-330): without the requester pPC is NULL and error 2 disconnects it.
     OnRequestFailed(pMsg, NULL, wResult, 0xB50A, pPC);
 }
 
@@ -425,7 +437,6 @@ void COpenMarketMgr::OnSearchReq(DWORD dwObjectID, CMsg* pMsg)
             }
         }
     }
-    // BUG(GS-330): without the requester pPC is NULL and error 2 disconnects it.
     OnRequestFailed(pMsg, &list, wResult, 0xB50C, pPC);
 }
 
@@ -441,7 +452,6 @@ void COpenMarketMgr::OnSelectGoodsReq(DWORD dwObjectID, CMsg* pMsg)
             return;
         BSAssertFail();
     }
-    // BUG(GS-330): without the requester pPC is NULL and error 2 disconnects it.
     OnRequestFailed(pMsg, NULL, wResult, 0xB50E, pPC);
 }
 
@@ -504,13 +514,12 @@ void COpenMarketMgr::OnGoodsDetailDataReq(DWORD dwObjectID, CMsg* pMsg)
             }
         }
     }
-    // BUG(GS-330): without the requester pPC is NULL and error 2 disconnects it.
     OnRequestFailed(pMsg, NULL, wResult, 0xB506, pPC);
 }
 
 void COpenMarketMgr::OnReceiptReq(DWORD dwObjectID, CMsg* pMsg)
 {
-    WORD wResult = 2;
+    WORD wResult = 0x701E;
     GoodsList list;
     CGObjPC* pPC = (CGObjPC*)CGame::FindObjectByID(dwObjectID);
     if (pPC)
@@ -521,36 +530,31 @@ void COpenMarketMgr::OnReceiptReq(DWORD dwObjectID, CMsg* pMsg)
         }
         else
         {
-            GObj_Cast(pPC)->BackupData(0x80, 0);
-            pPC->vf426();
-            BYTE byCount = pMsg->ReadForwardOnly<BYTE>();
-            COpenMarketAgent* pAgent = pPC->GetOpenMarketAgent();
-            DWORD dwPersnalID = 0;
-            __int64 nGold = 0;
-            if (byCount)
+            const BYTE byCount = pMsg->GetUnreadSize() ? pMsg->ReadForwardOnly<BYTE>() : 0;
+            if (pPC->StateBlock()[4] || !byCount || pMsg->GetUnreadSize() != byCount * sizeof(DWORD))
             {
-                BYTE byIndex = 0;
-                do
-                {
-                    pMsg->Read(dwPersnalID);
-                    // BUG(GS-333): goods received before a failing one keep status 0xFF unpaid.
-                    wResult = pAgent->ReceiptGoods(dwPersnalID, &nGold, &list);
-                    if (wResult != 1)
-                        break;
-                    ++byIndex;
-                } while (byIndex < byCount);
+                OnRequestFailed(pMsg, NULL, 0x701E, 0xB50B, pPC);
+                return;
+            }
+            COpenMarketAgent* pAgent = pPC->GetOpenMarketAgent();
+            __int64 nGold = 0;
+            for (unsigned int i = 0; i < byCount; ++i)
+            {
+                const DWORD dwPersnalID = pMsg->ReadForwardOnly<DWORD>();
+                wResult = pAgent->ReceiptGoods(dwPersnalID, &nGold, &list);
+                if (wResult != 1)
+                    break;
+            }
+            if (wResult == 1)
+            {
+                GObj_Cast(pPC)->BackupData(0x80, 0);
+                pPC->vf426();
+                wResult = PostAsyncQeury(pPC, &list, OPEN_MARKET_OP_RECEIPT, 0);
                 if (wResult == 1)
-                {
-                    pPC->ChangeGold(nGold, 0x2D, 1, 0);
-                    pPC->ClearRecordDirty(3);
-                    wResult = PostAsyncQeury(pPC, &list, OPEN_MARKET_OP_RECEIPT, 0);
-                    if (wResult == 1)
-                        return;
-                }
+                    return;
             }
         }
     }
-    // BUG(GS-330): without the requester pPC is NULL and error 2 disconnects it.
     OnRequestFailed(pMsg, NULL, wResult, 0xB50B, pPC);
 }
 
@@ -651,7 +655,7 @@ WORD COpenMarketMgr::CheckSetFeePayable(GoodsList* pGoods, CGObjPC* pPC, __int64
     {
         openmarket_goods* pEntry = *it;
         pEntry->Deposit = CalcSetFee(pEntry->Price);
-        if (pEntry->Deposit == -1)
+        if (pEntry->Deposit < 0 || pEntry->Deposit > _I64_MAX - *pnFee)
         {
             LogPrintf(0x2000001, "##%s %d## Fail to get Open market goods set fee! [Price : %I64d]",
                       "COpenMarketMgr::CheckSetFeePayable", 1690, pEntry->Price);
@@ -670,14 +674,16 @@ WORD COpenMarketMgr::CheckSetFeePayable(GoodsList* pGoods, CGObjPC* pPC, __int64
 WORD COpenMarketMgr::CheckPutonItemList(GoodsList* pGoods, CGObjPC* pPC)
 {
     CGStorage* pInventory = (CGStorage*)pPC->GetInventory();
+    bool abSeenSlot[256] = { false };
     for (GoodsList::iterator it = pGoods->begin(); it != pGoods->end(); ++it)
     {
         openmarket_goods* pEntry = *it;
         if (!pEntry)
             return 3;
         BYTE bySlot = pEntry->m_bySlot;
-        if ((int)bySlot >= pInventory->m_nSize)
+        if ((int)bySlot >= pInventory->m_nSize || abSeenSlot[bySlot])
             return 0x700F;
+        abSeenSlot[bySlot] = true;
         CGItem* pItem = pInventory->GetItem(bySlot);
         if (!pItem)
         {
@@ -720,12 +726,11 @@ WORD COpenMarketMgr::CheckPutonItemList(GoodsList* pGoods, CGObjPC* pPC)
         }
         else if (GObj_Cast(pItem)->IsExpendables() && pEntry->SellCnt != (int)(WORD)pItem->GetStockCount())
         {
-            // BUG(GS-352): the arguments do not follow the format (the CharID is read as %s).
             LogPrintf(0x2000001,
                       "##%s %d## Invalid stock count used! : CharID[%I64d] Slot[%d] RefItemID[%d] "
                       "Recv Count[%d] Stock Count[%d]",
-                      pPC->GetCharID64(), pEntry->RefItemID, pEntry->SellCnt,
-                      (int)(WORD)pItem->GetStockCount(), "COpenMarketMgr::CheckPutonItemList", 1981);
+                      "COpenMarketMgr::CheckPutonItemList", 1981, pPC->GetCharID64(), bySlot,
+                      pEntry->RefItemID, pEntry->SellCnt, (int)(WORD)pItem->GetStockCount());
             return 0x7018;
         }
     }
@@ -929,17 +934,21 @@ WORD COpenMarketMgr::PostAsyncQeury(CGObjPC* pPC, GoodsList* pGoods, int nOperat
 {
     DWORD dwCharID = pPC->GetCharID();
     AQ_OpenMarket* pJob = AQ_OpenMarket::Alloc();
-    if (!pJob->Init(pGoods, nOperation, dwCharID, dwArg))
+    if (!pJob || !pJob->Init(pGoods, nOperation, dwCharID, dwArg))
     {
-        pJob->ReturnToPool();
+        if (pJob)
+            pJob->ReturnToPool();
         LogPrintf(0x2000000,
                   "##%s %d##AQ Initializing is failed. Requester will be logout! [OPERATION : %d] "
                   "[CharDBID : %d]",
                   "COpenMarketMgr::PostAsyncQeury", 2187, nOperation, dwCharID);
         return 2;
     }
+    const bool bWasPending = pPC->StateBlock()[4] != 0;
     if (GameDBJob_Post(pJob, 1) != 1)
     {
+        if (!bWasPending && pPC->StateBlock()[4])
+            pPC->SetAsyncQueryPending(0);
         LogPrintf(0x2000000,
                   "##%s %d##Open market AQ posting is failed. Requester will be logout! "
                   "[OPERATION : %d] [CharDBID : %d]",
@@ -962,7 +971,7 @@ void COpenMarketMgr::OnQueryDone(AQ_OpenMarket* pJob, BOOL bSucceeded)
 void COpenMarketMgr::AsyncQuerySucceeded(AQ_OpenMarket* pJob)
 {
     CGObjPC* pPC = CGame::FindPCByCharID(pJob->m_dwCharID);
-    if (!pPC)
+    if (!pPC || pPC->GetObjectID() != pJob->m_dwRequesterObjectID)
     {
         LogPrintf(0x2000000, "##%s %d## Requester is offline. [CharID: %d]",
                   "COpenMarketMgr::AsyncQuerySucceeded", 2237, pJob->m_dwCharID);
@@ -971,33 +980,84 @@ void COpenMarketMgr::AsyncQuerySucceeded(AQ_OpenMarket* pJob)
     GoodsList* pGoods = &pJob->m_listGoods;
     CGStorage* pInventory = (CGStorage*)pPC->GetInventory();
     BYTE byResult = 1;
+    const __int64 nGold = pPC->GetRecord()->RemainGold;
+    if (!pGoods->empty() &&
+        ((pJob->m_nKind == OPEN_MARKET_OP_INSERT && nGold < -pJob->m_nResult) ||
+         (pJob->m_nKind == OPEN_MARKET_OP_RECEIPT && nGold > _I64_MAX - pJob->m_nResult)))
+    {
+        pPC->Disconnect(4);
+        return;
+    }
     switch (pJob->m_nKind)
     {
     case OPEN_MARKET_OP_INSERT:
         {
+            if (pGoods->empty())
+                return;
+            for (GoodsList::const_iterator it = pGoods->begin(); it != pGoods->end(); ++it)
+            {
+                const openmarket_goods* pEntry = *it;
+                CGItem* pItem = pInventory->GetItem(pEntry->m_bySlot);
+                if (!pItem || GObj_Cast(pItem)->GetID64() != pEntry->ItemID)
+                {
+                    pPC->Disconnect(4);
+                    return;
+                }
+            }
             CMsg* pMsg = pPC->AllocClientMsg(0xB508);
             pMsg->Write(byResult);
             WriteGoodsList(pMsg, 0xB508, pGoods, NULL);
+            for (GoodsList::const_iterator it = pGoods->begin(); it != pGoods->end(); ++it)
+            {
+                GetSingleton_CLogBuilder()->LogOpenMarketGoods(0xA3, pPC, *it);
+                CGItem* pItem = pInventory->PopItem((*it)->m_bySlot);
+                GetSingleton_CGame()->RemoveObject((CGObj*)pItem);
+            }
+            GoodsList* pAgentGoods = pPC->GetOpenMarketAgent()->GetGoodsList();
+            pAgentGoods->splice(pAgentGoods->end(), *pGoods);
+            if (pJob->m_nResult)
+            {
+                pPC->ChangeGold(pJob->m_nResult, 0x2B, 1, 0);
+                pPC->ClearRecordDirty(3);
+            }
             pPC->SendClientMsg(pMsg);
         }
         break;
     case OPEN_MARKET_OP_RECEIPT:
         {
+            if (pGoods->empty())
+                return;
             CMsg* pMsg = pPC->AllocClientMsg(0xB50B);
             pMsg->Write(byResult);
             WriteGoodsList(pMsg, 0xB50B, pGoods, NULL);
-            pPC->SendClientMsg(pMsg);
+            if (pJob->m_nResult)
+            {
+                pPC->ChangeGold(pJob->m_nResult, 0x2D, 1, 0);
+                pPC->ClearRecordDirty(3);
+            }
             for (GoodsList::iterator it = pGoods->begin(); it != pGoods->end(); ++it)
             {
-                if (!pPC->GetOpenMarketAgent()->RemoveGoods((*it)->PersnalID))
-                    BSAssertFail();
+                GetSingleton_CLogBuilder()->LogOpenMarketGoods(0xA7, pPC, *it);
+                pPC->GetOpenMarketAgent()->RemoveGoods((*it)->PersnalID);
+                OpenMarketGoods_Release(&*it);
             }
+            pGoods->clear();
+            pPC->SendClientMsg(pMsg);
         }
         break;
     case OPEN_MARKET_OP_CANCLE_2:
     case OPEN_MARKET_OP_CANCLE_3:
         {
-            pInventory->CountEmptySlot(13, -1);
+            if (pGoods->empty())
+                return;
+            for (GoodsList::const_iterator it = pGoods->begin(); it != pGoods->end(); ++it)
+            {
+                if ((*it)->m_listItem.empty() || pInventory->GetItem((*it)->m_bySlot))
+                {
+                    pPC->Disconnect(4);
+                    return;
+                }
+            }
             CMsg* pMsg = pPC->AllocClientMsg(0xB509);
             pMsg->Write(byResult);
             for (GoodsList::iterator it = pGoods->begin(); it != pGoods->end(); ++it)
@@ -1012,16 +1072,33 @@ void COpenMarketMgr::AsyncQuerySucceeded(AQ_OpenMarket* pJob)
                 }
                 pEntry->m_listItem.clear();
                 pItem->SetOwner(GObj_Cast(pPC));
-                // The item made here stays alive when it cannot be placed.
-                if (pInventory->GetItem(pEntry->m_bySlot) ||
-                    !pInventory->PutItem(pEntry->m_bySlot, pItem))
+                if (!pInventory->PutItem(pEntry->m_bySlot, pItem))
                 {
+                    GetSingleton_CGame()->RemoveObject((CGObj*)pItem);
                     g_pBSNet->ReleaseMsg(pMsg);
                     pPC->Disconnect(4);
                     return;
                 }
+                if (GObj_Cast(pItem)->IsContainerSummonerItem() == 1 && !pEntry->m_listCOS.empty())
+                {
+                    CInstanceCOS* pCOS = (CInstanceCOS*)pEntry->m_listCOS.front();
+                    pCOS->ResolveRefObj();
+                    ((CGItemCOSSummoner*)pItem)->SetEngagedCOS(pCOS);
+                    pEntry->m_listCOS.clear();
+                }
             }
             WriteGoodsList(pMsg, 0xB509, pGoods, pPC);
+            for (GoodsList::iterator it = pGoods->begin(); it != pGoods->end(); ++it)
+            {
+                openmarket_goods* pEntry = *it;
+                openmarket_goods* pCached = pPC->GetOpenMarketAgent()->FindGoods(pEntry->PersnalID);
+                if (pCached)
+                    GetSingleton_CLogBuilder()->LogOpenMarketGoods(0xA4, pPC, pCached);
+                pPC->GetOpenMarketAgent()->RemoveGoods(pEntry->PersnalID);
+                pEntry->Reset();
+                OpenMarketGoods_Release(&*it);
+            }
+            pGoods->clear();
             pPC->SendClientMsg(pMsg);
         }
         break;
@@ -1188,7 +1265,7 @@ void COpenMarketMgr::AsyncQuerySucceeded(AQ_OpenMarket* pJob)
 void COpenMarketMgr::AsyncQueryFailed(AQ_OpenMarket* pJob)
 {
     CGObjPC* pPC = CGame::FindPCByCharID(pJob->m_dwCharID);
-    if (!pPC)
+    if (!pPC || pPC->GetObjectID() != pJob->m_dwRequesterObjectID)
     {
         LogPrintf(0x2000000, "##%s %d## Requester is offline. [CharID: %d]",
                   "COpenMarketMgr::AsyncQueryFailed", 2676, pJob->m_dwCharID);
@@ -1260,12 +1337,11 @@ void COpenMarketMgr::OnRequestFailed(CMsg* pMsg, GoodsList* pGoods, WORD wError,
     if (pGoods)
     {
         for (GoodsList::iterator it = pGoods->begin(); it != pGoods->end(); ++it)
-        {
-            openmarket_goods* pEntry = *it;
-            if (pEntry)
-                OpenMarketGoods_Release(&pEntry);
-        }
+            OpenMarketGoods_Release(&*it);
+        pGoods->clear();
     }
+    if (!pPC)
+        return;
     if (wError == 2 || wError == 0x7018 || wError == 0x701D)
         pPC->Disconnect(4);
     else
