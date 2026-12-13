@@ -45,6 +45,8 @@ Bu dosya, `OldSro_Project` çalışma alanında üretilecek tüm kod, analiz, ya
 
 ## 4. `OldSro_Project` Hedef Ortam ve Kod Tarzı
 
+- **Kaynak akışını izle.** Değişiklikten önce gerçek giriş noktasını, çağıranları ve sonucun uygulandığı yeri bul. İlgili sınıfları, mesaj kayıtlarını ve bağımlılıkları kontrol et. Aynı işi yapan mevcut proje kodunu yeniden kullan.
+- **Önce arayüzü netleştir.** Uygulamaya geçmeden önce girdileri, dönüş değerlerini, hata durumlarını ve nesne sahipliğinin ne zaman devredildiğini belirle. Paylaşılan yapılarda alan boyutlarını ve sırasını, asenkron işlerde isteği başlatan oturum ile sonucu alan oturumun eşleşmesini doğrula. Kapsam dışındaki çağıranların mevcut davranışını koru.
 - **Derleyici ve Standart:** `OldSro_Project`, **x86 / VC++ 2005 SP1 (`toolchain\msvc8sp1`)** ve Ninja (`build.cmd`) ile derlenir.
   - **C++03/98 kurallarına uyulur:** `auto` (tip çıkarımı), `constexpr`, `nullptr`, range-based `for`, lambda gibi C++11+ sözdizimleri **kullanılmaz** (`NULL`, sabit `enum`/`const`, klasik iteratörler kullanılır).
 - **Mevcut mimariye uyum:** Yeni eklenen veya değiştirilen kod, komşu dosyaların adlandırma (`CIF*`, `CNIF*`, `CAlchemy*`, `CGObj*`), bellek havuzu (`MemCacheAlloc` / `MemCacheFree`) ve mesaj haritası (`BEGIN_MSGMAP` / `MSGMAP_ENTRY`) düzeniyle birebir uyumlu olmalıdır.
@@ -60,12 +62,15 @@ Teslim edilen her kod şu kapıdan eksiksiz geçmelidir:
 - Kullanılan her sembol tanımlıdır veya bilinen bir başlık/kütüphaneden gelir; gereken tüm `#include` satırları eksiksizdir.
 - Kod blokları içinde `...`, `// TODO`, `// devamı aynı şekilde`, `"gerisi benzer"` gibi kısaltmalar veya eksik bırakılmış dallar bulunmaz.
 - Dosyalar bölünmez, tam yazılır; var olan dosyalarda yalnızca ilgili değişiklikler temiz ve eksiksiz uygulanır.
+- Değişikliği normal giriş noktasından sonuca kadar tamamla. Gereken başlık, uygulama, mesaj kaydı, kaynak dosyası ve derleme hedefinin birbirine bağlı olduğunu kontrol et. Örneğin yeni bir pencere için açma komutundan başlayarak olayların doğru işleyiciye ulaştığını ve kapanışta kaynakların bırakıldığını doğrula.
 - Ortamda derleyici mevcutsa (`build.cmd FAST=1 client` veya ilgili hedef) mutlaka çalıştırılır ve derleme sonucu doğrudan raporlanır.
+- Beklenen sonucu tanımla ve değişen davranışı normal kullanımda ve ilgili hata yollarında sınayıp beklenenle karşılaştır. Hata düzeltmesinde ilk hatayı tetikleyen koşulu da dene. Testte sorun çıkarsa kapsam içinde düzeltip aynı kontrolü yeniden çalıştır.
 
 ---
 
 ## 6. Teknik Kontrol Listeleri
 
+- **Yarıda kalan ve tekrarlanan işlemler.** Birden fazla kaydı değiştiren işlemlerde ara adım başarısız olduğunda tutarlılığın korunduğunu kontrol et. Altın, eşya veya ödül aktarımında aynı isteğin ya da asenkron sonucun tekrar işlenmesinin ikinci bir aktarım üretmediğini sına.
 - **Bellek ve Yaşam Süresi:** Null/geçersiz pointer kontrolleri yapılır; döngü ve dizi sınırları korunur; `MemCacheAlloc` / `new` ile ayrılan bellekler tüm çıkış yollarında serbest bırakılır.
 - **Arayüz (`CIFWnd` / `CNIFWnd`):** Oluşturulan alt kontroller, timer'lar (`KillTimer`) ve pencere kapatma (`CloseWindow` / `SetVisible(0)`) yolları temizlenir; mesaj haritası ID'leri `.txt`/`.2dt` düzeniyle eşleştirilir.
 - **Hook ve Yamalar:** Orijinal baytlar/durum korunur, başarısız başlangıç ve normal kapanış aynı temizlik yolunu paylaşır.
@@ -78,6 +83,7 @@ Teslim edilen her kod şu kapıdan eksiksiz geçmelidir:
 - Kod değişikliği sonrası kısa kapanış durumu verilir:
   - **Değiştirilen/eklenen dosyalar**
   - **Derleme durumu** (komut ve sonuç)
+  - **Test sonucu** (sınanan koşul, beklenen ve gözlenen davranış). Kaynak incelemesi, çevrimdışı test ve canlı oyun sonuçlarını ayrı belirt. Doğrulanamayan bir adım varsa engeli ve kalan kontrolü yaz.
   - **İlk kontrol edilecekler** (olası hata noktaları)
   - **Canlı oyunda doğrulanacaklar**
 
