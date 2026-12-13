@@ -642,6 +642,35 @@ void CRefDropData::GenerateMonsterDrops(const RefObjChar* pMonster, RefMagicOptT
     }
 }
 
+// Count the accepted values of the original inclusive draw (0 .. 999999).
+static DWORD RefItemDrop_RowWeight(const RefDropItemGroupRow* pRow)
+{
+    if (!pRow || !(pRow->SelectRatio >= 0.0f))
+        return 0;
+    if (pRow->SelectRatio >= 1.0f)
+        return 1000000;
+    return (DWORD)(pRow->SelectRatio * 1000000.0) + 1;
+}
+
+// Draw directly from the accepted rows instead of retrying rejected rolls.
+// Four 15-bit VC8 draws cover even a full x86 vector of million-weight rows.
+static size_t RefItemDrop_PickRow(const std::vector<RefDropItemGroupRow*>& vecGroup,
+                                  unsigned __int64 nTotal)
+{
+    unsigned __int64 nDraw = 0;
+    for (int i = 0; i < 4; ++i)
+        nDraw = (nDraw << 15) | (unsigned int)rand();
+    nDraw %= nTotal;
+    for (size_t i = 0; i < vecGroup.size(); ++i)
+    {
+        const DWORD dwWeight = RefItemDrop_RowWeight(vecGroup[i]);
+        if (nDraw < dwWeight)
+            return i;
+        nDraw -= dwWeight;
+    }
+    return vecGroup.size();
+}
+
 // sub_724E30
 void CRefDropData::AddRndItemDrops(RefMagicOptTables* pTables, CDBTable* pItemTable,
                                    const RefObjChar* pMonster, CDBRecordList* pList,
@@ -649,12 +678,10 @@ void CRefDropData::AddRndItemDrops(RefMagicOptTables* pTables, CDBTable* pItemTa
 {
     const RefObjRndDropVector& vecDrop = pMonster->m_vecAssignedItemRndDrop;
     unsigned int nEntries = (unsigned int)vecDrop.size();
-    // The items still to draw of the previous entry (0 after its loop) count to the limit.
-    int nLeft = 0;
     for (unsigned int nEntry = 0; nEntry < nEntries; ++nEntry)
     {
         const RefMonsterAssignedItemRndDropEntry& entry = vecDrop.at(nEntry);
-        if ((unsigned int)(nLeft + (int)pList->size()) >= nMax)
+        if (pList->size() >= nMax)
         {
             LogPrintf(0x1000000,
                       "Mob inventory is full. Assigned monster item setting was bypass! (%s)",
@@ -667,8 +694,13 @@ void CRefDropData::AddRndItemDrops(RefMagicOptTables* pTables, CDBTable* pItemTa
         if (entry.f24 * 1000000.0 < (double)dwDraw)
             continue;
 
-        int nMin = entry.DropAmountMin;
-        nLeft = nMin + abs(rand()) % (entry.DropAmountMax - nMin + 1);
+        const int nMin = entry.DropAmountMin;
+        if (entry.DropAmountMax < nMin)
+            continue;
+        const unsigned int nRequested = nMin + rand() % (entry.DropAmountMax - nMin + 1);
+        unsigned int nLeft = (std::min)(nRequested, nMax - (unsigned int)pList->size());
+        if (!nLeft)
+            continue;
         std::vector<RefDropItemGroupRow*> vecGroup;
         if (!CReferenceData::GetInstance()->GetDropItemGroup(entry.ItemGroupID, vecGroup))
         {
@@ -677,43 +709,45 @@ void CRefDropData::AddRndItemDrops(RefMagicOptTables* pTables, CDBTable* pItemTa
             BSAssertFail();
             return;
         }
-        // The indices of the rows not drawn yet (all of them; rows of a b20 1 entry go out
-        // when drawn).
-        std::vector<BYTE> vecIndex(vecGroup.size(), 0);
-        for (unsigned int i = 0; i < vecGroup.size(); ++i)
-            vecIndex.at(i) = (BYTE)i;
-        // BUG(GS-3130): the draws repeat until nLeft items passed SelectRatio: rows that never
-        // pass loop forever, and a b20 entry divides by zero once every row was drawn.
-        while (nLeft > 0)
+        // GetDropItemGroup copied the pointer vector. Only this draw consumes rows.
+        unsigned __int64 nTotal = 0;
+        for (size_t i = 0; i < vecGroup.size(); ++i)
+            nTotal += RefItemDrop_RowWeight(vecGroup[i]);
+        while (nLeft && nTotal)
         {
-            unsigned int nPick = (DWORD)abs(rand()) % (DWORD)vecIndex.size();
-            unsigned int nRow = vecIndex.at(nPick);
-            g_nRandLow = rand();
-            g_nRandHigh = rand();
-            DWORD dwRowDraw = ((DWORD)g_nRandLow | (DWORD)(g_nRandHigh << 15)) % 1000000;
-            if (dwRowDraw > (DWORD)(__int64)(vecGroup.at(nRow)->SelectRatio * 1000000.0))
-                continue;
-            if (entry.b20 == 1)
-                vecIndex.erase(std::find(vecIndex.begin(), vecIndex.end(), (BYTE)nRow));
-            const RefDropItemGroupRow* pRow = vecGroup.at(nRow);
+            const size_t nRow = RefItemDrop_PickRow(vecGroup, nTotal);
+            if (nRow == vecGroup.size())
+                break;
+            const RefDropItemGroupRow* pRow = vecGroup[nRow];
             const RefObjCommon* pObj =
                 CReferenceData::GetInstance()->FindRefObj((int)pRow->RefItemID);
-            if (!pObj)
+            CInstanceItem* pItem = NULL;
+            if (pObj)
             {
-                BSAssertFail();
-                continue;
+                pItem = (CInstanceItem*)pItemTable->CreateRecord();
+                if (!pItem)
+                    return;
+                pItem->InitData();
+                DBRecord_SetColumn(pItem, CInstanceItem::s_TableInfo, pItem->RefItemID, pObj->ID, 0);
+                if (RefItemDrop_IsEquip(pObj->TypeID) &&
+                    !ItemVariance_Init(NULL, pItem, (const RefObjItem*)pObj))
+                {
+                    pItemTable->FreeRecord(pItem);
+                    pItem = NULL;
+                }
             }
-            CInstanceItem* pItem = (CInstanceItem*)pItemTable->CreateRecord();
-            pItem->InitData();
-            DBRecord_SetColumn(pItem, CInstanceItem::s_TableInfo, pItem->RefItemID, pObj->ID, 0);
+            // Failed candidates must also leave repeatable groups to guarantee progress.
+            if (entry.b20 == 1 || !pItem)
+            {
+                nTotal -= RefItemDrop_RowWeight(pRow);
+                vecGroup[nRow] = vecGroup.back();
+                vecGroup.pop_back();
+            }
+            if (!pItem)
+                continue;
             WORD wTypeID = pObj->TypeID;
             if (RefItemDrop_IsEquip(wTypeID))
             {
-                if (!ItemVariance_Init(NULL, pItem, (const RefObjItem*)pObj))
-                {
-                    pItemTable->FreeRecord(pItem);
-                    continue;
-                }
                 CReferenceData::RefMagicOptGroupVector vecMagic;
                 if (CReferenceData::GetInstance()->GetMagicOptGroup(pRow->RefMagicGroupID,
                                                                      vecMagic) == TRUE)

@@ -21,6 +21,7 @@
 
 | Bileşen | Hata | Durum ve çözüm tarihi | Doğrulama |
 | --- | --- | --- | --- |
+| GameServer · Rastgele drop | Astra `A01` kapasite aşımı, `A02` (`GS-3130`) aday tükenmesi ve süresiz seçim, `A05` büyük grup indeks çakışması | **Çözüldü · 2026-12-13** | GameServer derlendi. 26 çevrimdışı C++ senaryosu ve 768 indeks kontrolü geçti. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Drop_A01_A02_A05.md) |
 | GameServer · Open Market | `GS-330`–`GS-333` — Eksik istek sahibi ve kayıt, erken kayıt devri, yarım kalan ilan verme, geri çekme ve tahsilat | **Çözüldü · 2026-12-12** | GameServer derlendi. 12 çevrimdışı C++ ve 12 yerel SQL Server senaryosu geçti. Canlı test bekliyor. [FixReport](FixReport/2026-12-12_Open_Market_GS330_GS333_Duzeltmesi.md) |
 | GameServer · Exchange | `GS-371`, `GS-373` — Bellek içi kısmi aktarım, SQL’de kısmi eşya/altın kaydı ve taraf dışı kapatma isteğinde takas kaydının silinmesi | **Çözüldü · 2026-12-12** | GameServer derlendi. 18 çevrimdışı C++ ve 9 yerel SQL Server senaryosu geçti. Canlı takas ve yeniden giriş doğrulaması bekliyor. [FixReport](FixReport/2026-12-12_Exchange_GS371_GS373_Duzeltmesi.md) |
 | AgentServer / ShardManager | IWA karakter lobisi bağlantı kesme açığı | **Çözüldü · 2026-12-12** | 37 çevrimdışı kontrol geçti. AgentServer ve ShardManager `BinOut` kopyaları doğrulandı. Canlı test bekliyor. [FixReport](FixReport/2026-12-12_IWA_Cikis_Oturumu_Duzeltmesi.md) |
