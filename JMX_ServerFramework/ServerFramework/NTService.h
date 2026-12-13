@@ -24,7 +24,7 @@ extern HANDLE g_hServiceEventLog;
 NTSERVICE_COMMAND NTService_ParseCommandLine(char* pszCmdLine, std::vector<char*>* pArgs);
 
 // NTService_HandleCommandLine (0x454190): runs the command of g_ServerGlobals.szCommandLine.
-// 1 after dispatching or installing, -1 otherwise (also after a successful uninstall).
+// 1 after dispatching, installing or uninstalling successfully, -1 on failure.
 int NTService_HandleCommandLine();
 
 // NTService_ServiceMainLoop (0x453f60): ServiceMain. Log lines go to the event log; the

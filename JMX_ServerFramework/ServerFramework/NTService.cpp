@@ -190,8 +190,6 @@ static int InstallService(const char* pszAccount, const char* pszPassword)
     return 1;
 }
 
-// BUG(FWAPP-016): a failed DeleteService leaks both handles, and the successful uninstall
-// returns -1 like the failures.
 static int UninstallService()
 {
     SC_HANDLE hManager = OpenSCManagerA(NULL, NULL, SC_MANAGER_ALL_ACCESS);
@@ -219,10 +217,13 @@ static int UninstallService()
     }
     if (!DeleteService(hService))
     {
+        DWORD error = GetLastError();
+        CloseServiceHandle(hService);
+        CloseServiceHandle(hManager);
         char szText[MAX_PATH];
         if (StringCchPrintfA(szText, MAX_PATH,
                              "cannot uninstall service : cannot delete service : 0x%x",
-                             GetLastError()))
+                             error))
         {
             BSAssertFail();
             return -1;
@@ -231,7 +232,8 @@ static int UninstallService()
     }
     CloseServiceHandle(hService);
     CloseServiceHandle(hManager);
-    return ServiceMessage("service uninstalled successfully");
+    MessageBoxA(NULL, "service uninstalled successfully", g_ServerGlobals.szServiceName, 0);
+    return 1;
 }
 
 int NTService_HandleCommandLine()

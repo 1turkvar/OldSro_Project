@@ -194,7 +194,7 @@ struct RefObjItemLinkTables
     // "rewrite helper" where the original has no function of its own.
     // RefObjItem_ParseDataStreams (0x655fa0): the "[TAG:...],[TAG:...]" parameter of a 3/3/13/14
     // or 3/3/13/15 item into the link tables (tags UIU1 USU1 PSU1 UIL1 USL1 UQL1 BFI1 BCS1).
-    void ParseDataStreams(const std::string& strDesc);      // 0x655FA0
+    bool ParseDataStreams(const std::string& strDesc, DWORD itemID);      // 0x655FA0
 };
 
 C_ASSERT(sizeof(RefObjItemLinkTables) == 0x24);

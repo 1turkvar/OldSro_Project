@@ -529,8 +529,12 @@ int RefObjItem::Read(CRefRow& row, int nReserved)
         int nCount = bLimitItem ? 3 : 5;
         for (int i = 1; i < nCount; ++i)
         {
-            if (Params[i].Param == 1)
-                pLinkTables->ParseDataStreams(Params[i].Desc);
+            if (Params[i].Param == 1 && !pLinkTables->ParseDataStreams(Params[i].Desc, nID))
+            {
+                delete pLinkTables;
+                pLinkTables = NULL;
+                return 0;
+            }
         }
     }
 
@@ -571,48 +575,34 @@ static sDataStream* RefObjItem_CreateDataStream(DWORD dwTag)
     return NULL;
 }
 
-// The insert of the three maps: a name that is already there asserts (and keeps the first).
-static void RefObjItem_InsertDataStream(RefObjItemLinkTables::DataStreamMap& map,
-                                        sDataStream* pStream)
-{
-    if (map.find(pStream->m_strName) != map.end())
-        BSAssertFail();
-    map.insert(std::make_pair(pStream->m_strName, pStream));
-}
-
-void RefObjItemLinkTables::ParseDataStreams(const std::string& strDesc)
+bool RefObjItemLinkTables::ParseDataStreams(const std::string& strDesc, DWORD itemID)
 {
     if (strDesc.size() > 0x80)
-        BSAssertFail();
+        return false;
     std::string strTag;
     int nPos = sDataStream_ExtractToken(strDesc, 0, NULL, "[", strTag);
-    for (;;)
+    while (nPos >= 0)
     {
         nPos = sDataStream_ExtractToken(strDesc, nPos, NULL, ":", strTag);
-        sDataStream* pStream = RefObjItem_CreateDataStream(Util_PackFourCC(strTag));
-        if (!pStream)
+        sDataStream* stream = nPos >= 0 && strTag.size() == 4
+            ? RefObjItem_CreateDataStream(Util_PackFourCC(strTag)) : NULL;
+        if (stream)
+            stream->m_nTarget = -1;
+        if (!stream || !stream->Parse(strDesc, &nPos) ||
+            (stream->m_nTarget != sDataStream::TARGET_A && stream->m_nTarget != sDataStream::TARGET_P) ||
+            !mapAll.insert(std::make_pair(stream->m_strName, stream)).second)
         {
-            // BUG(SM-082): an unknown tag asserts twice, then calls Parse through NULL.
-            BSAssertFail();
-            BSAssertFail();
+            LogPrintf(0x2000000, "Invalid item stream id=%u tag=%s", itemID, strTag.c_str());
+            delete stream;
+            return false;
         }
-        if (!pStream->Parse(strDesc, &nPos))
-        {
-            BSAssertFail();
-            delete pStream;
-            return;
-        }
-        RefObjItem_InsertDataStream(this->mapAll, pStream);
-        if (pStream->m_nTarget == sDataStream::TARGET_A)
-            RefObjItem_InsertDataStream(this->mapA, pStream);
-        else if (pStream->m_nTarget == sDataStream::TARGET_P)
-            RefObjItem_InsertDataStream(this->mapP, pStream);
-        else
-            BSAssertFail();
+        DataStreamMap& target = stream->m_nTarget == sDataStream::TARGET_A ? mapA : mapP;
+        target.insert(std::make_pair(stream->m_strName, stream));
         nPos = sDataStream_ExtractToken(strDesc, nPos, ",", "[", strTag);
         if (nPos == -1)
-            return;
+            return true;
     }
+    return false;
 }
 
 BOOL RefObjItem::IsWithinMaxStack(WORD wCount) const

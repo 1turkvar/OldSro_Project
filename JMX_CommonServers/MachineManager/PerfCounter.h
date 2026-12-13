@@ -48,7 +48,7 @@ bool PerfCounter_OpenQuery();
 // PerfCounter_CloseAll (0x421c60): closes the query and frees every counter.
 void PerfCounter_CloseAll();
 // PerfCounter_Add (0x421d40): adds the counter g_apszPerfCounterPath[nIndex] to the query and
-// registers it under nIndex (not when PDH refuses it). Returns false in every case.
+// registers it under nIndex (not when PDH refuses it). Returns true for a registered counter.
 bool PerfCounter_Add(int nIndex);
 // PdhCounters_CollectAndUpdateStats (0x421dc0): collects the query and updates every counter's
 // value, sample ring and statistics.

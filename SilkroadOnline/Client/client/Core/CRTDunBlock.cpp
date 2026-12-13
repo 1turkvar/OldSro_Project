@@ -107,8 +107,6 @@ namespace
             int nLod = 0;
             if (!AcquireCompoundByType(kCompoundType, strPath, &nLod, &pModel))
             {
-                if (!BSAssertDialog(1304, s_szRTDunBlockCpp, "CPD Object [%s] Loading Failed.", strPath.c_str()))
-                    __debugbreak();
                 return 0;
             }
         }
@@ -118,8 +116,6 @@ namespace
             IResObject* pResource = NULL;
             if (!pResourceMgr->AcquireResObject(kResObjectType, strPath, &dwLoadAux, &pResource))
             {
-                if (!BSAssertDialog(1313, s_szRTDunBlockCpp, "ResObject [%s] Loading Failed.", strPath.c_str()))
-                    __debugbreak();
                 return 0;
             }
             pModel = static_cast<CCompoundObj*>(g_GlobalObj.GetResourceManager()->CreateCompoundFromResource(pResource, 0));
@@ -337,8 +333,6 @@ int CRTDunBlock::LoadRuntimeObjects()
     IResObject* pResource = NULL;
     if (!g_GlobalObj.GetResourceManager()->AcquireResObject(kResObjectType, m_strFile, &dwLoadAux, &pResource))
     {
-        if (!BSAssertDialog(1012, s_szRTDunBlockCpp, "ResObject [%s] Loading Failed.", m_strFile.c_str()))
-            __debugbreak();
         return 0;
     }
     m_pRuntimeObject = static_cast<CCompoundObj*>(g_GlobalObj.GetResourceManager()->CreateCompoundFromResource(pResource, 0));

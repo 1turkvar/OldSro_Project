@@ -5360,8 +5360,7 @@ void CGObjPC::OnMasteryReq(CMsg* pMsg)
     BYTE byValue;
     *pMsg >> dwMasteryID;
     *pMsg >> byValue;
-    if (m_SkillBlock.RaiseMastery(dwMasteryID, byValue) == 1)
-        NotifyRelations(NOTIFY_SKILLS);
+    m_SkillBlock.RaiseMastery(dwMasteryID, byValue);
 }
 
 void CGObjPC::OnBerserkReq(CMsg* pMsg)

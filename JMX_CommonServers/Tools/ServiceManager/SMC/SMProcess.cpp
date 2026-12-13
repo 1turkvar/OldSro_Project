@@ -20,12 +20,22 @@ extern sSMCSetting g_SMCSetting;
 // 0x495308 (base: CServiceObject)
 BS_IMPLEMENT_DYNCREATE(CSMProcess, &CServiceObject::classCServiceObject)
 
-CSMProcess::CSMProcess()
+static void ReleaseAssembly(CMassiveMsg*& message)
+{
+    if (message)
+    {
+        message->Free();
+        message = NULL;
+    }
+}
+
+CSMProcess::CSMProcess() : m_pMassive(NULL)
 {
 }
 
 CSMProcess::~CSMProcess()
 {
+    ReleaseAssembly(m_pMassive);
 }
 
 // 0x423550
@@ -37,7 +47,7 @@ BOOL CSMProcess::Initialize(void* pOwner, void* pParam)
     for (int i = 0; i < 0xFFFF; ++i)
         m_aHandler[i] = &CSMProcess::OnUnhandledMsg;
     m_uTimerID = 0;
-    m_pMassive = NULL;
+    ReleaseAssembly(m_pMassive);
     RegisterHandler(SESSION_EVENT_CONNECTED, &CSMProcess::OnSessionConnected);
     RegisterHandler(SESSION_EVENT_CLOSED, &CSMProcess::OnSessionClosed);
     RegisterHandler(SESSION_EVENT_HANDSHAKED, &CSMProcess::OnSessionHandshaked);
@@ -61,6 +71,11 @@ DWORD CSMProcess::Run(volatile LONG* pbStop, int)
             break;
         if (!pMsg)
             continue;
+        if (pMsg->GetOpcode() >= ARRAYSIZE(m_aHandler))
+        {
+            g_pBSNet->ReleaseMsg(pMsg);
+            continue;
+        }
         PFN_SM_MSG_HANDLER pfnHandler = m_aHandler[pMsg->GetOpcode()];
         (this->*pfnHandler)(pMsg, NULL);
         if (pfnHandler != &CSMProcess::OnUnhandledMsg)
@@ -96,8 +111,8 @@ void CSMProcess::OnUnhandledMsg(CMsg* pMsg, CMassiveMsg* pMassive)
 {
     if (pMsg)
         PostMessageA(m_hWnd, WM_SM_DISPATCH, 0, (LPARAM)pMsg);
-    else
-        PostMessageA(m_hWnd, WM_SM_DISPATCH, 1, (LPARAM)pMassive);
+    else if (!PostMessageA(m_hWnd, WM_SM_DISPATCH, 1, (LPARAM)pMassive))
+        pMassive->Free();
 }
 
 // 0x4236E0
@@ -116,6 +131,7 @@ void CSMProcess::OnSessionClosed(CMsg* pMsg, CMassiveMsg*)
     DWORD dwReason;
     *pMsg >> dwSessionID;
     *pMsg >> dwReason;
+    ReleaseAssembly(m_pMassive);
     PostToWindow(WM_SM_DISCONNECTED, 0);
     SMLog(SM_LOG_FATAL, "connection closed");
     g_pSMNet->SetConnected(0);
@@ -189,27 +205,37 @@ void CSMProcess::OnTimer(CMsg*, CMassiveMsg*)
 // part of it.
 void CSMProcess::OnMsg_600D(CMsg* pMsg, CMassiveMsg*)
 {
+    if (!pMsg || !pMsg->GetUnreadSize())
+        return;
     BYTE bHeader;
     *pMsg >> bHeader;
     if (bHeader)
     {
-        WORD wPartCount;
-        WORD wOpcode;
-        *pMsg >> wPartCount;
-        *pMsg >> wOpcode;
-        // BUG(SMC-002): a header while a massive message is incomplete drops (leaks) it.
+        ReleaseAssembly(m_pMassive);
+        if (bHeader != 1 || pMsg->GetUnreadSize() < 4)
+            return;
+        WORD wPartCount, wOpcode;
+        *pMsg >> wPartCount >> wOpcode;
+        if (!wPartCount || wOpcode >= ARRAYSIZE(m_aHandler))
+            return;
+        PFN_SM_MSG_HANDLER handler = m_aHandler[wOpcode];
+        if (handler != &CSMProcess::OnUnhandledMsg && handler != &CSMProcess::OnMsg_B001 &&
+            handler != &CSMProcess::OnMsg_B002 && handler != &CSMProcess::OnMsg_B203)
+            return;
         m_pMassive = CMassiveMsg::Alloc(ServerFramework::MASSIVE_MODE_READ);
+        if (!m_pMassive)
+            return;
         m_pMassive->SetRecvHeader(wOpcode, wPartCount);
+        m_pMassive->m_dw36 = pMsg->m_dwSessionID;
         return;
     }
-    if (!m_pMassive->AddRecvPart(pMsg))
+    if (!m_pMassive || m_pMassive->m_dw36 != pMsg->m_dwSessionID ||
+        !m_pMassive->AddRecvPart(pMsg))
         return;
-    m_pMassive->m_dw36 = pMsg->m_dwSessionID;
-    PFN_SM_MSG_HANDLER pfnHandler = m_aHandler[m_pMassive->m_wOpcode];
-    (this->*pfnHandler)(NULL, m_pMassive);
-    if (pfnHandler != &CSMProcess::OnUnhandledMsg && m_pMassive->m_wOpcode == 0xB203)
-        m_pMassive->Free();
+    CMassiveMsg* complete = m_pMassive;
     m_pMassive = NULL;
+    PFN_SM_MSG_HANDLER handler = m_aHandler[complete->m_wOpcode];
+    (this->*handler)(NULL, complete);
 }
 
 // 0x423C80: {BYTE 2, BYTE error} or {BYTE 1, BYTE security group, BYTE division, security
@@ -241,6 +267,7 @@ void CSMProcess::OnMsg_B001(CMsg*, CMassiveMsg* pMassive)
                         "fatal error", MB_ICONHAND);
             break;
         }
+        pMassive->Free();
         PostMessageA(m_hWnd, WM_CLOSE, 0, 0);
         return;
     }
@@ -314,11 +341,15 @@ void CSMProcess::OnMsg_B203(CMsg* pMsg, CMassiveMsg* pMassive)
         WORD wOpcode;
         pMassive->Read(&wBodyID, 2);
         pMassive->Read(&wOpcode, 2);
-        PostMessageA(m_hWnd, WM_SM_DISPATCH, 0, (LPARAM)NewRelayFailedMsg(wBodyID, wOpcode));
+        pMassive->Free();
+        CMsg* failed = NewRelayFailedMsg(wBodyID, wOpcode);
+        if (!PostMessageA(m_hWnd, WM_SM_DISPATCH, 0, (LPARAM)failed))
+            g_pBSNet->ReleaseMsg(failed);
         return;
     }
     WORD wOpcode;
     pMassive->Read(&wOpcode, 2);
     pMassive->SetOpcode(wOpcode);
-    PostMessageA(m_hWnd, WM_SM_DISPATCH, 1, (LPARAM)pMassive);
+    if (!PostMessageA(m_hWnd, WM_SM_DISPATCH, 1, (LPARAM)pMassive))
+        pMassive->Free();
 }

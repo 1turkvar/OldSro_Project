@@ -662,6 +662,8 @@ int CCObjCharacter::AttachVisualObject(DWORD dwVisualId)
         return 0;
 
     SEquipVisual visual = LoadVisualAttachment(&output);
+    if (!visual.nResource)
+        return 0;
     if (output.nField04 == 1)
     {
         // An item visual: its glow and palette effects on both resources.
@@ -681,7 +683,7 @@ CCObjCharacter::SEquipVisual CCObjCharacter::LoadVisualAttachment(const Characte
                                               reinterpret_cast<const SItemRecord*>(pVisual->nField10),
                                               pVisual->byFlag, (DWORD)pVisual->dwID);
     CharacterVisualChange::CObject* pObject = g_charVisualChangeData.GetObject(pVisual->dwID);
-    if (pObject)
+    if (pObject && visual.nResource)
         pObject->ApplyVisualChange(m_pOwner);
     return visual;
 }
@@ -700,7 +702,7 @@ CCObjCharacter::SEquipVisual CCObjCharacter::LoadEquipmentVisual(const LString* 
         // A visual-change model.
         void* pResource = NULL;
         pResourceManager->AcquireResourceObject(const_cast<LString*>(pstrVisual), 0, &pResource);
-        BS_ASSERT_DIALOG(pResource);   // "pIResItem"
+        if (!pResource) return visual;
         const CharacterVisualChange::VisualData* pVisual = g_charVisualChangeData.GetVisualData(dwVisualId);
         BS_ASSERT_DIALOG(pVisual);     // "pVisualData"
         const int nResource = pVisual->nValue10 ? m_pAnim->DispatchResourceOperation(pResource, pVisual->nValue10, 0)
@@ -715,7 +717,7 @@ CCObjCharacter::SEquipVisual CCObjCharacter::LoadEquipmentVisual(const LString* 
         // An item model; the weapons with two hands load "_l.bsr" / "_r.bsr", the harp of a flagged
         // model "_f.bsr" (each falls back to the plain file).
         void* pResource = NULL;
-        if (pItem->IsWeapon())
+        if (pItem->IsWeapon() && pstrVisual->size() >= 4)
         {
             const BYTE byKind = pItem->GetTID4();
             if (byKind == 9 || byKind == 13)
@@ -725,10 +727,12 @@ CCObjCharacter::SEquipVisual CCObjCharacter::LoadEquipmentVisual(const LString* 
                 strFile.append("_l.bsr", 6);
                 void* pLeft = NULL;
                 pResourceManager->AcquireResourceObject(&strFile, 0, &pLeft);
-                BS_ASSERT_DIALOG(pLeft);   // "pLoadObjHand"
-                const int nLeft = AttachResource(pLeft);
-                visual.pAnimation2 = PlayEquipmentAnimation(nLeft, 0, NULL);
-                visual.nResource2  = nLeft;
+                if (pLeft)
+                {
+                    const int nLeft = AttachResource(pLeft);
+                    visual.pAnimation2 = PlayEquipmentAnimation(nLeft, 0, NULL);
+                    visual.nResource2  = nLeft;
+                }
                 strFile = strBase;
                 strFile.append("_r.bsr", 6);
                 pResourceManager->AcquireResourceObject(&strFile, 0, &pResource);
@@ -743,7 +747,14 @@ CCObjCharacter::SEquipVisual CCObjCharacter::LoadEquipmentVisual(const LString* 
         if (!pResource)
         {
             pResourceManager->AcquireResourceObject(const_cast<LString*>(pstrVisual), 0, &pResource);
-            BS_ASSERT_DIALOG(pResource);   // "pIResItem"
+            if (!pResource)
+            {
+                if (visual.nResource2)
+                    DetachResource(visual.nResource2);
+                visual.nResource2 = 0;
+                visual.pAnimation2 = NULL;
+                return visual;
+            }
         }
 
         const int nResource = AttachResource(pResource);
@@ -765,11 +776,13 @@ CCObjCharacter::SEquipVisual CCObjCharacter::LoadEquipmentVisual(const LString* 
                 LString strFile = WideToLString(pAddVisual->strVisual[nName]);
                 void* pAdd = NULL;
                 pResourceManager->AcquireResourceObject(&strFile, 0, &pAdd);
-                BS_ASSERT_DIALOG(pAdd);                       // "pLoadObjAdd"
-                const int nAdd = AttachResource(pAdd);
-                BS_ASSERT_DIALOG(visual.nResource2 == 0);    // "BSRData.dwResID2 == 0"
-                visual.pAnimation2 = PlayEquipmentAnimation(nAdd, 0, NULL);
-                visual.nResource2  = nAdd;
+                if (pAdd)
+                {
+                    const int nAdd = AttachResource(pAdd);
+                    BS_ASSERT_DIALOG(visual.nResource2 == 0);    // "BSRData.dwResID2 == 0"
+                    visual.pAnimation2 = PlayEquipmentAnimation(nAdd, 0, NULL);
+                    visual.nResource2  = nAdd;
+                }
             }
         }
         visual.dwVisualId = dwVisualId;
@@ -1015,6 +1028,8 @@ void CCObjCharacter::LoadDefaultWear(UINT nWear, UINT nEquipSlot)
         pResourceManager->AcquireResourceObject(&strFile, 0, &pResource);
     }
 
+    if (!pResource)
+        return;
     if (m_defaultWear[nWear].pResource == pResource)
     {
         // Already worn: drop the reference just taken.
@@ -1023,7 +1038,6 @@ void CCObjCharacter::LoadDefaultWear(UINT nWear, UINT nEquipSlot)
     }
     if (m_defaultWear[nWear].pResource)
         RemoveDefaultWear(nWear);
-    BS_ASSERT_DIALOG(pResource);   // "pIResItem"
     const int nResource = AttachResource(pResource);
     PlayEquipmentAnimation(nResource, 0, NULL);
     m_defaultWear[nWear].pResource = pResource;

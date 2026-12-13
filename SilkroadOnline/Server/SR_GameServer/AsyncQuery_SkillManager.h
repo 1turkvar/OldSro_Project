@@ -40,7 +40,7 @@ public:
     int     m_nOp;              // +C2C the operation (CGCharSkillBlock::OnSkillManage)
     DWORD   m_dwSkillID;        // +C30 written as a DWORD into the answer
     DWORD   m_dwValue;          // +C34 written as a BYTE into the answer
-    DWORD   m_adwC38[2];        // +C38 not used by the code of this part
+    DWORD   m_adwC38[2];        // +C38 mastery character ID and reserved SP cost
 };
 
 C_ASSERT(FIELD_OFFSET(AQ_SkillManager, m_szQuery) == 0x28);

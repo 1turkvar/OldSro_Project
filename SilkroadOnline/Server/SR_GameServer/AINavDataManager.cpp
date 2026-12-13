@@ -1,3 +1,4 @@
+#include <memory>
 #include "SR_GameServer/AINavDataManager.h"
 
 #include <stdlib.h>
@@ -22,14 +23,9 @@ struct SIMPLE_DUNGEON_CELL
 
 // sub_555F20 (entry in eax): the entry goes into the data 0xCD7DF0; a region that already has
 // one asserts and the entry is not inserted.
-void MapData_Insert(MAP_DATA_ENTRY* pEntry)
+bool MapData_Insert(MAP_DATA_ENTRY* pEntry)
 {
-    if (g_mapMapData.find(pEntry->wRegionID) != g_mapMapData.end())
-    {
-        BSAssertFail();
-        return;
-    }
-    g_mapMapData.insert(MapDataMap::value_type(pEntry->wRegionID, pEntry));
+    return g_mapMapData.insert(MapDataMap::value_type(pEntry->wRegionID, pEntry)).second;
 }
 
 } // namespace
@@ -202,8 +198,8 @@ BYTE CAINavDataManager::LoadSimpleDungeonData(std::vector<WORD>& vecRegionID)
             LogPrintf(2, "Failed!! to Load SimpleDungeonData file [%s]!", szFileName);
             return 0;
         }
-        file.Read(&byVersion, 1);
-        file.Read(&dwOffset, 4);
+        if (file.m_lSize < 5 || file.Read(&byVersion, 1) != 1 || file.Read(&dwOffset, 4) != 1)
+            return 0;
         if ((DWORD)file.m_lSize <= dwOffset)
         {
             // Asserts only for an offset at the very end of the file.
@@ -212,39 +208,46 @@ BYTE CAINavDataManager::LoadSimpleDungeonData(std::vector<WORD>& vecRegionID)
             LogPrintf(2, "SimpleDungeonData[%s] offset is Invalid!!", szFileName);
             return 0;
         }
-        file.Seek((long)dwOffset);
+        if (file.Seek((long)dwOffset) != 1 || (DWORD)file.m_lSize - dwOffset < 10)
+            return 0;
+        file.m_nReadPos = dwOffset;
 
         WORD wRegionID = 0;
         DWORD dwRowCount = 0;
-        file.Read(&wRegionID, 2);
-        file.Read(&dwRowCount, 4);
-        // An existing entry asserts; MapData_Insert then refuses the new one (it leaks).
+        if (file.Read(&wRegionID, 2) != 1 || file.Read(&dwRowCount, 4) != 1 ||
+            dwRowCount > (file.m_lSize - file.m_nReadPos - 4) / sizeof(DWORD))
+            return 0;
         if (MapData_Find(wRegionID))
-            BSAssertFail();
-        MAP_DATA_ENTRY* pEntry = new MAP_DATA_ENTRY;
+        {
+            file.Close();
+            continue;
+        }
+        std::auto_ptr<MAP_DATA_ENTRY> pEntry(new MAP_DATA_ENTRY);
         pEntry->wRegionID = wRegionID;
         pEntry->vecItem.resize(dwRowCount);
         DWORD dwCount = 0;
         for (DWORD i = 0; i < dwRowCount; ++i)
         {
-            file.Read(&dwCount, 4);
-            BYTE* pBuffer = (BYTE*)new SIMPLE_DUNGEON_CELL[dwCount];
-            file.Read(pBuffer, sizeof(SIMPLE_DUNGEON_CELL) * dwCount);
-            pEntry->SetItem(i, dwCount, pBuffer);
+            const size_t remaining = file.m_lSize - file.m_nReadPos;
+            if (remaining < 8 || file.Read(&dwCount, 4) != 1 ||
+                dwCount > (remaining - 8) / sizeof(SIMPLE_DUNGEON_CELL))
+                return 0;
+            MAP_DATA_ITEM* row = pEntry->SetItem(i, dwCount, NULL);
+            if (!row)
+                return 0;
+            row->pBuffer = (BYTE*)new SIMPLE_DUNGEON_CELL[dwCount];
+            if (dwCount && (!row->pBuffer || file.Read(row->pBuffer, sizeof(SIMPLE_DUNGEON_CELL) * dwCount) != 1))
+                return 0;
         }
         DWORD dwEnd = 0;
-        file.Read(&dwEnd, 4);
-        if (dwEnd)
+        if (file.Read(&dwEnd, 4) != 1 || dwEnd)
         {
-            BSAssertFail();
-            file.Close();
             LogPrintf(0x2000000, "Invalid SimpleDungeonData File [%s]", szFileName);
-            // BUG(GS-1033): the new entry is not in the map yet and leaks with its rows.
-            MapData_Clear();
             return 0;
         }
         LogPrintf(0, "SimpleDungeonData Data [%s] Loaded", szFileName);
-        MapData_Insert(pEntry);
+        if (MapData_Insert(pEntry.get()))
+            pEntry.release();
         file.Close();
     }
     return 1;

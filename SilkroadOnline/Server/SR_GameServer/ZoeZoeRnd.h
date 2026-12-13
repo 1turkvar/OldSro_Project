@@ -253,6 +253,7 @@ public:
     // skill points of the levels (record), the _skill_manage job (op 1); the points are paid and
     // logged (26). 1; an error goes to the peer as 0xB0A2 {2, error} and returns 0.
     int RaiseMastery(DWORD dwMasteryID, BYTE byAmount);
+    bool ApplyMasteryRaise(DWORD id, DWORD level, int cost);
     // sub_59ECD0 (__stdcall; Update, Stop, StopAll): 0xB072 {count, the action IDs} of the
     // ended actions (+0x298) to the region, then the vector is emptied. eax: a leftover; no
     // caller reads it.

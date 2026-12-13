@@ -397,7 +397,6 @@ void CAgentMainProcess::OnUnhandledMsg(CMsg* pMsg, DWORD dwRelayID, DWORD dwCont
     }
     // The client's packet goes on to the game server with the JID at the end (read back from
     // there); massive messages of users are dropped.
-    // BUG(AS-006): ServerBody_SendMsg releases the message the message loop releases again.
     if (pMsg)
     {
         if (pMsg->GetOpcode() == 0x7005)
@@ -413,8 +412,15 @@ void CAgentMainProcess::OnUnhandledMsg(CMsg* pMsg, DWORD dwRelayID, DWORD dwCont
             g_pBSNet->SendMsg(pRoute->dwSessionID, pMsg);
             return;
         }
+        SERVER_CORD* route = ServerBody_Find(pUser->wTargetBodyID);
+        if (!route || !route->dwSessionID)
+        {
+            pMsg->SkipRemaining();
+            return;
+        }
         pMsg->WriteBytes(&pUser->dwJID, 4);
-        ServerBody_SendMsg(pUser->wTargetBodyID, pMsg);
+        // DispatchProtected owns the received reference, including when sending fails.
+        g_pBSNet->SendMsg(route->dwSessionID, pMsg);
     }
 }
 

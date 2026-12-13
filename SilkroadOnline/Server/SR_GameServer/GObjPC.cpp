@@ -1281,6 +1281,8 @@ QUERY_RESULT OnItemMutated(CGObjPC* pPC, AQ_Base* pBase)
         {
             if (pJob->m_goriFee) pPC->OffsetGold(-(__int64)pJob->m_goriFee, 0, 1, 0);
             CMsg* reply = pPC->AllocMsgForPeer(Gori::ReplyOpcode(pJob->m_dw28));
+            if (!reply)
+                return QUERY_FAILED;
             BYTE success = 1;
             reply->WriteBytes(&success, 1);
             pPC->SendMsgToPeer(reply);
@@ -6288,6 +6290,13 @@ void CGObjPC::OnQuerySucceeded(AQ_Base* pJob)
         break;
     case 14:
         eResult = OnItemMutated(this, pJob);
+        if (eResult == QUERY_FAILED)
+        {
+            AQ_MutatedItem* job = static_cast<AQ_MutatedItem*>(pJob);
+            if (job->m_goriCharID)
+                LogPrintf(0x1000000, "Gori committed, reload required CharID=%u slot=%u source=%u reward=%I64d",
+                          job->m_goriCharID, (unsigned)job->m_bySlot, job->m_dw54, job->m_rewardID);
+        }
         break;
     case 17:
         eResult = OnStorageExpanded(this, pJob);

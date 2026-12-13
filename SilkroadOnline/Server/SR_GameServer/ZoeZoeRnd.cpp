@@ -7779,7 +7779,7 @@ int CGCharSkillBlock::RaiseMastery(DWORD dwMasteryID, BYTE byAmount)
     CGObj* pOwner = GObj_Cast(m_pOwner);
     int nCost = 0;
     BYTE* pEntry = FindMastery(dwMasteryID);
-    if (!pEntry || byAmount != 1)
+    if (!pEntry || byAmount != 1 || pOwner->m_pLifeState[4])
     {
         SendMasteryError(pOwner, 0x3801);
         return 0;
@@ -7846,23 +7846,39 @@ int CGCharSkillBlock::RaiseMastery(DWORD dwMasteryID, BYTE byAmount)
             SendMasteryError(pOwner, 0x3802);
             return 0;
         }
-        pRecord->SetColumn(&InstanceSkillMasteryData::Level, (BYTE)(pRecord->Level + 1));
     }
-    else
+    CGObjPC* pc = static_cast<CGObjPC*>(m_pOwner);
+    AQ_SkillManager* job = AQ_SkillManager::Alloc();
+    if (!job || !job->Init(pc, 1, dwMasteryID, byLevel + 1))
     {
-        pRecord->SetColumn(&InstanceSkillMasteryData::Level, (BYTE)1);     // sub_5A8BF0
-    }
-    MasteryRecord(pEntry)->ClearAllDirty();
-    ((CGObjPC*)m_pOwner)->UpdateExpRates();
-    pOwner->BackupData(0x20, 0);
-    AQ_SkillManager* pJob = AQ_SkillManager::Alloc();
-    pJob->Init((CGObjPC*)m_pOwner, 1, (DWORD)MasteryRecord(pEntry)->MasteryID,
-               MasteryRecord(pEntry)->Level);
-    if (!GameDBJob_Post(pJob, 1))
-    {
+        if (job)
+            job->ReturnToPool();
         SendMasteryError(pOwner, 0x3803);
         return 0;
     }
+    job->m_adwC38[1] = nCost;
+    pc->SetAsyncQueryPending(1);
+    if (!GameDBJob_Post(job, 1))
+    {
+        pc->SetAsyncQueryPending(0);
+        SendMasteryError(pOwner, 0x3803);
+        return 0;
+    }
+    return 1;
+}
+
+bool CGCharSkillBlock::ApplyMasteryRaise(DWORD id, DWORD level, int nCost)
+{
+    CGObj* pOwner = GObj_Cast(m_pOwner);
+    BYTE* pEntry = FindMastery(id);
+    CInstanceSkillMastery* record = pEntry ? MasteryRecord(pEntry) : NULL;
+    if (!record || level != (DWORD)record->Level + 1 ||
+        nCost < 0 || nCost > pOwner->GetRemainSkillPoint())
+        return false;
+    record->SetColumn(&InstanceSkillMasteryData::Level, (BYTE)level);
+    record->ClearAllDirty();
+    static_cast<CGObjPC*>(m_pOwner)->UpdateExpRates();
+    pOwner->BackupData(0x20, 0);
     if (nCost > 0)
     {
         pOwner->OffsetSkillPoint((DWORD)-nCost, 0);
@@ -7873,7 +7889,8 @@ int CGCharSkillBlock::RaiseMastery(DWORD dwMasteryID, BYTE byAmount)
         GetSingleton_CLogBuilder()->LogChar(szDesc, (CGObjPC*)pOwner, 26,
                                             (DWORD)pDone->MasteryID, pDone->Level);
     }
-    return 1;
+    static_cast<CGObjPC*>(m_pOwner)->NotifyRelations(0x20);
+    return true;
 }
 
 // sub_59C820. The learned skills and masteries leave their maps one by one; their records are

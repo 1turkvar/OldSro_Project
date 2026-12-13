@@ -1,3 +1,4 @@
+#include <memory>
 #include "PerfCounter.h"
 
 #include <new>
@@ -32,30 +33,30 @@ void PerfCounter_CloseAll()
     for (std::map<int, PERF_COUNTER*>::iterator it = g_mapPerfCounter.begin();
          it != g_mapPerfCounter.end(); ++it)
     {
-        operator delete(it->second);
+        delete it->second;
     }
     g_mapPerfCounter.clear();
 }
 
 bool PerfCounter_Add(int nIndex)
 {
-    PERF_COUNTER* pCounter = (PERF_COUNTER*)operator new(sizeof(PERF_COUNTER));
-    if (PdhAddCounterA(g_hPerfQuery, g_apszPerfCounterPath[nIndex], (DWORD_PTR)pCounter,
-                       &pCounter->hCounter) != ERROR_SUCCESS)
+    if (!g_hPerfQuery || nIndex < 0 || nIndex >= (int)ARRAYSIZE(g_apszPerfCounterPath))
+        return false;
+    if (g_mapPerfCounter.find(nIndex) != g_mapPerfCounter.end())
+        return true;
+    std::auto_ptr<PERF_COUNTER> counter(new PERF_COUNTER());
+    if (!counter.get())
+        return false;
+    if (!g_mapPerfCounter.insert(std::make_pair(nIndex, counter.get())).second)
+        return false;
+    if (PdhAddCounterA(g_hPerfQuery, g_apszPerfCounterPath[nIndex], (DWORD_PTR)counter.get(),
+                       &counter->hCounter) != ERROR_SUCCESS)
     {
-        operator delete(pCounter);
+        g_mapPerfCounter.erase(nIndex);
         return false;
     }
-    pCounter->dw0 = 0;
-    pCounter->lValue = 0;
-    pCounter->nNext = 0;
-    pCounter->nFirst = 0;
-    pCounter->nCount = 0;
-    pCounter->lMin = 0;
-    pCounter->lMax = 0;
-    pCounter->lMean = 0;
-    g_mapPerfCounter.insert(std::pair<const int, PERF_COUNTER*>(nIndex, pCounter));
-    return false;
+    counter.release();
+    return true;
 }
 
 void PerfCounter_CollectAll()

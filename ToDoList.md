@@ -10,16 +10,27 @@
 | --- | --- | --- | --- |
 | Yüksek | Old Exchange | Eşyanın teklif yuvasına eklenmesi canlı oyunda doğrulandı. Tam takas sonrası eşya sahipliğinin SQL’de doğrulanması bekliyor. [Deneme kaydı](FixReport/2026-12-13_Old_Exchange_Esya_Ekleme.md) | SQL doğrulaması açık |
 | Yüksek | BSNet | `BSNET-002` — Kısa mesaj okuması bazı işleyicilerde süreç kapanmasına yol açabiliyor. Alanlar okunmadan önce sınır denetimi yapılmalı. [Kaynak](JMX_Library/BSNet/Msg.h#L119) | Açık |
-| Yüksek | AgentServer | `AS-001`, `AS-006` — Bazı alım ve yönlendirme dallarında mesaj başvurusu iki kez bırakılabiliyor. Başarı ve ret yollarında başvuru sahipliği belirlenmeli. [Kaynak](JMX_CommonServers/AgentServer/AgentMainProcess.cpp#L311) | Açık |
+| Yüksek | AgentServer | `AS-001` — Tamamlanan iletinin dağıtımdan önce haritadan çıktığı ve dağıtım sonunda bırakıldığı görüldü. [Kaynak](JMX_ServerFramework/ServerFramework/ServerProcessMain.cpp#L736) | Canlı doğrulama bekliyor |
 | Orta | ShardManager · Karakter lobisi | Karakter işlemlerinde istek biçimi tam doğrulanmıyor. Geçersiz eylem normal protokol reddine yönlendirilmeli. [Kaynak](SilkroadOnline/Server/SR_ShardManager/MainProcessUser.cpp#L428) | Açık |
-| Orta | GameServer · Mastery | `GS-1390` — SP maliyeti ile uygulanan seviye artışı uyuşmuyor. Puan kesintisi ve seviye değişimi birlikte doğrulanmalı. [Kaynak](SilkroadOnline/Server/SR_GameServer/ZoeZoeRnd.cpp#L7860) | Açık |
-| Orta | İstemci · Mastery | Seviye artışı ve iadesi yanıtları eksik yerel mastery kaydına yazabiliyor. Kayıt yoksa güvenli çıkış sağlanmalı. [Artış](SilkroadOnline/Client/client/Network/NetProcessInInterface.cpp#L4327) · [İade](SilkroadOnline/Client/client/Network/NetProcessInInterface.cpp#L4387) | Açık |
+| Orta | GameServer · Mastery | `GS-1390` — Tek seviye sınırı ve SP kesintisi çevrimdışı sınandı. B02 sonrası yeniden girişte SQL seviyesini ve SP’yi karşılaştırın. [Kaynak](SilkroadOnline/Server/SR_GameServer/ZoeZoeRnd.cpp#L7775) | Canlı doğrulama bekliyor |
 | Orta | GameServer · Magic Stone | `GS-771`, `GS-772` — Asimilasyon yanlış sihirli parametreyi seçebiliyor. Seçim indeksi güncel eşya sınırlarına göre doğrulanmalı. [Kaynak](SilkroadOnline/Server/SR_GameServer/Enchant_EnchantAvatarItem.cpp#L506) | Açık |
 
 ## Çözülen hatalar
 
 | Bileşen | Hata | Durum ve çözüm tarihi | Doğrulama |
 | --- | --- | --- | --- |
+| İstemci · Kaynak | Astra `B01` · Model yüklenemeyince assert ile kapanma | **Çözüldü · 2026-12-13** | Dosya, dizin, arşiv ve aşama logu. Harp ana modeline dönüş. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Astra_B01_B12.md) |
+| GameServer · Mastery | Astra `B02` · Kuyruk reddinde seviye ve SP ayrışması | **Çözüldü · 2026-12-13** | Başarı yanıtında tek uygulama. Ret, tekrar ve gecikme kontrolü. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Astra_B01_B12.md) |
+| İstemci · Mastery | Astra `B03` · Artış ve iadede eksik yerel kayıt | **Çözüldü · 2026-12-13** | İki işleyicide eksik ve mevcut kayıt sınandı. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Astra_B01_B12.md) |
+| AgentServer | Astra `B04` · AS-006 · İletiyi iki kez bırakma | **Çözüldü · 2026-12-13** | Gönderim ve rota yokluğu sınandı. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Astra_B01_B12.md) |
+| ServerCommon | Astra `B05` · SM-082 · Bilinmeyen eşya etiketi | **Çözüldü · 2026-12-13** | Hatalı satırın tamamı reddediliyor. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Astra_B01_B12.md) |
+| İstemci · Gori | Astra `B06` · Eski yanıtın yeni seçimi sıfırlaması | **Çözüldü · 2026-12-13** | Bekleyen istek kapanışta korunuyor. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Astra_B01_B12.md) |
+| GameServer · Gori | Astra `B07` · Belirsiz SQL sonucu ve tekrarlı teslimat | **Çözüldü · 2026-12-13** | Aynı işte tek uygulama, belirsiz sonuçta yeniden giriş. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Astra_B01_B12.md) |
+| SMC | Astra `B08` · SMC-002 · Yarım iletinin ve pencereye devrin yönetimi | **Çözüldü · 2026-12-13** | Yeniden başlatma ve tamamlanma sınandı. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Astra_B01_B12.md) |
+| GameServer · Navigasyon | Astra `B09` · GS-1033 · Hatalı veya yinelenen harita kaydı | **Çözüldü · 2026-12-13** | Geçici sahip ve boyut denetimleri. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Astra_B01_B12.md) |
+| GlobalManager | Astra `B10` · GM-026 · Sorgu hatasında geçici liste ve satırlar | **Çözüldü · 2026-12-13** | Başarılı devir ve erken çıkış sınandı. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Astra_B01_B12.md) |
+| ServerFramework | Astra `B11` · FWAPP-016 · Servis kaldırma hatasında açık tanıtıcılar | **Çözüldü · 2026-12-13** | Başarı ve hata için iki kapanış doğrulandı. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Astra_B01_B12.md) |
+| MachineManager | Astra `B12` · Sayaç eklemede yanlış sonuç ve tekrarlı kayıt | **Çözüldü · 2026-12-13** | Geçersiz indeks, ekleme hatası ve tekrar sınandı. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Astra_B01_B12.md) |
 | GlobalManager | Astra `A04` (`GM-019`) — Faturalama metni için uzunluk alanı hesaba katılmıyordu | **Çözüldü · 2026-12-13** | 54 sınır testi geçti. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Astra_A04_A06_A15.md) |
 | GameServer | Astra `A06` (`GS-810`) — Reddedilen üretim girdileri bellekte kalıyordu | **Çözüldü · 2026-12-13** | Ret, kabul ve ekleme hatası geçti. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Astra_A04_A06_A15.md) |
 | GameServer | Astra `A07` (`GS-2712, GS-3413, GS-2314`) — Üç koşul iki kez başlatılıyor ve parametreler sızıyordu | **Çözüldü · 2026-12-13** | 100 yükleme ve çift temizleme geçti. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Astra_A04_A06_A15.md) |

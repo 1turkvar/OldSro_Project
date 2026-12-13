@@ -55,8 +55,7 @@ public:
     // primitive is returned (a missing sound file is not an error).
     CPrim* LoadPrimitive(short nKind, const LString& strKey, void* pLoadContext);
     // 0xBCF590 (inline template of ResourceMgr.h): the cached or newly loaded primitive with one more
-    // reference in *ppOut; 1 on success. A failure asserts "%s Loading Failed." (not for a sound) and
-    // stores NULL.
+    // reference in *ppOut; 1 on success. Load failures are logged with the resource path.
     int AcquirePrimitive(short nKind, const LString& strKey, void* pLoadContext, CPrim** ppOut);
     // 0xBEBB20: drop one reference; at zero the primitive leaves its cache and is destroyed (0 is
     // returned), else the remaining count.

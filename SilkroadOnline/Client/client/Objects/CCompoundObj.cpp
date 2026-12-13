@@ -2449,10 +2449,6 @@ int CCompoundObj::LoadCompoundArchive(void* archivePtr, int lod, const void* hea
             pFound = pResourceMgr->LoadResObject(0xFFFFFFFF, name, &cacheAux);
             if (!pFound)
             {
-                if (!BSAssertDialog(125,
-                        "d:\\project\\silkroadonline\\tools & plugins\\simpleviewer\\objengine\\ResourceMgr.h",
-                        "%s Loading Failed.", name.c_str()))
-                    __debugbreak();
                 Clear();
                 return 0;
             }

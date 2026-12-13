@@ -4346,11 +4346,13 @@ void CNetProcessIn::OnMasteryLevelUp(CMsgStreamBuffer* pMsg)
         BYTE  byLevel = 0;
         *pMsg >> dwMasteryId;
         *pMsg >> byLevel;
-        if ( !g_pCGInterface->GetMainPopup()->GetSkillWnd()->m_skillLists.HasMastery(dwMasteryId)
-             && !BSAssertDialog(ASSERT_LINE_MASTERY_LEVEL_UP, kSourceFile,
-                                "m_pGInterface->GetMainPopup()->GetSkillAddress()->GetLearnedSkill()->IsLearnedMastery(dwMasteryID)") )
-            __debugbreak();
-        g_pCGInterface->GetMainPopup()->GetSkillWnd()->m_skillLists.FindMastery(dwMasteryId)->byLevel = byLevel;
+        SSkillListEntry* entry = g_pCGInterface->GetMainPopup()->GetSkillWnd()->m_skillLists.FindMastery(dwMasteryId);
+        if (!entry)
+        {
+            ClientLog_Write(CLOG_WARN, "MASTERY", "Missing local mastery id=%lu level=%u", dwMasteryId, (unsigned)byLevel);
+            return;
+        }
+        entry->byLevel = byLevel;
         g_pCGInterface->RefreshHudAfterAction();
     }
     else if ( byResult == 2 )
@@ -4406,11 +4408,13 @@ void CNetProcessIn::OnMasteryWithdrawn(CMsgStreamBuffer* pMsg)
         BYTE  byLevel = 0;
         *pMsg >> dwMasteryId;
         *pMsg >> byLevel;
-        if ( !g_pCGInterface->GetMainPopup()->GetSkillWnd()->m_skillLists.HasMastery(dwMasteryId)
-             && !BSAssertDialog(ASSERT_LINE_MASTERY_WITHDRAWN, kSourceFile,
-                                "m_pGInterface->GetMainPopup()->GetSkillAddress()->GetLearnedSkill()->IsLearnedMastery(dwMasteryID)") )
-            __debugbreak();
-        g_pCGInterface->GetMainPopup()->GetSkillWnd()->m_skillLists.FindMastery(dwMasteryId)->byLevel = byLevel;
+        SSkillListEntry* entry = g_pCGInterface->GetMainPopup()->GetSkillWnd()->m_skillLists.FindMastery(dwMasteryId);
+        if (!entry)
+        {
+            ClientLog_Write(CLOG_WARN, "MASTERY", "Missing local mastery id=%lu level=%u", dwMasteryId, (unsigned)byLevel);
+            return;
+        }
+        entry->byLevel = byLevel;
         g_pCGInterface->RefreshHudAfterAction();
     }
     else if ( byResult == 2 )

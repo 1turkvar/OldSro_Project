@@ -56,6 +56,8 @@ public:
     DWORD           m_dwJID;        // +2C the player
     BYTE            m_bySlot;       // +30 the inventory slot of the item
     BYTE            m_byFlags;      // +31 MUTATED_ITEM_* and the groups
+    enum GoriState { Ready, Executing, Rejected, Confirmed, Finished };
+    BYTE            m_goriState;    // +32, former padding
     std::string     m_strQuery;     // +34
     WORD            m_w50;          // +50
     DWORD           m_dw54;         // +54

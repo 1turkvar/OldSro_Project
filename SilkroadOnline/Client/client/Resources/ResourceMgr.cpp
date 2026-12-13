@@ -1,3 +1,4 @@
+#include "ClientLog.h"
 #include "ResourceMgr.h"
 #include "CGlobalObj.h"   // g_GlobalObj (0x01112FB0): the render context, its file manager and this manager
 #include "BSLib/BSDebug.h"           // BSAssertDialog (0x49E490)
@@ -68,18 +69,21 @@ namespace
         return static_cast<short>(dwPackedType);
     }
 
-    // "%s Loading Failed." (objengine\ResourceMgr.h line 125): the shared failure path of the acquire
-    // templates.
-    void AssertLoadingFailed(const LString& strKey)
+    void LogResourceFailure(const LString& key, const char* stage)
     {
-        if (!BSAssertDialog(125,
-                "d:\\project\\silkroadonline\\tools & plugins\\simpleviewer\\objengine\\ResourceMgr.h",
-                "%s Loading Failed.", strKey.c_str()))
-            __debugbreak();
+        const LString::size_type slash = key.find_last_of("\\/");
+        const char* file = key.c_str();
+        LString directory(".");
+        if (slash != LString::npos)
+        {
+            directory = key.substr(0, slash);
+            file += slash + 1;
+        }
+        ClientLog_Write(CLOG_ERR, "RESOURCE",
+            "Load failed stage=%s archive=Data.pk2 file=%s directory=%s path=%s",
+            stage, file, directory.c_str(), key.c_str());
     }
 
-    const char* const kResourceMgrCpp =
-        "D:\\Project\\SilkroadOnline\\TOOLS & PLUGINS\\SimpleViewer\\objengine\\ResourceMgr.cpp";
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -179,14 +183,20 @@ CPrim* CResourceMgr::FindPrimitive(short nKind, const LString& strKey)
 CPrim* CResourceMgr::LoadPrimitive(short nKind, const LString& strKey, void* pLoadContext)
 {
     CPrim* pPrim = CreatePrimitiveByKind(nKind);
+    if (!pPrim)
+        return 0;
     if (pPrim->OnQueryName(const_cast<LString*>(&strKey), reinterpret_cast<int>(pLoadContext)))
     {
         m_primCache[nKind][strKey] = pPrim;
     }
-    else if (nKind != 5)
+    else
     {
-        DestroyPrimitive(pPrim);
-        return 0;
+        LogResourceFailure(strKey, "primitive");
+        if (nKind != 5)
+        {
+            DestroyPrimitive(pPrim);
+            return 0;
+        }
     }
     return pPrim;
 }
@@ -201,8 +211,6 @@ int CResourceMgr::AcquirePrimitive(short nKind, const LString& strKey, void* pLo
         pPrim->AddRef();                    // 0xBE7C40
         return 1;
     }
-    if (nKind != 5)
-        AssertLoadingFailed(strKey);
     *ppOut = 0;
     return 0;
 }
@@ -300,28 +308,39 @@ IResObject* CResourceMgr::LoadResObject(DWORD /*dwPackedType*/, const LString& s
 {
     CJArchiveFm ar;
     IFileManager* pFileManager = g_GlobalObj.GetFileManager(0);
-    if (!pFileManager->OpenArchive(&ar, strKey.c_str(), GENERIC_READ, 0))
+    if (!pFileManager || !pFileManager->OpenArchive(&ar, strKey.c_str(), GENERIC_READ, 0))
+    {
+        LogResourceFailure(strKey, "open");
         return 0;
+    }
 
     SResFileHeader header;
     memset(&header, 0, sizeof(header));
     memcpy(header.szSignature, "JMXVRES 0109", sizeof(header.szSignature));
     if (!ReadAndValidateResourceHeader(ar, header))
+    {
+        LogResourceFailure(strKey, "header");
         return 0;
+    }
 
     ObjGeneralInfo info;
     info.packedType = 0x2FFFF;
     info.Read(&ar);
     CResObject* pResource = static_cast<CResObject*>(CreateResObjectByType(PackedKind(info.packedType)));
+    if (!pResource)
+    {
+        LogResourceFailure(strKey, "create");
+        return 0;
+    }
     if (!pResource->SetGeneralInfo(&info))
     {
-        if (!BSAssertDialog(509, kResourceMgrCpp, "ResObj Data Loading Failed [%s]", strKey.c_str()))
-            __debugbreak();
+        LogResourceFailure(strKey, "general-info");
         DestroyResObject(pResource);
         return 0;
     }
     if (!pResource->ReadFromArchive(&ar, &header, static_cast<const int*>(pLoadAux)))
     {
+        LogResourceFailure(strKey, "content");
         DestroyResObject(pResource);
         return 0;
     }
@@ -339,8 +358,6 @@ int CResourceMgr::AcquireResObject(DWORD dwPackedType, const LString& strKey, vo
         ++static_cast<CResObject*>(pResource)->m_nCacheRefCount;     // 0xBE7C50
         return 1;
     }
-    if (PackedKind(dwPackedType) != 5)
-        AssertLoadingFailed(strKey);
     *ppOut = 0;
     return 0;
 }
@@ -417,29 +434,40 @@ CCompoundObj* LoadCompoundFile(const LString& strKey, const int* pnLod)
 {
     CJArchiveFm ar;
     IFileManager* pFileManager = g_GlobalObj.GetFileManager(0);
-    if (!pFileManager->OpenArchive(&ar, strKey.c_str(), GENERIC_READ, 0))
+    if (!pFileManager || !pFileManager->OpenArchive(&ar, strKey.c_str(), GENERIC_READ, 0))
+    {
+        LogResourceFailure(strKey, "open");
         return 0;
+    }
 
     SCompoundFileHeader header;
     memset(&header, 0, sizeof(header));
     memcpy(header.szSignature, "JMXVCPD 0101", sizeof(header.szSignature));
     if (!ReadAndValidateCompoundHeader(ar, header))
+    {
+        LogResourceFailure(strKey, "header");
         return 0;
+    }
 
     ObjGeneralInfo info;
     info.packedType = 0x2FFFF;
     info.Read(&ar);
     CCompoundObj* pCompound = CreateCompoundByPackedType(info.packedType);
+    if (!pCompound)
+    {
+        LogResourceFailure(strKey, "create");
+        return 0;
+    }
     if (!pCompound->ApplyGeneralInfo(&info))
     {
-        if (!BSAssertDialog(583, kResourceMgrCpp, "CompoundObject Data Loading Failed. [%s]", strKey.c_str()))
-            __debugbreak();
+        LogResourceFailure(strKey, "general-info");
         DestroyCompound(pCompound);
         return 0;
     }
     int nLod = pnLod ? *pnLod : 0;
     if (!pCompound->LoadCompoundArchive(&ar, nLod, &header))
     {
+        LogResourceFailure(strKey, "content");
         DestroyCompound(pCompound);
         return 0;
     }
@@ -455,8 +483,6 @@ int AcquireCompoundByType(DWORD dwPackedType, const LString& strKey, const int* 
         *ppOut = pCompound;
         return 1;
     }
-    if (PackedKind(dwPackedType) != 5)
-        AssertLoadingFailed(strKey);
     *ppOut = 0;
     return 0;
 }
@@ -470,28 +496,39 @@ CDungeonObj* LoadDungeonFile(const LString& strKey)
 {
     CJArchiveFm ar;
     IFileManager* pFileManager = g_GlobalObj.GetFileManager(0);
-    if (!pFileManager->OpenArchive(&ar, strKey.c_str(), GENERIC_READ, 0))
+    if (!pFileManager || !pFileManager->OpenArchive(&ar, strKey.c_str(), GENERIC_READ, 0))
+    {
+        LogResourceFailure(strKey, "open");
         return 0;
+    }
 
     SDunFileHeader header;
     memset(&header, 0, sizeof(header));
     memcpy(header.szSignature, "JMXVDOF 0101", sizeof(header.szSignature));
     if (!ReadAndValidateDofHeader(ar, header))
+    {
+        LogResourceFailure(strKey, "header");
         return 0;
+    }
 
     ObjGeneralInfo info;
     info.packedType = 0x2FFFF;
     info.Read(&ar);
     CDungeonObj* pDungeon = g_poolDungeonObj.New();         // 0xBE8FE0
+    if (!pDungeon)
+    {
+        LogResourceFailure(strKey, "create");
+        return 0;
+    }
     if (!pDungeon->InitializeGeneralInfo(&info))
     {
-        if (!BSAssertDialog(638, kResourceMgrCpp, "Dungeon Object Data Loading Failed. [%s]", strKey.c_str()))
-            __debugbreak();
+        LogResourceFailure(strKey, "general-info");
         g_poolDungeonObj.Delete(pDungeon);                  // 0xBEA0E0
         return 0;
     }
     if (!pDungeon->LoadArchive(ar, &header))
     {
+        LogResourceFailure(strKey, "content");
         g_poolDungeonObj.Delete(pDungeon);
         return 0;
     }
@@ -507,8 +544,6 @@ int AcquireDungeonByType(DWORD dwPackedType, const LString& strKey, CDungeonObj*
         *ppOut = pDungeon;
         return 1;
     }
-    if (PackedKind(dwPackedType) != 5)
-        AssertLoadingFailed(strKey);
     *ppOut = 0;
     return 0;
 }

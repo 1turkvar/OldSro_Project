@@ -160,11 +160,17 @@ void CIFGori::Reset()
     exchange->SetEnabled(false);
 }
 
-CIFGori* CIFGori::Active()
+static CIFGori* FindGoriWindow()
 {
     CGWnd* wnd = g_pCGInterface ? g_pCGInterface->GetChildById(GoriWnd) : NULL;
-    return wnd && wnd->IsVisible() && wnd->IsKindOf(&g_CIFGoriRuntimeClass) ?
+    return wnd && wnd->IsKindOf(&g_CIFGoriRuntimeClass) ?
         static_cast<CIFGori*>(wnd) : NULL;
+}
+
+CIFGori* CIFGori::Active()
+{
+    CIFGori* window = FindGoriWindow();
+    return window && window->IsVisible() ? window : NULL;
 }
 
 void CIFGori::Open(DWORD npc, bool item)
@@ -181,6 +187,9 @@ void CIFGori::Open(DWORD npc, bool item)
     }
     if (!child->IsKindOf(&g_CIFGoriRuntimeClass)) return;
     CIFGori* w = static_cast<CIFGori*>(child);
+    // A terminal reply carries no request ID. Keep one request across close/reopen.
+    if (w->pending)
+        return;
     w->Reset();
     w->npcId = npc;
     w->coupon = item;
@@ -191,7 +200,10 @@ void CIFGori::Open(DWORD npc, bool item)
 
 char CIFGori::CloseWindow()
 {
-    Reset();
+    if (pending)
+        HidePreview();
+    else
+        Reset();
     SetVisible(0);
     g_pCGInterface->OnWndToggled(this);
     return 1;
@@ -375,8 +387,13 @@ void CIFGori::OnExchange()
 
 void CIFGori::Choices(BYTE slotId, DWORD source, const DWORD* ids, BYTE count)
 {
-    CIFGori* w = Active();
+    CIFGori* w = FindGoriWindow();
     if (!w || !w->coupon || !w->pending || w->sourceIndex+13 != slotId || source != w->sourceId) return;
+    if (!w->IsVisible())
+    {
+        w->Reset();
+        return;
+    }
     w->pending = false;
     int rows = 0;
     for (int i=0;i<count;++i)
@@ -400,6 +417,6 @@ void CIFGori::Choices(BYTE slotId, DWORD source, const DWORD* ids, BYTE count)
 
 void CIFGori::Answer()
 {
-    CIFGori* w = Active();
+    CIFGori* w = FindGoriWindow();
     if (w && w->pending) w->Reset();
 }

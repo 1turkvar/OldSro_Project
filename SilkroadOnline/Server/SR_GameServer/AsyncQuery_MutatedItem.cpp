@@ -18,6 +18,7 @@ AQ_JOB_POOL(AQ_MutatedItem);
 
 AQ_MutatedItem::AQ_MutatedItem()
 {
+    m_goriState = Ready;
     m_goriGameID = m_goriCharID = m_goriFee = 0;
     m_couponCount = m_rewardSlot = 0;
     m_rewardID = m_rewardSerial = 0;
@@ -36,6 +37,7 @@ void AQ_MutatedItem::ReleaseId()
         GetSingleton_CShardDB()->GetTable(4)->FreeRecord(m_pGachaReward);
         m_pGachaReward = NULL;
     }
+    m_goriState = Ready;
     m_goriGameID = m_goriCharID = m_goriFee = 0;
     m_couponCount = m_rewardSlot = 0;
     m_rewardID = m_rewardSerial = 0;
@@ -149,10 +151,24 @@ bool AQ_MutatedItem::Execute()
         BSAssertFail();
     if (m_goriCharID)
     {
+        if (m_goriState != Ready)
+            return m_goriState == Confirmed;
         m_choiceCount = 0;
         SQLHSTMT stmt = CDatabase::AllocStmt(g_pShardDB->GetSession(), 0);
         if (!stmt) return false;
+        m_goriState = Executing;
         SQLRETURN rc = SQLExecDirect(stmt,(SQLCHAR*)m_strQuery.c_str(),SQL_NTS);
+        if (rc == SQL_ERROR && !IsGoriList())
+        {
+            SQLCHAR state[6], message[256];
+            SQLINTEGER native = 0;
+            SQLSMALLINT length = 0;
+            // Only explicit validation errors from the rolled-back Gori procedures are final.
+            if (SQL_SUCCEEDED(SQLGetDiagRecA(SQL_HANDLE_STMT, stmt, 1, state, &native,
+                                             message, sizeof(message), &length)) &&
+                ((native >= 51000 && native <= 51004) || (native >= 51006 && native <= 51009)))
+                m_goriState = Rejected;
+        }
         while (SQL_SUCCEEDED(rc))
         {
             rc = SQLFetch(stmt);
@@ -172,6 +188,8 @@ bool AQ_MutatedItem::Execute()
         }
         bool ok = rc == SQL_NO_DATA && (IsGoriList() || (m_choiceCount == 1 && m_choices[0] == 1));
         if (ok) ok = SQLMoreResults(stmt) == SQL_NO_DATA;
+        if (ok)
+            m_goriState = Confirmed;
         SQLFreeHandle(SQL_HANDLE_STMT,stmt);
         if (!ok) LogPrintf(0x2000000, "Gori SQL failed CharID=%u Slot=%u Ref=%u", m_goriCharID, m_bySlot, m_dw54);
         return ok;
@@ -190,10 +208,21 @@ bool AQ_MutatedItem::OnComplete()
     if (m_goriCharID && (!pPC || (!IsGoriList() && !m_pGachaReward) || pPC->GetCharID() != m_goriCharID ||
         pPC->m_dwGameID != m_goriGameID))
         return true;
+    if (m_goriCharID)
+    {
+        if (m_goriState != Confirmed)
+            return true;
+        m_goriState = Finished;
+    }
     if (pPC && IsGoriList())
     {
         OnUnpost();
         CMsg* reply = pPC->AllocMsgForPeer(Gori::CouponAck);
+        if (!reply)
+        {
+            pPC->Disconnect(4);
+            return true;
+        }
         BYTE result = 3, count = (BYTE)m_choiceCount;
         reply->WriteBytes(&result,1);
         reply->WriteBytes(&m_bySlot,1);
@@ -213,6 +242,20 @@ bool AQ_MutatedItem::OnFail()
     if (m_goriCharID && (!pPC || (!IsGoriList() && !m_pGachaReward) || pPC->GetCharID() != m_goriCharID ||
         pPC->m_dwGameID != m_goriGameID))
         return true;
+    if (m_goriCharID)
+    {
+        if (m_goriState == Finished)
+            return true;
+        bool reload = !IsGoriList() && (m_goriState == Executing || m_goriState == Confirmed);
+        m_goriState = Finished;
+        if (reload)
+        {
+            LogPrintf(0x2000000, "Gori outcome uncertain, reload required CharID=%u slot=%u item=%I64d",
+                      m_goriCharID, (unsigned)m_bySlot, m_pGachaReward->ID64);
+            pPC->Disconnect(4);
+            return true;
+        }
+    }
     if (pPC && (m_pGachaReward || IsGoriList()))
     {
         OnUnpost();

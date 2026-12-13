@@ -9,13 +9,7 @@
 // signature "JMXV<tag> <version>" followed by its section table; ReadAndValidateResourceHeader
 // (0xBCE3B0, ResObject.cpp), ReadAndValidateCompoundHeader (0xC27FD0, CompoundObj.cpp) and
 // ReadAndValidateDofHeader (0xC209A0, DungeonObj.cpp) are three copies of the same steps with their
-// own header size, tag, version and assert texts:
-//   1. the file's path (file manager slot 34) for the messages;
-//   2. a file shorter than the header: assert, fail;
-//   3. the header is read whole (the out-of-line ReadValue COMDAT of its size);
-//   4. bytes 4..7 compared big-endian with the tag ("RES ", "CPD ", "DOF "): assert, fail;
-//   5. bytes 8..11 compared big-endian with the version ("0109", "0101"): assert with the expected and
-//      the file's version as numbers, fail.
+// own header size, tag and version. The loader logs a failed header with its archive path.
 struct SJmxvHeaderCheck
 {
     DWORD       dwTag;              // bytes 4..7, big-endian
@@ -40,29 +34,10 @@ inline DWORD JmxvBigEndianTag(const char* pBytes)
 template <class THeader>
 BOOL ReadJmxvFileHeader(CJArchiveFm& ar, THeader& header, const SJmxvHeaderCheck& check)
 {
-    char szPath[1024];
-    ar.m_pFileManager->GetFileName(ar.m_hFile, szPath, sizeof(szPath));
-    if (ar.m_pFileManager->GetFileSize(ar.m_hFile, NULL) < sizeof(THeader))
-    {
-        if (!BSAssertDialog(check.nLineShort, check.pszSourceFile, check.pszFormatShort, szPath))
-            __debugbreak();
+    // ResourceMgr reports the original archive key on failure.
+    if (ar.m_pFileManager->GetFileSize(ar.m_hFile, NULL) < sizeof(THeader) ||
+        !ar.TryReadValue(header))
         return FALSE;
-    }
-
-    ar.ReadValue(header);
-    if (JmxvBigEndianTag(header.szSignature + 4) != check.dwTag)
-    {
-        if (!BSAssertDialog(check.nLineTag, check.pszSourceFile, check.pszFormatTag, szPath))
-            __debugbreak();
-        return FALSE;
-    }
-    DWORD dwFileVersion = JmxvBigEndianTag(header.szSignature + 8);
-    if (dwFileVersion != check.dwVersion)
-    {
-        if (!BSAssertDialog(check.nLineVersion, check.pszSourceFile, check.pszFormatVersion, szPath,
-                            check.dwVersion, dwFileVersion))
-            __debugbreak();
-        return FALSE;
-    }
-    return TRUE;
+    return JmxvBigEndianTag(header.szSignature + 4) == check.dwTag &&
+           JmxvBigEndianTag(header.szSignature + 8) == check.dwVersion;
 }

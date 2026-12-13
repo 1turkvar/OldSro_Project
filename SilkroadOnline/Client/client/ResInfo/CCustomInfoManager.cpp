@@ -72,7 +72,8 @@ void CCustomInfoManager::BuildItemLists()
         }
         void* pModel = NULL;
         g_GlobalObj.GetResourceManager()->AcquireResourceObject(pstrModel, NULL, &pModel);
-        s_listPreloadedModels.push_back(pModel);
+        if (pModel)
+            s_listPreloadedModels.push_back(pModel);
 
         STypeID type = g_GlobalDataManager.GetTIDFromObjectID(dwRefObjId);
         if ( type.Bionic() )

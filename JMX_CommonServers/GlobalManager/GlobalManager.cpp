@@ -182,7 +182,9 @@ int CGlobalManager::OnSecurityDescriptionRow(DWORD dwQuery, DWORD)
 {
     CDBQuery* pQuery = (CDBQuery*)dwQuery;
     DWORD dwTable = pQuery->m_dwParam;
-    if (!pQuery->m_bRowFetched)
+    // The pending list owns the buffer even if SQLGetData fails before the second callback.
+    if (pQuery->m_bRowFetched)
+        return 1;
     {
         switch (dwTable)
         {
@@ -200,7 +202,6 @@ int CGlobalManager::OnSecurityDescriptionRow(DWORD dwQuery, DWORD)
             break;
         }
         memset(pQuery->m_pBuffer, 0, pQuery->m_nRowSize);
-        return 1;
     }
     switch (dwTable)
     {
@@ -220,19 +221,45 @@ int CGlobalManager::OnSecurityDescriptionRow(DWORD dwQuery, DWORD)
     return 1;
 }
 
-// BUG(GM-026): the three lists (and the rows read so far) are leaked when a query fails.
+namespace
+{
+    template <class List>
+    class PendingCertRows
+    {
+        List* rows;
+        PendingCertRows(const PendingCertRows&);
+        PendingCertRows& operator=(const PendingCertRows&);
+    public:
+        PendingCertRows() : rows(new List) {}
+        ~PendingCertRows()
+        {
+            if (!rows)
+                return;
+            for (typename List::iterator it = rows->begin(); it != rows->end(); ++it)
+                operator delete(*it);
+            delete rows;
+        }
+        List* Get() const { return rows; }
+        List* Release()
+        {
+            List* result = rows;
+            rows = NULL;
+            return result;
+        }
+    };
+}
 bool CGlobalManager::LoadSecurityDescriptions()
 {
     CDBSessionMgr* pSession = g_pDefaultDBSession;
-    CertDataSettingList* pSettings = new CertDataSettingList;
-    CertDataGroupList* pGroups = new CertDataGroupList;
-    CertDataGroupIPList* pGroupIPs = new CertDataGroupIPList;
+    PendingCertRows<CertDataSettingList> pSettings;
+    PendingCertRows<CertDataGroupList> pGroups;
+    PendingCertRows<CertDataGroupIPList> pGroupIPs;
     CClassTrigger<CGlobalManager> trigger(this);
     trigger.m_pfnTrigger2 = &CGlobalManager::OnSecurityDescriptionRow;
 
     // The buffer and row size are left to the trigger.
     CDBQuery query;
-    query.m_pUserData = pSettings;
+    query.m_pUserData = pSettings.Get();
     query.m_pTrigger = &trigger;
     query.m_pSession = pSession;
     query.m_dwParam = 0;
@@ -246,7 +273,7 @@ bool CGlobalManager::LoadSecurityDescriptions()
     if (query.Execute() < 0)
         return false;
     query.m_dwParam = 1;
-    query.m_pUserData = pGroups;
+    query.m_pUserData = pGroups.Get();
     if (FAILED(StringCchCopyA(query.m_szQuery, sizeof(query.m_szQuery),
                               "select * from _SecurityDescriptionGroup with (NOLOCK)")))
     {
@@ -255,7 +282,7 @@ bool CGlobalManager::LoadSecurityDescriptions()
     }
     if (query.Execute() < 0)
         return false;
-    query.m_pUserData = pGroupIPs;
+    query.m_pUserData = pGroupIPs.Get();
     query.m_dwParam = 2;
     if (FAILED(StringCchCopyA(query.m_szQuery, sizeof(query.m_szQuery),
                               "select * from _SecurityDescriptionGroupAssign with (NOLOCK)")))
@@ -265,8 +292,7 @@ bool CGlobalManager::LoadSecurityDescriptions()
     }
     if (query.Execute() < 0)
         return false;
-    CertData_BuildPrivilegedIPMaps(pGroups, pSettings, pGroupIPs);
-    return true;
+    return CertData_BuildPrivilegedIPMaps(pGroups.Release(), pSettings.Release(), pGroupIPs.Release());
 }
 
 bool CGlobalManager::OnLocalDataInitialized()
