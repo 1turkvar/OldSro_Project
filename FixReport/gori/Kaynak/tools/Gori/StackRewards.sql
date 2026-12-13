@@ -1,0 +1,32 @@
+SET XACT_ABORT ON;
+BEGIN TRANSACTION;
+DECLARE @Map TABLE(CouponID int,Position tinyint,RewardID int);
+INSERT @Map VALUES
+(5889,1,11251),
+(5889,2,11287),
+(5889,3,11323),
+(5889,4,11359),
+(5889,5,11395),
+(5889,6,11431),
+(5889,7,11467),
+(5889,8,11503),
+(5889,9,11539),
+(5890,1,13933),
+(5890,2,14005),
+(5890,3,14041),
+(5890,4,14077),
+(5890,5,14113),
+(5890,6,14149),
+(5891,1,14797),
+(5891,2,14833),
+(5891,3,14869),
+(5892,1,11611);
+INSERT dbo._GoriReward(CouponID,Position,RewardID,Enabled)
+ SELECT m.CouponID,m.Position,m.RewardID,1 FROM @Map m
+ WHERE NOT EXISTS(SELECT 1 FROM dbo._GoriReward r WITH(UPDLOCK,HOLDLOCK)
+ WHERE r.CouponID=m.CouponID AND r.Position=m.Position);
+IF EXISTS(SELECT CouponID,Position,RewardID FROM @Map EXCEPT
+ SELECT CouponID,Position,RewardID FROM dbo._GoriChoices WHERE MaxStack=35 AND RewardData>0)
+ THROW 51010,'Stack mapping mismatch',1;
+COMMIT TRANSACTION;
+GO

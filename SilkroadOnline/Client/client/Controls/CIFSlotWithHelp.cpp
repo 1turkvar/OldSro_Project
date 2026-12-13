@@ -91,6 +91,7 @@
 #include "CUIWindowSwitch.h"                       // the world map's markers (UseItem)
 #include "SEventZoneRecord.h"                   // the fortress zones (UseItem)
 #include "CIFStore.h"                            // the old item store (OnSlotAction, kind 15)
+#include "CIFGori.h"
 #include "CIFExchange.h"                         // the exchange locks (OnSlotAction)
 #include "CIFStorageRoom.h"                      // the (guild) storage (OnSlotAction)
 #include "CIFCOS.h"                              // the pet window (OnSlotAction)
@@ -3327,7 +3328,7 @@ namespace
         {
         case 15: case 19: case 26: case 33: case 51: case 53: case 69: case 70: case 71: case 78:
         case 82: case 122: case 140: case 145: case 156: case 167: case 168: case 188: case 190:
-        case 192: case 304:
+        case 192: case 304: case 1761: // Gori
             return true;
         default:
             return false;
@@ -5701,8 +5702,8 @@ namespace
 
 int CIFSlotWithHelp::StubReturnZero30(int nFlags, int x, int y)
 {
-    if ( !CUIWindowSwitch::Instance().bOldExchange || !g_pCGInterface->m_by508
-         || !g_pCGInterface->IsWndVisible(WND_EXCHANGE) || g_pCGInterface->m_nCursorOverride >= 0
+    if ( ((!CUIWindowSwitch::Instance().bOldExchange || !g_pCGInterface->m_by508
+         || !g_pCGInterface->IsWndVisible(WND_EXCHANGE)) && !CIFGori::Active()) || g_pCGInterface->m_nCursorOverride >= 0
          || GetSlotKind() != AREA_INVENTORY || !GetFlag64() || !m_bSlotEnabled || HasNoIcon()
          || s_pDragWindow || GetCaptureWindow() || g_pCGInterface->GetMessageBoxManager()->HasMessageBoxes()
          || GetKeyState(VK_CONTROL) < 0 || GetKeyState(VK_SHIFT) < 0 || GetKeyState(VK_MENU) < 0 )
@@ -5717,8 +5718,9 @@ int CIFSlotWithHelp::StubReturnZero30(int nFlags, int x, int y)
 
 char CIFSlotWithHelp::RejectMessageArgument(const MSG* pMsg)
 {
-    if ( pMsg->message == WM_LBUTTONUP && CUIWindowSwitch::Instance().bOldExchange &&
-         GetSlotKind() == AREA_INVENTORY && g_pCGInterface->m_by508 )
+    CIFGori* gori = CIFGori::Active();
+    if ( pMsg->message == WM_LBUTTONUP && GetSlotKind() == AREA_INVENTORY &&
+         (gori || (CUIWindowSwitch::Instance().bOldExchange && g_pCGInterface->m_by508)) )
     {
         const bool bStartedOnPress = s_dwOldExchangePressSlot == GetWindowId();
         s_dwOldExchangePressSlot = 0;
@@ -5726,7 +5728,7 @@ char CIFSlotWithHelp::RejectMessageArgument(const MSG* pMsg)
             return 1;
 
         CGWnd* pTarget = static_cast<CGWnd*>(g_pMainFrame->m_pProcess->FindTopWindowAtPoint(pMsg->pt.x, pMsg->pt.y));
-        CIFWnd* pExchange = FindInterfaceWnd(WND_EXCHANGE);
+        CIFWnd* pExchange = gori ? gori : FindInterfaceWnd(WND_EXCHANGE);
         for ( CGWnd* pWnd = pTarget; pWnd && pExchange; pWnd = pWnd->GetParent() )
         {
             if ( pWnd == pExchange )

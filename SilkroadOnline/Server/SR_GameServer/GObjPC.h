@@ -1161,6 +1161,8 @@ public:
     // sub_511570 (player in ecx): the gacha request of an NPC (answer 0xB118 on an error).
     void OnGachaReq(CMsg* pMsg);                            // 0x511570
     // sub_5115E0 (player in ecx): interaction 18 of an NPC (answer 0xB119 on an error).
+    void OnGoriReq(CMsg* pMsg);
+    WORD StartGoriExchange(WORD op, BYTE slot, DWORD source, DWORD target);
     void OnInteraction18Req(CMsg* pMsg);                    // 0x5115E0
     // sub_511640 / sub_511730 (__thiscall player): the two service requests (0xB15F / 0xB160).
     void OnServiceUseReq(CMsg* pMsg);                       // 0x511640

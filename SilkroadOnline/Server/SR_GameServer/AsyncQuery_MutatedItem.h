@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include "../../GoriExchange.h"
 
 #include "SR_GameServer/AsyncQuery_LogWriter.h"
 
@@ -58,6 +59,11 @@ public:
     std::string     m_strQuery;     // +34
     WORD            m_w50;          // +50
     DWORD           m_dw54;         // +54
+    bool IsGoriList() const { return m_goriCharID && m_dw28 == Gori::Coupon && !m_byFlags; }
+    DWORD m_couponCount, m_rewardSlot;
+    __int64 m_rewardID, m_rewardSerial;
+    DWORD m_choiceCount, m_choices[Gori::MaxChoices];
+    DWORD m_goriGameID, m_goriCharID, m_goriFee;
     CInstanceItem*  m_pGachaReward;  // staged until SQL confirms the update
 };
 
@@ -71,6 +77,6 @@ C_ASSERT(FIELD_OFFSET(AQ_MutatedItem, m_w50) == 0x50);
 
 C_ASSERT(FIELD_OFFSET(AQ_MutatedItem, m_dw54) == 0x54);
 
-C_ASSERT(sizeof(AQ_MutatedItem) == 0x5C);
+C_ASSERT(sizeof(AQ_MutatedItem) == 0xA8);
 
 AQ_JOB_POOL_DECL(AQ_MutatedItem);

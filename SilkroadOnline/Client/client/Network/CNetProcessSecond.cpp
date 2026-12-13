@@ -1,5 +1,7 @@
 // CNetProcessSecond.cpp: the second handler set of the game server's messages (see CNetProcessSecond.h).
 #include "CNetProcessSecond.h"
+#include "CIFGori.h"
+#include "../../../GoriExchange.h"
 #include "CGuildManager.h"
 #include <stdio.h>                      // swprintf_s
 #include "MsgStreamBuffer.h"
@@ -215,6 +217,8 @@ namespace
     const SPacketHandlerEntry kPacketHandlers[] =
     {
         { 0xB118, &CNetProcessSecond::OnGachaDrawResult },
+        { Gori::EquipmentAck, &CNetProcessSecond::OnGoriResult },
+        { Gori::CouponAck, &CNetProcessSecond::OnGoriResult },
         { 0xB119, &CNetProcessSecond::OnGachaPlayResult },
         { 0x3120, &CNetProcessSecond::OnGachaAnnounce },
         { 0x320C, &CNetProcessSecond::OnReuseDelayInfo },
@@ -254,7 +258,7 @@ namespace
         { 0x34D5, &CNetProcessSecond::OnSafeTradeState },
         { 0xB516, &CNetProcessSecond::OnFreePvpCapeAnswer },
     };
-    C_ASSERT(sizeof(kPacketHandlers) / sizeof(kPacketHandlers[0]) == 39);
+    C_ASSERT(sizeof(kPacketHandlers) / sizeof(kPacketHandlers[0]) == 41);
 }
 
 // 0x898600
@@ -411,6 +415,42 @@ void CNetProcessSecond::OnGachaDrawResult(CMsgStreamBuffer* pMsg)
         return;
     }
     g_pCGInterface->ShowSystemMessage(1, byValue, kSystemMessageColor, 0, 1);
+}
+
+void CNetProcessSecond::OnGoriResult(CMsgStreamBuffer* pMsg)
+{
+    const int bytes = pMsg->m_nWritten - pMsg->m_nRead;
+    if (bytes < 1) { CIFGori::Answer(); return; }
+    BYTE result = 0;
+    *pMsg >> result;
+    if (bytes != (result == RESULT_ERROR ? 3 : 1) && !(result == 3 && bytes >= 7))
+    {
+        pMsg->SkipRemaining();
+        CIFGori::Answer();
+        return;
+    }
+    if (result == 3) // SQL coupon choices, never an exchange confirmation
+    {
+        DWORD source = 0, ids[Gori::MaxChoices];
+        BYTE slot = 0, count = 0;
+        *pMsg >> slot >> source >> count;
+        if (count > Gori::MaxChoices || bytes != 7+4*count)
+        {
+            pMsg->SkipRemaining();
+            CIFGori::Answer();
+            return;
+        }
+        for (int i = 0; i < count; ++i) *pMsg >> ids[i];
+        CIFGori::Choices(slot,source,ids,count);
+        return;
+    }
+    CIFGori::Answer();
+    if (result == RESULT_ERROR)
+    {
+        WORD error = 0;
+        *pMsg >> error;
+        g_pCGInterface->ShowSystemMessage(1,error,kSystemMessageColor,0,1);
+    }
 }
 
 // 0x88D700 [0xB119]

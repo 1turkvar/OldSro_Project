@@ -1,3 +1,4 @@
+#include "../../../GoriExchange.h"
 #include "SR_GameServer/Object/GObjPC_MsgHandler.h"
 #include "SR_GameServer/WorldContextController.h"
 #include "SR_GameServer/GPackageItem.h"          // CGShopAppGroup::SendStockInfo
@@ -2588,6 +2589,8 @@ struct PC_MSG_TABLE_INIT
         PC_MSG_HANDLER(0x70E5, OnTrijobRewardReq);                       // 0x512E70
         PC_MSG_HANDLER(0x70E6, OnTrijobOldDataReq);                      // 0x513190
         PC_MSG_HANDLER(0x7118, OnGachaReq);                              // 0x511570
+        PC_MSG_HANDLER(Gori::Equipment, OnGoriReq);
+        PC_MSG_HANDLER(Gori::Coupon, OnGoriReq);
         PC_MSG_HANDLER(0x7119, OnInteraction18Req);                      // 0x5115E0
         PC_MSG_HANDLER(0x702F, RelayRequestB02E);                        // 0x4EE090
         PC_MSG_HANDLER(0x7031, RelayRequestB030);                        // 0x4EE1D0
@@ -3622,6 +3625,39 @@ void CGObjPC::OnGachaReq(CMsg* pMsg)
     wResult = static_cast<CGObjNPCNPC*>(pTarget)->OnGachaRequest(this, pMsg);
     if (wResult != 1)
         SendError(MSG_GACHA_ACK, wResult);
+}
+
+void CGObjPC::OnGoriReq(CMsg* pMsg)
+{
+    WORD op = pMsg->GetOpcode();
+    WORD result = 5;
+    if (pMsg->GetUnreadSize() == (op == Gori::Coupon ? 15 : 13))
+    {
+        DWORD npc = pMsg->ReadForwardOnly<DWORD>();
+        BYTE slot = pMsg->ReadForwardOnly<BYTE>();
+        DWORD source = pMsg->ReadForwardOnly<DWORD>();
+        DWORD target = pMsg->ReadForwardOnly<DWORD>();
+        if (op == Gori::Coupon)
+        {
+            WORD expected = pMsg->ReadForwardOnly<WORD>();
+            CGItem* current = slot >= 13 && slot < m_Inventory.m_nCapacity && slot < 0x70
+                ? m_Inventory.GetItem(slot) : NULL;
+            if (!current || !expected || current->IsExpendables()!=1 || current->GetStockCount()!=expected)
+            {
+                SendError(Gori::CouponAck,5);
+                return;
+            }
+        }
+        CGObjChar* obj = NULL;
+        result = FindTarget(npc, &obj, TARGET_FILTER_NPC);
+        if (result == 1)
+            result = obj && GObj_Cast(obj)->HasAvailableInteraction(18)
+                ? StartGoriExchange(op, slot, source, target) : 5;
+    }
+    else
+        pMsg->SkipRemaining();
+    if (result != 1)
+        SendError(Gori::ReplyOpcode(op), result);
 }
 
 void CGObjPC::OnInteraction18Req(CMsg* pMsg)

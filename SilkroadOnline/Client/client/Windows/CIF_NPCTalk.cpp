@@ -2,6 +2,7 @@
 #include "CIFMainPopup.h"
 #include "CIFEquipment.h"
 #include "CIF_NPCTalk.h"
+#include "CIFGori.h"
 #include "CNIFBattleArenaRuleWnd.h"
 #include "CNIFBattleArenaGuildWnd.h"
 #include "CIF_NPCWindow.h"
@@ -786,6 +787,8 @@ int CIF_NPCTalk::AddMenuOption(int nIndex, DWORD dwOption, BYTE bySub)
     case OPTION_JOB_OUTCOME:            pszKey = L"UIIT_STT_NPC_CHATTING_HUNTERMENU_OUTCOME"; break;
     case OPTION_JOB_INFO_OLD:           pszKey = L"UIIT_STT_NPC_CHATTING_JOBINFO_OLD"; break;
     case OPTION_GACHA_MACHINE:          pszKey = L"SN_TALK_CH_GACHA_MACHINE_2"; break;
+    case OPTION_GORI_ITEM: pszKey = L"UIIT_STT_ITEM_CHANGE"; break;
+    case OPTION_GORI_EQUIP: pszKey = L"UIIT_STT_CHARGE_GOLD_APPRAISAL_GEMSTONE"; break;
     case OPTION_GACHA_OPERATOR:         pszKey = L"SN_TALK_CH_GACHA_OPERATOR_2"; break;
     case OPTION_GUILD_SOLDIER:
         // The guild soldier menu needs guild level 4 (then the line opens the ability menu, kind 0);
@@ -1830,7 +1833,11 @@ int CIF_NPCTalk::BuildNpcMenu()
     if ( HasFunction(FUNC_GACHA_MACHINE) )
         nIndex = AddMenuOption(nIndex, OPTION_GACHA_MACHINE, 0);
     if ( HasFunction(FUNC_GACHA_OPERATOR) )
+    {
         nIndex = AddMenuOption(nIndex, OPTION_GACHA_OPERATOR, 0);
+        nIndex = AddMenuOption(nIndex, OPTION_GORI_ITEM, 0);
+        nIndex = AddMenuOption(nIndex, OPTION_GORI_EQUIP, 0);
+    }
     if ( HasFunction(FUNC_OPEN_MARKET) )
         nIndex = AddMenuOption(nIndex, OPTION_OPEN_MARKET, 0);
     if ( HasFunction(FUNC_SPECIAL_PRICE) )
@@ -2357,6 +2364,16 @@ char CIF_NPCTalk::OnSelectOption()
         SendNpcRequest(OPCODE_NPC_SELECT, dwNpcId, SELECT_GACHA_MACHINE);
         break;
 
+    case OPTION_GORI_ITEM:
+    case OPTION_GORI_EQUIP:
+    {
+        bool coupon = pOption->dwType == OPTION_GORI_ITEM;
+        if (HasFunction(FUNC_GACHA_OPERATOR) && GetNpcWindow()->CloseWindow())
+        {
+            CIFGori::Open(dwNpcId, coupon);
+        }
+        return 1;
+    }
     case OPTION_GACHA_OPERATOR:
         if ( HasGachaCoinInInventory() )
         {

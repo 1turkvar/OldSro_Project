@@ -55,6 +55,7 @@ public:
     // 0x88D690 [0xB118]: result 1 the gacha window shows the draw; else the error byte (system message 1).
     void OnGachaDrawResult(CMsgStreamBuffer* pMsg);
     // 0x88D700 [0xB119]: result 2 shows the error read as text of system message 1.
+    void OnGoriResult(CMsgStreamBuffer* pMsg);
     void OnGachaPlayResult(CMsgStreamBuffer* pMsg);
     // 0x88D750 [0xB258]: result 1 the donated guild points (system message), 2 an error (16).
     void OnGuildPointsDonated(CMsgStreamBuffer* pMsg);

@@ -1837,6 +1837,7 @@ CLIENT = files(r"""
     SilkroadOnline\Client\client\Controls\CIFGauge.cpp
     SilkroadOnline\Client\client\Windows\CCountBox.cpp
     SilkroadOnline\Client\client\Windows\CIFGhaCha.cpp
+    SilkroadOnline\Client\client\Windows\CIFGori.cpp
     SilkroadOnline\Client\client\Windows\CIFGhachaSelectWnd.cpp
     SilkroadOnline\Client\client\Windows\CIFGuildWar.cpp
     SilkroadOnline\Client\client\Windows\CIFGuildMasterElection.cpp

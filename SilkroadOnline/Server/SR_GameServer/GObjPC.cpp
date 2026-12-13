@@ -1,3 +1,4 @@
+#include "../../GoriExchange.h"
 #include "SR_GameServer/GObjPC.h"
 #include "SR_GameServer/WorldContextController.h"
 
@@ -1240,18 +1241,52 @@ QUERY_RESULT OnItemMutated(CGObjPC* pPC, AQ_Base* pBase)
     CInstanceItem* pRecord = pItem->GetRecord();
     if (pJob->m_pGachaReward)
     {
-        if (pRecord->ID64 != pJob->m_pGachaReward->ID64 || !pItem->IsTypeID_3_3_14_2())
+        if (!pRecord || pRecord->ID64 != pJob->m_pGachaReward->ID64 ||
+            (pJob->m_goriCharID ? (DWORD)pRecord->RefItemID != pJob->m_dw54 : !pItem->IsTypeID_3_3_14_2()))
             return QUERY_FAILED;
         CInstanceItem* pReward = pJob->m_pGachaReward;
+        const bool split = pJob->m_goriCharID && pJob->m_couponCount > 1;
+        if (split)
+        {
+            if (pRecord->Data != pJob->m_couponCount || pPC->m_Inventory.GetItem(pJob->m_rewardSlot) ||
+                pJob->m_rewardID <= 0 || pJob->m_rewardID == pRecord->ID64) return QUERY_FAILED;
+            pReward->ID64 = pJob->m_rewardID;
+            pReward->Serial64 = pJob->m_rewardSerial;
+            pReward->CreaterName.clear();
+        }
         GOBJ_POSITION pos;
         DWORD dwPlace = *(const DWORD*)pPC->GetWorldID(&pos);
         CGObjChar* pNew = CGObjFactory::CreateNPC(dwPlace, pReward, NULL, NULL, 1);
         if (!pNew)
             return QUERY_FAILED;
         pJob->m_pGachaReward = NULL;
-        pPC->m_Inventory.RemoveItem(pJob->m_bySlot);
-        pPC->m_Inventory.SetItem(pJob->m_bySlot, (CGItem*)(void*)pNew);
-        pPC->SendItemChange(NULL, pJob->m_bySlot, pJob->m_byFlags, 0, 0);
+        if (split)
+        {
+            pItem->SetStockCount(pJob->m_couponCount-1);
+            pPC->m_Inventory.SetItem((BYTE)pJob->m_rewardSlot, (CGItem*)(void*)pNew);
+            pPC->SendItemChange(NULL,pJob->m_bySlot,0x08,0,0);
+            STORAGE_UPDATE update;
+            update.m_byOperation = 0x0E;
+            update.m_bySlot = (BYTE)pJob->m_rewardSlot;
+            update.m_dwOwnerID = pPC->m_dwGameID;
+            pPC->SendStorageUpdate(pPC->m_dwGameID,&update);
+        }
+        else
+        {
+            pPC->m_Inventory.RemoveItem(pJob->m_bySlot);
+            pPC->m_Inventory.SetItem(pJob->m_bySlot, (CGItem*)(void*)pNew);
+            pPC->SendItemChange(NULL, pJob->m_bySlot, pJob->m_goriCharID ? 0x37 : pJob->m_byFlags, 0, 0);
+        }
+        if (pJob->m_goriCharID)
+        {
+            if (pJob->m_goriFee) pPC->OffsetGold(-(__int64)pJob->m_goriFee, 0, 1, 0);
+            CMsg* reply = pPC->AllocMsgForPeer(Gori::ReplyOpcode(pJob->m_dw28));
+            BYTE success = 1;
+            reply->WriteBytes(&success, 1);
+            pPC->SendMsgToPeer(reply);
+            pJob->OnUnpost();
+            return QUERY_RETURN;
+        }
         GetSingleton_CLogBuilder()->LogItem(pPC, NULL, 0x71, pJob->m_bySlot, 0xFF,
                                             (DWORD)pReward->Data, pReward->RefItemID, NULL, NULL, 0);
         pJob->OnUnpost();
@@ -9694,6 +9729,129 @@ BOOL CGObjPC::SaveMutatedItem(BYTE bySlot, BYTE byFlags, DWORD dw28, WORD w50, D
 // values of its entries are gathered (the magic parameters are cleared: with up to two only
 // they are zeroed). The record is saved (flags 0x27, 0x37 for equipment, 0x2F for expendables)
 // and logged (0x71). 0 when a save fails (the rest stays), else 1.
+WORD CGObjPC::StartGoriExchange(WORD op, BYTE slot, DWORD source, DWORD target)
+{
+    if (m_nLockCount || m_dwTradeID || m_pLifeState[4] == 1 || m_pLifeState[6] ||
+        IsDeadOrGone() || slot < 13 || slot >= m_Inventory.m_nCapacity ||
+        slot >= INVENTORY_SLOT_LIMIT || !source || source == target)
+        return 5;
+    CGItem* item = m_Inventory.GetItem(slot);
+    CInstanceItem* rec = item ? item->GetRecord() : NULL;
+    if (!rec || rec->MagParamNum > 12 || (DWORD)rec->RefItemID != source || item->GetRentType() || item->GetRentState() != 1)
+        return 5;
+    RefObjItem* from = (RefObjItem*)rec->m_pRefObj;
+    const bool coupon = op == Gori::Coupon;
+    if (!from || (!coupon && op != Gori::Equipment)) return 5;
+    if (coupon && (rec->Data < 1 || rec->Data > from->MaxStack ||
+        !(InstanceItem_IsTypeID(from->TypeID,3,9) || InstanceItem_IsTypeID(from->TypeID,3,3,16))))
+        return 5;
+    if (coupon && !target)
+    {
+        AQ_MutatedItem* query = AQ_MutatedItem::Alloc();
+        if (!query) return 5;
+        query->m_goriGameID = m_dwGameID;
+        if (!query->Init(0, GetJID(), slot, NULL, op, from->TypeID, source, GetCharID()))
+        {
+            query->ReturnToPool();
+            return 5;
+        }
+        if (GameDBJob_Post(query, 1)) return 1;
+        SetAsyncQueryPending(0);
+        return 5;
+    }
+    RefObjItem* to = target ? (RefObjItem*)ReferenceData_FindRefObj(target) : NULL;
+    if (!to || (to->TypeID & 0x1E) != 0x0C || !InstanceItem_IsTypeID(to->TypeID, 1))
+        return 5;
+    DWORD fee = 0;
+    DWORD rewardSlot = slot;
+    int durability = 1;
+    if (coupon)
+    {
+        if (!InstanceItem_IsTypeID(to->TypeID,1,5) && !InstanceItem_IsTypeID(to->TypeID,1,12) &&
+            !InstanceItem_IsTypeID(to->TypeID,1,6) && !InstanceItem_IsTypeID(to->TypeID,1,4) &&
+            !InstanceItem_IsTypeID(to->TypeID,1,11) && !InstanceItem_IsTypeID(to->TypeID,1,10) &&
+            !InstanceItem_IsTypeID(to->TypeID,1,9) && !InstanceItem_IsTypeID(to->TypeID,1,1) &&
+            !InstanceItem_IsTypeID(to->TypeID,1,2) && !InstanceItem_IsTypeID(to->TypeID,1,3)) return 5;
+        int maximum = 0;
+        to->GetDurabilityRange(durability, maximum);
+        if (durability < 1) return 5;
+        if (rec->Data > 1)
+        {
+            DWORD limit = m_Inventory.m_nCapacity;
+            if (limit > INVENTORY_SLOT_LIMIT) limit = INVENTORY_SLOT_LIMIT;
+            for (rewardSlot=13; rewardSlot<limit; ++rewardSlot)
+                if (!m_Inventory.GetItem(rewardSlot)) break;
+            if (rewardSlot>=limit) return 0x1822;
+        }
+    }
+    else
+    {
+        if (!InstanceItem_IsTypeID(from->TypeID, 1) || from->Rarity != to->Rarity ||
+            from->ItemClass != to->ItemClass || !Gori::Fee(from->Price, fee)) return 5;
+        std::string name;
+        int i;
+        for (i = 0; i < Gori::MaxChoices; ++i)
+        {
+            if (!Gori::Choice(from->CodeName128, i, name)) return 5;
+            if (name == to->CodeName128) break;
+        }
+        if (i == Gori::MaxChoices) return 5;
+        if (((CInstancePC*)m_pRecord)->RemainGold < fee) return 0x180F;
+    }
+    CDBTable* table = GetSingleton_CShardDB()->GetTable(4);
+    CInstanceItem* copy = (CInstanceItem*)table->CreateRecord();
+    if (!copy) return 5;
+    copy->CopyColumns(rec);
+    copy->RefItemID = target;
+    copy->m_pRefObj = to;
+    if (coupon)
+    {
+        copy->Data = durability;
+        copy->OptLevel = 0;
+        copy->Variance = 0;
+        copy->MagParamNum = 0;
+        ZeroMemory(copy->MagParam, sizeof(copy->MagParam));
+    }
+    else if (Gori::ApplyRigidRules)
+    {
+        if (Gori::RollPlus && !copy->OptLevel)
+            copy->OptLevel = Gori::PlusForRoll(0, rand() % 101);
+        if (Gori::RollWhite && !ItemVariance_Init(NULL, copy, to))
+        {
+            table->FreeRecord(copy);
+            return 5;
+        }
+        if (Gori::RollBlue)
+        {
+            ZeroMemory(copy->MagParam, sizeof(copy->MagParam));
+            // FALSE also means the normal no-option draw.
+            AddMagicOptions(to, copy, NULL);
+        }
+    }
+    AQ_MutatedItem* job = AQ_MutatedItem::Alloc();
+    if (!job)
+    {
+        table->FreeRecord(copy);
+        return 5;
+    }
+    job->m_pGachaReward = copy;
+    job->m_couponCount = coupon ? rec->Data : 0;
+    job->m_rewardSlot = rewardSlot;
+    job->m_goriFee = fee;
+    job->m_goriGameID = m_dwGameID;
+    if (!job->Init(MUTATED_ITEM_REFITEMID, GetJID(), slot, copy, op, from->TypeID, source, GetCharID()))
+    {
+        job->ReturnToPool();
+        return 5;
+    }
+    if (!GameDBJob_Post(job, 1))
+    {
+        SetAsyncQueryPending(0);
+        return 5;
+    }
+    return 1;
+}
+
 WORD CGObjPC::Sub4ED910(int nFirstSlot)
 {
     if (m_pLifeState[4] == 1)

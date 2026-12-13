@@ -184,6 +184,7 @@ public:
         OPTION_OPEN_MARKET            = 0x3F,
         OPTION_FORTRESS_DUNGEON_EXIT  = 0x42,   // 'B': leave the fortress dungeon
         OPTION_GUILD_GP_HISTORY       = 0x43,
+        OPTION_GORI_ITEM, OPTION_GORI_EQUIP,
     };
 
     // The server's NPC function ids (m_setNpcFunctions).

@@ -1,0 +1,1718 @@
+diff --git a/SilkroadOnline/Client/client/Controls/CIFSlotWithHelp.cpp b/SilkroadOnline/Client/client/Controls/CIFSlotWithHelp.cpp
+index 0199b661cec32356e35302567628a9d9928982cd..8ff121f84b22d4a7d0ec78bcbe27816235c411c3 100644
+--- a/SilkroadOnline/Client/client/Controls/CIFSlotWithHelp.cpp
++++ b/SilkroadOnline/Client/client/Controls/CIFSlotWithHelp.cpp
+@@ -91,6 +91,7 @@
+ #include "CUIWindowSwitch.h"                       // the world map's markers (UseItem)
+ #include "SEventZoneRecord.h"                   // the fortress zones (UseItem)
+ #include "CIFStore.h"                            // the old item store (OnSlotAction, kind 15)
++#include "CIFGori.h"
+ #include "CIFExchange.h"                         // the exchange locks (OnSlotAction)
+ #include "CIFStorageRoom.h"                      // the (guild) storage (OnSlotAction)
+ #include "CIFCOS.h"                              // the pet window (OnSlotAction)
+@@ -3327,7 +3328,7 @@ namespace
+         {
+         case 15: case 19: case 26: case 33: case 51: case 53: case 69: case 70: case 71: case 78:
+         case 82: case 122: case 140: case 145: case 156: case 167: case 168: case 188: case 190:
+-        case 192: case 304:
++        case 192: case 304: case 1761: // Gori
+             return true;
+         default:
+             return false;
+@@ -5701,8 +5702,8 @@ namespace
+ 
+ int CIFSlotWithHelp::StubReturnZero30(int nFlags, int x, int y)
+ {
+-    if ( !CUIWindowSwitch::Instance().bOldExchange || !g_pCGInterface->m_by508
+-         || !g_pCGInterface->IsWndVisible(WND_EXCHANGE) || g_pCGInterface->m_nCursorOverride >= 0
++    if ( ((!CUIWindowSwitch::Instance().bOldExchange || !g_pCGInterface->m_by508
++         || !g_pCGInterface->IsWndVisible(WND_EXCHANGE)) && !CIFGori::Active()) || g_pCGInterface->m_nCursorOverride >= 0
+          || GetSlotKind() != AREA_INVENTORY || !GetFlag64() || !m_bSlotEnabled || HasNoIcon()
+          || s_pDragWindow || GetCaptureWindow() || g_pCGInterface->GetMessageBoxManager()->HasMessageBoxes()
+          || GetKeyState(VK_CONTROL) < 0 || GetKeyState(VK_SHIFT) < 0 || GetKeyState(VK_MENU) < 0 )
+@@ -5717,8 +5718,9 @@ int CIFSlotWithHelp::StubReturnZero30(int nFlags, int x, int y)
+ 
+ char CIFSlotWithHelp::RejectMessageArgument(const MSG* pMsg)
+ {
+-    if ( pMsg->message == WM_LBUTTONUP && CUIWindowSwitch::Instance().bOldExchange &&
+-         GetSlotKind() == AREA_INVENTORY && g_pCGInterface->m_by508 )
++    CIFGori* gori = CIFGori::Active();
++    if ( pMsg->message == WM_LBUTTONUP && GetSlotKind() == AREA_INVENTORY &&
++         (gori || (CUIWindowSwitch::Instance().bOldExchange && g_pCGInterface->m_by508)) )
+     {
+         const bool bStartedOnPress = s_dwOldExchangePressSlot == GetWindowId();
+         s_dwOldExchangePressSlot = 0;
+@@ -5726,7 +5728,7 @@ char CIFSlotWithHelp::RejectMessageArgument(const MSG* pMsg)
+             return 1;
+ 
+         CGWnd* pTarget = static_cast<CGWnd*>(g_pMainFrame->m_pProcess->FindTopWindowAtPoint(pMsg->pt.x, pMsg->pt.y));
+-        CIFWnd* pExchange = FindInterfaceWnd(WND_EXCHANGE);
++        CIFWnd* pExchange = gori ? gori : FindInterfaceWnd(WND_EXCHANGE);
+         for ( CGWnd* pWnd = pTarget; pWnd && pExchange; pWnd = pWnd->GetParent() )
+         {
+             if ( pWnd == pExchange )
+diff --git a/SilkroadOnline/Client/client/Core/CInterfaceNetSender.h b/SilkroadOnline/Client/client/Core/CInterfaceNetSender.h
+index 709638b4595222e112b8f4cd135b9d522d128c0c..fe3745145eef53adbd51053551f46a43cb8427ea 100644
+--- a/SilkroadOnline/Client/client/Core/CInterfaceNetSender.h
++++ b/SilkroadOnline/Client/client/Core/CInterfaceNetSender.h
+@@ -231,6 +231,7 @@ public:
+     void SendFriendRequestReply(DWORD dwRequestA, DWORD dwRequestB, BYTE bAccept);
+     // The mail box (CNIFLetter), in address order:
+     // 0x820C10 (index SendPacket730B): request 0x730B, the letter list.
++    bool SendGori(WORD op, DWORD npc, BYTE slot, DWORD source, DWORD target);
+     void SendLetterListRequest();
+     // 0x820CB0 (index SendPacket7308): request 0x7308 {byIndex}, the text of the letter byIndex.
+     void SendLetterRead(BYTE byIndex);
+diff --git a/SilkroadOnline/Client/client/Core/InterfaceNetSender.cpp b/SilkroadOnline/Client/client/Core/InterfaceNetSender.cpp
+index 938a19b537218d519f605362634f7aa72e5d1b4d..87ddc27d4793a6af8a870f8d5c90177dcdfe31d3 100644
+--- a/SilkroadOnline/Client/client/Core/InterfaceNetSender.cpp
++++ b/SilkroadOnline/Client/client/Core/InterfaceNetSender.cpp
+@@ -1,5 +1,6 @@
+ #include "NavMesh_new/RegionManagerBody.h"   // (winsock2.h before windows.h, as the other CIGIDObject users)
+ #include "CInterfaceNetSender.h"
++#include "../../../GoriExchange.h"
+ #include "BSLib/BSDebug.h"                      // BSAssertDialog
+ #include "MsgStreamBuffer.h"                    // CMsgStreamBuffer
+ #include "CGame.h"                              // BeginNetRequest / SendNetMessage
+@@ -1006,6 +1007,29 @@ void CInterfaceNetSender::SendFriendRequestReply(DWORD dwRequestA, DWORD dwReque
+ }
+ 
+ // 0x820C10
++bool CInterfaceNetSender::SendGori(WORD op, DWORD npc, BYTE slot, DWORD source, DWORD target)
++{
++    WORD quantity = 0;
++    if (op == Gori::Coupon)
++    {
++        CIFMainPopup* popup = g_pCGInterface->GetMainPopup();
++        CIFInventory* inv = popup ? popup->GetInventory() : NULL;
++        if (!inv || slot<13 || slot-13>=inv->GetItemListSize()) return false;
++        CSOItem* item = inv->GetItemAt(slot-13);
++        if (!item || !item->IsValid() || item->GetRefItemId()!=source ||
++            !item->GetOverlapCount() || item->GetOverlapCount()>65535) return false;
++        quantity = (WORD)item->GetOverlapCount();
++    }
++    if (!BeginNetRequest(op, FALSE))
++        return false;
++    CMsgStreamBuffer msg(op);
++    msg.BeginWrite();
++    msg << npc << slot << source << target;
++    if (op == Gori::Coupon) msg << quantity;
++    Send(msg);
++    return true;
++}
++
+ void CInterfaceNetSender::SendLetterListRequest()
+ {
+     SendEmpty(OPCODE_LETTER_LIST);
+diff --git a/SilkroadOnline/Client/client/Network/CNetProcessSecond.cpp b/SilkroadOnline/Client/client/Network/CNetProcessSecond.cpp
+index 6e1284570dd3a42ed1405a2c43e8ee073c24f931..b128537ca7473d5cdf0ca263db127ae5825a6335 100644
+--- a/SilkroadOnline/Client/client/Network/CNetProcessSecond.cpp
++++ b/SilkroadOnline/Client/client/Network/CNetProcessSecond.cpp
+@@ -1,5 +1,7 @@
+ // CNetProcessSecond.cpp: the second handler set of the game server's messages (see CNetProcessSecond.h).
+ #include "CNetProcessSecond.h"
++#include "CIFGori.h"
++#include "../../../GoriExchange.h"
+ #include "CGuildManager.h"
+ #include <stdio.h>                      // swprintf_s
+ #include "MsgStreamBuffer.h"
+@@ -215,6 +217,8 @@ namespace
+     const SPacketHandlerEntry kPacketHandlers[] =
+     {
+         { 0xB118, &CNetProcessSecond::OnGachaDrawResult },
++        { Gori::EquipmentAck, &CNetProcessSecond::OnGoriResult },
++        { Gori::CouponAck, &CNetProcessSecond::OnGoriResult },
+         { 0xB119, &CNetProcessSecond::OnGachaPlayResult },
+         { 0x3120, &CNetProcessSecond::OnGachaAnnounce },
+         { 0x320C, &CNetProcessSecond::OnReuseDelayInfo },
+@@ -254,7 +258,7 @@ namespace
+         { 0x34D5, &CNetProcessSecond::OnSafeTradeState },
+         { 0xB516, &CNetProcessSecond::OnFreePvpCapeAnswer },
+     };
+-    C_ASSERT(sizeof(kPacketHandlers) / sizeof(kPacketHandlers[0]) == 39);
++    C_ASSERT(sizeof(kPacketHandlers) / sizeof(kPacketHandlers[0]) == 41);
+ }
+ 
+ // 0x898600
+@@ -413,6 +417,42 @@ void CNetProcessSecond::OnGachaDrawResult(CMsgStreamBuffer* pMsg)
+     g_pCGInterface->ShowSystemMessage(1, byValue, kSystemMessageColor, 0, 1);
+ }
+ 
++void CNetProcessSecond::OnGoriResult(CMsgStreamBuffer* pMsg)
++{
++    const int bytes = pMsg->m_nWritten - pMsg->m_nRead;
++    if (bytes < 1) { CIFGori::Answer(); return; }
++    BYTE result = 0;
++    *pMsg >> result;
++    if (bytes != (result == RESULT_ERROR ? 3 : 1) && !(result == 3 && bytes >= 7))
++    {
++        pMsg->SkipRemaining();
++        CIFGori::Answer();
++        return;
++    }
++    if (result == 3) // SQL coupon choices, never an exchange confirmation
++    {
++        DWORD source = 0, ids[Gori::MaxChoices];
++        BYTE slot = 0, count = 0;
++        *pMsg >> slot >> source >> count;
++        if (count > Gori::MaxChoices || bytes != 7+4*count)
++        {
++            pMsg->SkipRemaining();
++            CIFGori::Answer();
++            return;
++        }
++        for (int i = 0; i < count; ++i) *pMsg >> ids[i];
++        CIFGori::Choices(slot,source,ids,count);
++        return;
++    }
++    CIFGori::Answer();
++    if (result == RESULT_ERROR)
++    {
++        WORD error = 0;
++        *pMsg >> error;
++        g_pCGInterface->ShowSystemMessage(1,error,kSystemMessageColor,0,1);
++    }
++}
++
+ // 0x88D700 [0xB119]
+ void CNetProcessSecond::OnGachaPlayResult(CMsgStreamBuffer* pMsg)
+ {
+diff --git a/SilkroadOnline/Client/client/Network/CNetProcessSecond.h b/SilkroadOnline/Client/client/Network/CNetProcessSecond.h
+index 6adf781e267a883f92af9a4058c854ca2cfa297e..33aeb92260a32364424e267f1e1ad5f7632c9520 100644
+--- a/SilkroadOnline/Client/client/Network/CNetProcessSecond.h
++++ b/SilkroadOnline/Client/client/Network/CNetProcessSecond.h
+@@ -55,6 +55,7 @@ public:
+     // 0x88D690 [0xB118]: result 1 the gacha window shows the draw; else the error byte (system message 1).
+     void OnGachaDrawResult(CMsgStreamBuffer* pMsg);
+     // 0x88D700 [0xB119]: result 2 shows the error read as text of system message 1.
++    void OnGoriResult(CMsgStreamBuffer* pMsg);
+     void OnGachaPlayResult(CMsgStreamBuffer* pMsg);
+     // 0x88D750 [0xB258]: result 1 the donated guild points (system message), 2 an error (16).
+     void OnGuildPointsDonated(CMsgStreamBuffer* pMsg);
+diff --git a/SilkroadOnline/Client/client/Windows/CIF_NPCTalk.cpp b/SilkroadOnline/Client/client/Windows/CIF_NPCTalk.cpp
+index 6aa67794723e730201763ae80b2ade43cd82f46a..4e9aaabf832d9493a17925fff463f8f3ea2548df 100644
+--- a/SilkroadOnline/Client/client/Windows/CIF_NPCTalk.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIF_NPCTalk.cpp
+@@ -2,6 +2,7 @@
+ #include "CIFMainPopup.h"
+ #include "CIFEquipment.h"
+ #include "CIF_NPCTalk.h"
++#include "CIFGori.h"
+ #include "CNIFBattleArenaRuleWnd.h"
+ #include "CNIFBattleArenaGuildWnd.h"
+ #include "CIF_NPCWindow.h"
+@@ -786,6 +787,8 @@ int CIF_NPCTalk::AddMenuOption(int nIndex, DWORD dwOption, BYTE bySub)
+     case OPTION_JOB_OUTCOME:            pszKey = L"UIIT_STT_NPC_CHATTING_HUNTERMENU_OUTCOME"; break;
+     case OPTION_JOB_INFO_OLD:           pszKey = L"UIIT_STT_NPC_CHATTING_JOBINFO_OLD"; break;
+     case OPTION_GACHA_MACHINE:          pszKey = L"SN_TALK_CH_GACHA_MACHINE_2"; break;
++    case OPTION_GORI_ITEM: pszKey = L"UIIT_STT_ITEM_CHANGE"; break;
++    case OPTION_GORI_EQUIP: pszKey = L"UIIT_STT_CHARGE_GOLD_APPRAISAL_GEMSTONE"; break;
+     case OPTION_GACHA_OPERATOR:         pszKey = L"SN_TALK_CH_GACHA_OPERATOR_2"; break;
+     case OPTION_GUILD_SOLDIER:
+         // The guild soldier menu needs guild level 4 (then the line opens the ability menu, kind 0);
+@@ -1830,7 +1833,11 @@ int CIF_NPCTalk::BuildNpcMenu()
+     if ( HasFunction(FUNC_GACHA_MACHINE) )
+         nIndex = AddMenuOption(nIndex, OPTION_GACHA_MACHINE, 0);
+     if ( HasFunction(FUNC_GACHA_OPERATOR) )
++    {
+         nIndex = AddMenuOption(nIndex, OPTION_GACHA_OPERATOR, 0);
++        nIndex = AddMenuOption(nIndex, OPTION_GORI_ITEM, 0);
++        nIndex = AddMenuOption(nIndex, OPTION_GORI_EQUIP, 0);
++    }
+     if ( HasFunction(FUNC_OPEN_MARKET) )
+         nIndex = AddMenuOption(nIndex, OPTION_OPEN_MARKET, 0);
+     if ( HasFunction(FUNC_SPECIAL_PRICE) )
+@@ -2357,6 +2364,16 @@ char CIF_NPCTalk::OnSelectOption()
+         SendNpcRequest(OPCODE_NPC_SELECT, dwNpcId, SELECT_GACHA_MACHINE);
+         break;
+ 
++    case OPTION_GORI_ITEM:
++    case OPTION_GORI_EQUIP:
++    {
++        bool coupon = pOption->dwType == OPTION_GORI_ITEM;
++        if (HasFunction(FUNC_GACHA_OPERATOR) && GetNpcWindow()->CloseWindow())
++        {
++            CIFGori::Open(dwNpcId, coupon);
++        }
++        return 1;
++    }
+     case OPTION_GACHA_OPERATOR:
+         if ( HasGachaCoinInInventory() )
+         {
+diff --git a/SilkroadOnline/Client/client/Windows/CIF_NPCTalk.h b/SilkroadOnline/Client/client/Windows/CIF_NPCTalk.h
+index eebe1b3a4939ecc3ed17d4dcb5fe19d0bb6cde81..7c3c6ba95e74153e47c45545d1ab813ce6474458 100644
+--- a/SilkroadOnline/Client/client/Windows/CIF_NPCTalk.h
++++ b/SilkroadOnline/Client/client/Windows/CIF_NPCTalk.h
+@@ -184,6 +184,7 @@ public:
+         OPTION_OPEN_MARKET            = 0x3F,
+         OPTION_FORTRESS_DUNGEON_EXIT  = 0x42,   // 'B': leave the fortress dungeon
+         OPTION_GUILD_GP_HISTORY       = 0x43,
++        OPTION_GORI_ITEM, OPTION_GORI_EQUIP,
+     };
+ 
+     // The server's NPC function ids (m_setNpcFunctions).
+diff --git a/SilkroadOnline/Server/SR_GameServer/AsyncQuery_MutatedItem.cpp b/SilkroadOnline/Server/SR_GameServer/AsyncQuery_MutatedItem.cpp
+index 65f94e6ee086429518909790961aa36a9ccc7e9f..ac564b25dacf2c39392878a5b8ecc607f83fc232 100644
+--- a/SilkroadOnline/Server/SR_GameServer/AsyncQuery_MutatedItem.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/AsyncQuery_MutatedItem.cpp
+@@ -1,4 +1,5 @@
+ #include "SR_GameServer/AsyncQuery_MutatedItem.h"
++#include "../../GoriExchange.h"
+ 
+ #include "BSLib/DB/Database.h"
+ #include "ServerCommon/InstanceRecords.h"
+@@ -17,6 +18,9 @@ AQ_JOB_POOL(AQ_MutatedItem);
+ 
+ AQ_MutatedItem::AQ_MutatedItem()
+ {
++    m_goriGameID = m_goriCharID = m_goriFee = 0;
++    m_couponCount = m_rewardSlot = 0;
++    m_rewardID = m_rewardSerial = 0;
+     m_w50 = 0;
+     m_nType = AQ_TYPE_MUTATED_ITEM;
+     m_dwJID = 0;
+@@ -32,6 +36,9 @@ void AQ_MutatedItem::ReleaseId()
+         GetSingleton_CShardDB()->GetTable(4)->FreeRecord(m_pGachaReward);
+         m_pGachaReward = NULL;
+     }
++    m_goriGameID = m_goriCharID = m_goriFee = 0;
++    m_couponCount = m_rewardSlot = 0;
++    m_rewardID = m_rewardSerial = 0;
+     COverlapJob::ReleaseId();
+     m_strQuery.clear();
+     m_dwJID = 0;
+@@ -45,7 +52,7 @@ BOOL AQ_MutatedItem::Init(BYTE byFlags, DWORD dwJID, BYTE bySlot, CInstanceItem*
+                           DWORD dw28, WORD w50, DWORD dw54, DWORD dwCharID)
+ {
+     InitOwner();
+-    if (!BuildQuery(byFlags, pItem))
++    if (!(dwCharID && dw28 == Gori::Coupon && !byFlags && !pItem) && !BuildQuery(byFlags, pItem))
+         return FALSE;
+     m_bySlot = bySlot;
+     m_dwJID = dwJID;
+@@ -53,7 +60,40 @@ BOOL AQ_MutatedItem::Init(BYTE byFlags, DWORD dwJID, BYTE bySlot, CInstanceItem*
+     m_dw54 = dw54;
+     m_dw28 = dw28;
+     m_w50 = w50;
+-    if (m_pGachaReward)
++    if (dwCharID && (dw28 == Gori::Equipment || dw28 == Gori::Coupon))
++    {
++        m_goriCharID = dwCharID;
++        char sql[1024];
++        if (IsGoriList())
++        {
++            m_choiceCount = 0;
++            if (FAILED(StringCchPrintfA(sql, ARRAYSIZE(sql),
++                "SELECT TOP (%u) RewardID FROM dbo._GoriChoices WHERE CouponID=%u ORDER BY Position",
++                (unsigned int)Gori::MaxChoices, dw54))) return FALSE;
++        }
++        else if (m_couponCount > 1)
++        {
++            if (!pItem || dw28 != Gori::Coupon || FAILED(StringCchPrintfA(sql, ARRAYSIZE(sql),
++                "EXEC dbo._GoriStack %u,%u,%I64d,%u,%u,%u,%u,%d",
++                dwCharID,(unsigned int)bySlot,pItem->ID64,dw54,pItem->RefItemID,
++                m_couponCount,m_rewardSlot,pItem->Data))) return FALSE;
++        }
++        else
++        {
++            if (!pItem || pItem->MagParamNum > 12) return FALSE;
++            const __int64* m = pItem->MagParam;
++            if (FAILED(StringCchPrintfA(sql, ARRAYSIZE(sql),
++                "EXEC dbo._GoriExchange %u,%u,%I64d,%u,%u,%u,%u,%u,%I64d,%d,%u,"
++                "%I64d,%I64d,%I64d,%I64d,%I64d,%I64d,%I64d,%I64d,%I64d,%I64d,%I64d,%I64d; SELECT 1 AS GoriCommitted",
++                dwCharID, (unsigned int)bySlot, pItem->ID64, dw54, pItem->RefItemID,
++                (unsigned int)(dw28 == Gori::Coupon), m_goriFee, (unsigned int)pItem->OptLevel,
++                pItem->Variance, pItem->Data, (unsigned int)pItem->MagParamNum,
++                m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7],m[8],m[9],m[10],m[11])))
++                return FALSE;
++        }
++        m_strQuery.assign(sql);
++    }
++    else if (m_pGachaReward)
+     {
+         char szGuard[320];
+         if (FAILED(StringCchPrintfA(szGuard, ARRAYSIZE(szGuard),
+@@ -107,6 +147,35 @@ bool AQ_MutatedItem::Execute()
+     InterlockedIncrement(&g_lQueryCount);
+     if (!g_pShardDB)
+         BSAssertFail();
++    if (m_goriCharID)
++    {
++        m_choiceCount = 0;
++        SQLHSTMT stmt = CDatabase::AllocStmt(g_pShardDB->GetSession(), 0);
++        if (!stmt) return false;
++        SQLRETURN rc = SQLExecDirect(stmt,(SQLCHAR*)m_strQuery.c_str(),SQL_NTS);
++        while (SQL_SUCCEEDED(rc))
++        {
++            rc = SQLFetch(stmt);
++            if (!SQL_SUCCEEDED(rc)) break;
++            SQLINTEGER length = 0;
++            if (m_choiceCount >= Gori::MaxChoices) { rc = SQL_ERROR; break; }
++            rc = SQLGetData(stmt,1,SQL_C_SLONG,&m_choices[m_choiceCount],sizeof(DWORD),&length);
++            if (!SQL_SUCCEEDED(rc) || length == SQL_NULL_DATA) { rc = SQL_ERROR; break; }
++            if (m_couponCount > 1)
++            {
++                rc = SQLGetData(stmt,2,SQL_C_SBIGINT,&m_rewardID,sizeof(m_rewardID),&length);
++                if (!SQL_SUCCEEDED(rc) || length == SQL_NULL_DATA || m_rewardID <= 0) { rc = SQL_ERROR; break; }
++                rc = SQLGetData(stmt,3,SQL_C_SBIGINT,&m_rewardSerial,sizeof(m_rewardSerial),&length);
++                if (!SQL_SUCCEEDED(rc) || length == SQL_NULL_DATA) { rc = SQL_ERROR; break; }
++            }
++            ++m_choiceCount;
++        }
++        bool ok = rc == SQL_NO_DATA && (IsGoriList() || (m_choiceCount == 1 && m_choices[0] == 1));
++        if (ok) ok = SQLMoreResults(stmt) == SQL_NO_DATA;
++        SQLFreeHandle(SQL_HANDLE_STMT,stmt);
++        if (!ok) LogPrintf(0x2000000, "Gori SQL failed CharID=%u Slot=%u Ref=%u", m_goriCharID, m_bySlot, m_dw54);
++        return ok;
++    }
+     int nResult = CDatabase::ExecDirectWithReturnValue(g_pShardDB->GetSession(), 0,
+                                                        m_strQuery.c_str(), 1, NULL);
+     if ((nResult & ~1) == 0)
+@@ -118,7 +187,22 @@ bool AQ_MutatedItem::Execute()
+ bool AQ_MutatedItem::OnComplete()
+ {
+     CGObjPC* pPC = CGame::FindPCByJID(m_dwJID);
+-    if (pPC)
++    if (m_goriCharID && (!pPC || (!IsGoriList() && !m_pGachaReward) || pPC->GetCharID() != m_goriCharID ||
++        pPC->m_dwGameID != m_goriGameID))
++        return true;
++    if (pPC && IsGoriList())
++    {
++        OnUnpost();
++        CMsg* reply = pPC->AllocMsgForPeer(Gori::CouponAck);
++        BYTE result = 3, count = (BYTE)m_choiceCount;
++        reply->WriteBytes(&result,1);
++        reply->WriteBytes(&m_bySlot,1);
++        reply->WriteBytes(&m_dw54,4);
++        reply->WriteBytes(&count,1);
++        if (count) reply->WriteBytes(m_choices,count*sizeof(DWORD));
++        pPC->SendMsgToPeer(reply);
++    }
++    else if (pPC)
+         pPC->OnAsyncQueryResult((DWORD)this, TRUE);
+     return true;
+ }
+@@ -126,10 +210,14 @@ bool AQ_MutatedItem::OnComplete()
+ bool AQ_MutatedItem::OnFail()
+ {
+     CGObjPC* pPC = CGame::FindPCByJID(m_dwJID);
+-    if (pPC && m_pGachaReward)
++    if (m_goriCharID && (!pPC || (!IsGoriList() && !m_pGachaReward) || pPC->GetCharID() != m_goriCharID ||
++        pPC->m_dwGameID != m_goriGameID))
++        return true;
++    if (pPC && (m_pGachaReward || IsGoriList()))
+     {
+         OnUnpost();
+-        pPC->SendError(0xB119, 5);
++        pPC->SendError(m_goriCharID ? Gori::ReplyOpcode(m_dw28) : 0xB119, 5);
++        if (m_goriCharID) m_goriGameID = 0;
+     }
+     else if (pPC)
+         pPC->OnAsyncQueryResult((DWORD)this, FALSE);
+diff --git a/SilkroadOnline/Server/SR_GameServer/AsyncQuery_MutatedItem.h b/SilkroadOnline/Server/SR_GameServer/AsyncQuery_MutatedItem.h
+index 88228d4d8bfd9556b1f8ff86ad72491a95238e3b..46bb0a54f46c798dd0a29c1277762ef13cdafb9b 100644
+--- a/SilkroadOnline/Server/SR_GameServer/AsyncQuery_MutatedItem.h
++++ b/SilkroadOnline/Server/SR_GameServer/AsyncQuery_MutatedItem.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <string>
++#include "../../GoriExchange.h"
+ 
+ #include "SR_GameServer/AsyncQuery_LogWriter.h"
+ 
+@@ -58,6 +59,11 @@ public:
+     std::string     m_strQuery;     // +34
+     WORD            m_w50;          // +50
+     DWORD           m_dw54;         // +54
++    bool IsGoriList() const { return m_goriCharID && m_dw28 == Gori::Coupon && !m_byFlags; }
++    DWORD m_couponCount, m_rewardSlot;
++    __int64 m_rewardID, m_rewardSerial;
++    DWORD m_choiceCount, m_choices[Gori::MaxChoices];
++    DWORD m_goriGameID, m_goriCharID, m_goriFee;
+     CInstanceItem*  m_pGachaReward;  // staged until SQL confirms the update
+ };
+ 
+@@ -71,6 +77,6 @@ C_ASSERT(FIELD_OFFSET(AQ_MutatedItem, m_w50) == 0x50);
+ 
+ C_ASSERT(FIELD_OFFSET(AQ_MutatedItem, m_dw54) == 0x54);
+ 
+-C_ASSERT(sizeof(AQ_MutatedItem) == 0x5C);
++C_ASSERT(sizeof(AQ_MutatedItem) == 0xA8);
+ 
+ AQ_JOB_POOL_DECL(AQ_MutatedItem);
+diff --git a/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp b/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp
+index b817a5a968b02ee2431d625d4ef013d41bdf6e6a..d3d5657e8d33142a4a991d13985b997ecca6e62d 100644
+--- a/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp
+@@ -1,3 +1,4 @@
++#include "../../GoriExchange.h"
+ #include "SR_GameServer/GObjPC.h"
+ #include "SR_GameServer/WorldContextController.h"
+ 
+@@ -1240,18 +1241,52 @@ QUERY_RESULT OnItemMutated(CGObjPC* pPC, AQ_Base* pBase)
+     CInstanceItem* pRecord = pItem->GetRecord();
+     if (pJob->m_pGachaReward)
+     {
+-        if (pRecord->ID64 != pJob->m_pGachaReward->ID64 || !pItem->IsTypeID_3_3_14_2())
++        if (!pRecord || pRecord->ID64 != pJob->m_pGachaReward->ID64 ||
++            (pJob->m_goriCharID ? (DWORD)pRecord->RefItemID != pJob->m_dw54 : !pItem->IsTypeID_3_3_14_2()))
+             return QUERY_FAILED;
+         CInstanceItem* pReward = pJob->m_pGachaReward;
++        const bool split = pJob->m_goriCharID && pJob->m_couponCount > 1;
++        if (split)
++        {
++            if (pRecord->Data != pJob->m_couponCount || pPC->m_Inventory.GetItem(pJob->m_rewardSlot) ||
++                pJob->m_rewardID <= 0 || pJob->m_rewardID == pRecord->ID64) return QUERY_FAILED;
++            pReward->ID64 = pJob->m_rewardID;
++            pReward->Serial64 = pJob->m_rewardSerial;
++            pReward->CreaterName.clear();
++        }
+         GOBJ_POSITION pos;
+         DWORD dwPlace = *(const DWORD*)pPC->GetWorldID(&pos);
+         CGObjChar* pNew = CGObjFactory::CreateNPC(dwPlace, pReward, NULL, NULL, 1);
+         if (!pNew)
+             return QUERY_FAILED;
+         pJob->m_pGachaReward = NULL;
+-        pPC->m_Inventory.RemoveItem(pJob->m_bySlot);
+-        pPC->m_Inventory.SetItem(pJob->m_bySlot, (CGItem*)(void*)pNew);
+-        pPC->SendItemChange(NULL, pJob->m_bySlot, pJob->m_byFlags, 0, 0);
++        if (split)
++        {
++            pItem->SetStockCount(pJob->m_couponCount-1);
++            pPC->m_Inventory.SetItem((BYTE)pJob->m_rewardSlot, (CGItem*)(void*)pNew);
++            pPC->SendItemChange(NULL,pJob->m_bySlot,0x08,0,0);
++            STORAGE_UPDATE update;
++            update.m_byOperation = 0x0E;
++            update.m_bySlot = (BYTE)pJob->m_rewardSlot;
++            update.m_dwOwnerID = pPC->m_dwGameID;
++            pPC->SendStorageUpdate(pPC->m_dwGameID,&update);
++        }
++        else
++        {
++            pPC->m_Inventory.RemoveItem(pJob->m_bySlot);
++            pPC->m_Inventory.SetItem(pJob->m_bySlot, (CGItem*)(void*)pNew);
++            pPC->SendItemChange(NULL, pJob->m_bySlot, pJob->m_goriCharID ? 0x37 : pJob->m_byFlags, 0, 0);
++        }
++        if (pJob->m_goriCharID)
++        {
++            if (pJob->m_goriFee) pPC->OffsetGold(-(__int64)pJob->m_goriFee, 0, 1, 0);
++            CMsg* reply = pPC->AllocMsgForPeer(Gori::ReplyOpcode(pJob->m_dw28));
++            BYTE success = 1;
++            reply->WriteBytes(&success, 1);
++            pPC->SendMsgToPeer(reply);
++            pJob->OnUnpost();
++            return QUERY_RETURN;
++        }
+         GetSingleton_CLogBuilder()->LogItem(pPC, NULL, 0x71, pJob->m_bySlot, 0xFF,
+                                             (DWORD)pReward->Data, pReward->RefItemID, NULL, NULL, 0);
+         pJob->OnUnpost();
+@@ -9694,6 +9729,129 @@ BOOL CGObjPC::SaveMutatedItem(BYTE bySlot, BYTE byFlags, DWORD dw28, WORD w50, D
+ // values of its entries are gathered (the magic parameters are cleared: with up to two only
+ // they are zeroed). The record is saved (flags 0x27, 0x37 for equipment, 0x2F for expendables)
+ // and logged (0x71). 0 when a save fails (the rest stays), else 1.
++WORD CGObjPC::StartGoriExchange(WORD op, BYTE slot, DWORD source, DWORD target)
++{
++    if (m_nLockCount || m_dwTradeID || m_pLifeState[4] == 1 || m_pLifeState[6] ||
++        IsDeadOrGone() || slot < 13 || slot >= m_Inventory.m_nCapacity ||
++        slot >= INVENTORY_SLOT_LIMIT || !source || source == target)
++        return 5;
++    CGItem* item = m_Inventory.GetItem(slot);
++    CInstanceItem* rec = item ? item->GetRecord() : NULL;
++    if (!rec || rec->MagParamNum > 12 || (DWORD)rec->RefItemID != source || item->GetRentType() || item->GetRentState() != 1)
++        return 5;
++    RefObjItem* from = (RefObjItem*)rec->m_pRefObj;
++    const bool coupon = op == Gori::Coupon;
++    if (!from || (!coupon && op != Gori::Equipment)) return 5;
++    if (coupon && (rec->Data < 1 || rec->Data > from->MaxStack ||
++        !(InstanceItem_IsTypeID(from->TypeID,3,9) || InstanceItem_IsTypeID(from->TypeID,3,3,16))))
++        return 5;
++    if (coupon && !target)
++    {
++        AQ_MutatedItem* query = AQ_MutatedItem::Alloc();
++        if (!query) return 5;
++        query->m_goriGameID = m_dwGameID;
++        if (!query->Init(0, GetJID(), slot, NULL, op, from->TypeID, source, GetCharID()))
++        {
++            query->ReturnToPool();
++            return 5;
++        }
++        if (GameDBJob_Post(query, 1)) return 1;
++        SetAsyncQueryPending(0);
++        return 5;
++    }
++    RefObjItem* to = target ? (RefObjItem*)ReferenceData_FindRefObj(target) : NULL;
++    if (!to || (to->TypeID & 0x1E) != 0x0C || !InstanceItem_IsTypeID(to->TypeID, 1))
++        return 5;
++    DWORD fee = 0;
++    DWORD rewardSlot = slot;
++    int durability = 1;
++    if (coupon)
++    {
++        if (!InstanceItem_IsTypeID(to->TypeID,1,5) && !InstanceItem_IsTypeID(to->TypeID,1,12) &&
++            !InstanceItem_IsTypeID(to->TypeID,1,6) && !InstanceItem_IsTypeID(to->TypeID,1,4) &&
++            !InstanceItem_IsTypeID(to->TypeID,1,11) && !InstanceItem_IsTypeID(to->TypeID,1,10) &&
++            !InstanceItem_IsTypeID(to->TypeID,1,9) && !InstanceItem_IsTypeID(to->TypeID,1,1) &&
++            !InstanceItem_IsTypeID(to->TypeID,1,2) && !InstanceItem_IsTypeID(to->TypeID,1,3)) return 5;
++        int maximum = 0;
++        to->GetDurabilityRange(durability, maximum);
++        if (durability < 1) return 5;
++        if (rec->Data > 1)
++        {
++            DWORD limit = m_Inventory.m_nCapacity;
++            if (limit > INVENTORY_SLOT_LIMIT) limit = INVENTORY_SLOT_LIMIT;
++            for (rewardSlot=13; rewardSlot<limit; ++rewardSlot)
++                if (!m_Inventory.GetItem(rewardSlot)) break;
++            if (rewardSlot>=limit) return 0x1822;
++        }
++    }
++    else
++    {
++        if (!InstanceItem_IsTypeID(from->TypeID, 1) || from->Rarity != to->Rarity ||
++            from->ItemClass != to->ItemClass || !Gori::Fee(from->Price, fee)) return 5;
++        std::string name;
++        int i;
++        for (i = 0; i < Gori::MaxChoices; ++i)
++        {
++            if (!Gori::Choice(from->CodeName128, i, name)) return 5;
++            if (name == to->CodeName128) break;
++        }
++        if (i == Gori::MaxChoices) return 5;
++        if (((CInstancePC*)m_pRecord)->RemainGold < fee) return 0x180F;
++    }
++    CDBTable* table = GetSingleton_CShardDB()->GetTable(4);
++    CInstanceItem* copy = (CInstanceItem*)table->CreateRecord();
++    if (!copy) return 5;
++    copy->CopyColumns(rec);
++    copy->RefItemID = target;
++    copy->m_pRefObj = to;
++    if (coupon)
++    {
++        copy->Data = durability;
++        copy->OptLevel = 0;
++        copy->Variance = 0;
++        copy->MagParamNum = 0;
++        ZeroMemory(copy->MagParam, sizeof(copy->MagParam));
++    }
++    else if (Gori::ApplyRigidRules)
++    {
++        if (Gori::RollPlus && !copy->OptLevel)
++            copy->OptLevel = Gori::PlusForRoll(0, rand() % 101);
++        if (Gori::RollWhite && !ItemVariance_Init(NULL, copy, to))
++        {
++            table->FreeRecord(copy);
++            return 5;
++        }
++        if (Gori::RollBlue)
++        {
++            ZeroMemory(copy->MagParam, sizeof(copy->MagParam));
++            // FALSE also means the normal no-option draw.
++            AddMagicOptions(to, copy, NULL);
++        }
++    }
++    AQ_MutatedItem* job = AQ_MutatedItem::Alloc();
++    if (!job)
++    {
++        table->FreeRecord(copy);
++        return 5;
++    }
++    job->m_pGachaReward = copy;
++    job->m_couponCount = coupon ? rec->Data : 0;
++    job->m_rewardSlot = rewardSlot;
++    job->m_goriFee = fee;
++    job->m_goriGameID = m_dwGameID;
++    if (!job->Init(MUTATED_ITEM_REFITEMID, GetJID(), slot, copy, op, from->TypeID, source, GetCharID()))
++    {
++        job->ReturnToPool();
++        return 5;
++    }
++    if (!GameDBJob_Post(job, 1))
++    {
++        SetAsyncQueryPending(0);
++        return 5;
++    }
++    return 1;
++}
++
+ WORD CGObjPC::Sub4ED910(int nFirstSlot)
+ {
+     if (m_pLifeState[4] == 1)
+diff --git a/SilkroadOnline/Server/SR_GameServer/GObjPC.h b/SilkroadOnline/Server/SR_GameServer/GObjPC.h
+index fdeff868aff0a1a9e55414d062c7def12cb7d3c6..199dca62f95aa3152e5c1aeefe3778f2f089f465 100644
+--- a/SilkroadOnline/Server/SR_GameServer/GObjPC.h
++++ b/SilkroadOnline/Server/SR_GameServer/GObjPC.h
+@@ -1161,6 +1161,8 @@ public:
+     // sub_511570 (player in ecx): the gacha request of an NPC (answer 0xB118 on an error).
+     void OnGachaReq(CMsg* pMsg);                            // 0x511570
+     // sub_5115E0 (player in ecx): interaction 18 of an NPC (answer 0xB119 on an error).
++    void OnGoriReq(CMsg* pMsg);
++    WORD StartGoriExchange(WORD op, BYTE slot, DWORD source, DWORD target);
+     void OnInteraction18Req(CMsg* pMsg);                    // 0x5115E0
+     // sub_511640 / sub_511730 (__thiscall player): the two service requests (0xB15F / 0xB160).
+     void OnServiceUseReq(CMsg* pMsg);                       // 0x511640
+diff --git a/SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp b/SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp
+index 1ce5092d4be8ed82107c84e9eb15595e3a8e5b8e..a0e538aed2ac140661f7c65f256c4a2aca5b1541 100644
+--- a/SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp
+@@ -1,3 +1,4 @@
++#include "../../../GoriExchange.h"
+ #include "SR_GameServer/Object/GObjPC_MsgHandler.h"
+ #include "SR_GameServer/WorldContextController.h"
+ #include "SR_GameServer/GPackageItem.h"          // CGShopAppGroup::SendStockInfo
+@@ -2588,6 +2589,8 @@ struct PC_MSG_TABLE_INIT
+         PC_MSG_HANDLER(0x70E5, OnTrijobRewardReq);                       // 0x512E70
+         PC_MSG_HANDLER(0x70E6, OnTrijobOldDataReq);                      // 0x513190
+         PC_MSG_HANDLER(0x7118, OnGachaReq);                              // 0x511570
++        PC_MSG_HANDLER(Gori::Equipment, OnGoriReq);
++        PC_MSG_HANDLER(Gori::Coupon, OnGoriReq);
+         PC_MSG_HANDLER(0x7119, OnInteraction18Req);                      // 0x5115E0
+         PC_MSG_HANDLER(0x702F, RelayRequestB02E);                        // 0x4EE090
+         PC_MSG_HANDLER(0x7031, RelayRequestB030);                        // 0x4EE1D0
+@@ -3624,6 +3627,39 @@ void CGObjPC::OnGachaReq(CMsg* pMsg)
+         SendError(MSG_GACHA_ACK, wResult);
+ }
+ 
++void CGObjPC::OnGoriReq(CMsg* pMsg)
++{
++    WORD op = pMsg->GetOpcode();
++    WORD result = 5;
++    if (pMsg->GetUnreadSize() == (op == Gori::Coupon ? 15 : 13))
++    {
++        DWORD npc = pMsg->ReadForwardOnly<DWORD>();
++        BYTE slot = pMsg->ReadForwardOnly<BYTE>();
++        DWORD source = pMsg->ReadForwardOnly<DWORD>();
++        DWORD target = pMsg->ReadForwardOnly<DWORD>();
++        if (op == Gori::Coupon)
++        {
++            WORD expected = pMsg->ReadForwardOnly<WORD>();
++            CGItem* current = slot >= 13 && slot < m_Inventory.m_nCapacity && slot < 0x70
++                ? m_Inventory.GetItem(slot) : NULL;
++            if (!current || !expected || current->IsExpendables()!=1 || current->GetStockCount()!=expected)
++            {
++                SendError(Gori::CouponAck,5);
++                return;
++            }
++        }
++        CGObjChar* obj = NULL;
++        result = FindTarget(npc, &obj, TARGET_FILTER_NPC);
++        if (result == 1)
++            result = obj && GObj_Cast(obj)->HasAvailableInteraction(18)
++                ? StartGoriExchange(op, slot, source, target) : 5;
++    }
++    else
++        pMsg->SkipRemaining();
++    if (result != 1)
++        SendError(Gori::ReplyOpcode(op), result);
++}
++
+ void CGObjPC::OnInteraction18Req(CMsg* pMsg)
+ {
+     DWORD dwTargetID = pMsg->ReadForwardOnly<DWORD>();
+diff --git a/targets.py b/targets.py
+index 84c4dc4c849f34eebbd5831f4e52b5b9c73bd46b..f86dad6bfd38064d5dc0d76992854e18ee7c222d 100644
+--- a/targets.py
++++ b/targets.py
+@@ -1837,6 +1837,7 @@ CLIENT = files(r"""
+     SilkroadOnline\Client\client\Controls\CIFGauge.cpp
+     SilkroadOnline\Client\client\Windows\CCountBox.cpp
+     SilkroadOnline\Client\client\Windows\CIFGhaCha.cpp
++    SilkroadOnline\Client\client\Windows\CIFGori.cpp
+     SilkroadOnline\Client\client\Windows\CIFGhachaSelectWnd.cpp
+     SilkroadOnline\Client\client\Windows\CIFGuildWar.cpp
+     SilkroadOnline\Client\client\Windows\CIFGuildMasterElection.cpp
+diff --git a/SilkroadOnline/GoriExchange.h b/SilkroadOnline/GoriExchange.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..efea7a7d70c8dd8b1cbfbf2b24f55b334d929e0f
+--- /dev/null
++++ b/SilkroadOnline/GoriExchange.h
+@@ -0,0 +1,74 @@
++#pragma once
++#include <string>
++
++namespace Gori
++{
++    // Local payload: NPC, inventory slot (+13), expected source and selected target.
++    enum { Equipment = 0x758B, Coupon = 0x7591, MaxChoices = 9,
++           EquipmentAck = 0xB58B, CouponAck = 0xB591 };
++
++    // The reply replaces the request direction bits (0x4000 -> 0x8000).
++    inline unsigned short ReplyOpcode(unsigned int request)
++    {
++        return request == Equipment ? EquipmentAck : request == Coupon ? CouponAck : 0;
++    }
++    // Shared build settings. 150 = 1.5 x Price, 15 = legacy, 0 = free.
++    const unsigned int EquipmentPricePercent = 150;
++    const bool ApplyRigidRules = true;
++    const bool RollPlus = true;
++    const bool RollWhite = true;
++    const bool RollBlue = true;
++
++    inline unsigned char PlusForRoll(unsigned char current, unsigned int roll)
++    {
++        if (current || !ApplyRigidRules || !RollPlus) return current;
++        return roll < 31 ? 0 : roll < 61 ? 1 : roll < 76 ? 2 : roll < 91 ? 3 : roll < 99 ? 4 : 5;
++    }
++    inline bool Fee(unsigned __int64 price, unsigned long& value)
++    {
++        value = 0;
++        if (price > 0xFFFFFFFFui64) return false;
++        unsigned __int64 gold = price * EquipmentPricePercent / 100;
++        if (gold > 0xFFFFFFFFui64) return false;
++        value = (unsigned long)gold;
++        return true;
++    }
++    // Replace only a complete weapon/armour family. Keep race, sex, part, grade and rarity.
++    inline const char* Choice(const std::string& code, int index, std::string& dest)
++    {
++        static const char* const families[] = {
++            "SWORD","BLADE","SPEAR","TBLADE","BOW",
++            "SWORD","TSWORD","AXE","DARKSTAFF","TSTAFF","CROSSBOW","DAGGER","HARP","STAFF",
++            "CLOTHES","LIGHT","HEAVY" };
++        static const char* const labels[] = {
++            "Sword","Blade","Spear","Glaive","Bow",
++            "One-handed Sword","Two-handed Sword","Dual Axe","Warlock Rod","Staff","Crossbow",
++            "Dagger","Harp","Cleric Rod","Robe","Light Armor","Heavy Armor" };
++        size_t pos = code.compare(0,11,"ITEM_EVENT_")==0 ? 11 : 5;
++        if (code.compare(0,5,"ITEM_") || code.size() <= pos+3 || index < 0) return NULL;
++        const bool eu = !code.compare(pos,3,"EU_");
++        if (!eu && code.compare(pos,3,"CH_")) return NULL;
++        pos += 3;
++        bool armor = !code.compare(pos,2,"M_") || !code.compare(pos,2,"W_");
++        if (armor) pos += 2;
++        size_t end = code.find('_',pos);
++        if (end == std::string::npos || end+3 >= code.size() || code[end+3]!='_' ||
++            code[end+1]<'0' || code[end+1]>'9' || code[end+2]<'0' || code[end+2]>'9') return NULL;
++        int degree = (code[end+1]-'0')*10 + code[end+2]-'0';
++        if (degree < 1 || degree > 15) return NULL;
++        int first = armor ? 14 : eu ? 5 : 0;
++        int last = armor ? 17 : eu ? 14 : 5;
++        int src = first;
++        while (src < last && code.compare(pos,end-pos,families[src])) ++src;
++        if (src == last) return NULL;
++        for (int i=first;i<last;++i)
++        {
++            if (i==src || index-- != 0) continue;
++            dest = code;
++            dest.replace(pos,end-pos,families[i]);
++            if (armor && !eu) return i==14 ? "Garment" : i==15 ? "Protector" : "Armor";
++            return labels[i];
++        }
++        return NULL;
++    }
++}
+diff --git a/SilkroadOnline/Client/client/Windows/CIFGori.cpp b/SilkroadOnline/Client/client/Windows/CIFGori.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..064e0a99fd98f7029a212b9b4e724ed97cc85029
+--- /dev/null
++++ b/SilkroadOnline/Client/client/Windows/CIFGori.cpp
+@@ -0,0 +1,394 @@
++#include "CIFGori.h"
++#include "CIFNormalTile.h"
++#include "CIFStretchWnd.h"
++#include "CIFBarWnd.h"
++#include "CIFHelperBubbleWindow.h"
++#include "../../../GoriExchange.h"
++#include "CIFListCtrl.h"
++#include "CIFVerticalScroll.h"
++#include "CIFButton.h"
++#include "CIFSlotWithHelp.h"
++#include "CIFMainPopup.h"
++#include "CIFInventory.h"
++#include "CGInterface.h"
++#include "CGFXMainFrame.h"
++#include "CSOItem.h"
++#include "CGlobalDataManager.h"
++#include "Data/CItemData.h"
++#include "CTextStringManager.h"
++#include "CInterfaceNetSender.h"
++#include "SGWndRuntimeClass.h"
++#include "EngineCommon/MemPoolManager.h"
++#include <new>
++
++SGWndRuntimeClass g_CIFGoriRuntimeClass("CIFGori", CIFGori::CreateObject, CIFGori::DestroyObject,
++    &g_CIFMainFrameRuntimeClass, sizeof(CIFGori), 0);
++BEGIN_MSGMAP(CIFGori, CIFMainFrame)
++    MSGMAP_ENTRY(2,0x806D,10,10,MSGSIG_V_MESSAGE_HWND,CIFGori::OnSelect)
++    MSGMAP_ENTRY(1,0,12,12,MSGSIG_V,CIFGori::OnExchange)
++    MSGMAP_ENTRY(1,0,13,13,MSGSIG_V,CIFGori::OnCancel)
++END_MSGMAP()
++
++namespace
++{
++    enum { GoriWnd = 1761 };
++    const wchar_t* Text(const wchar_t* key) { return g_TextStringManager.GetText(key)->c_str(); }
++    CIFInventory* Inventory()
++    {
++        CIFMainPopup* popup = g_pCGInterface->GetMainPopup();
++        return popup ? popup->GetInventory() : NULL;
++    }
++}
++
++CIFGori* CIFGori::CreateObject()
++{
++    void* mem = MemCacheAlloc(sizeof(CIFGori));
++    return mem ? new(mem) CIFGori() : NULL;
++}
++void CIFGori::DestroyObject(CIFGori* w)
++{
++    if (w) { w->~CIFGori(); MemCacheFree(w); }
++}
++void* CIFGori::GetClassMetadataAddress() { return &g_CIFGoriRuntimeClass; }
++int CIFGori::GetClassMetadataValue() { return (int)g_CIFGoriRuntimeClass.pParent; }
++void* CIFGori::GetSharedDispatchMetadata() { return &g_CIFGoriMessageMap; }
++
++CIFWnd* CIFGori::Child(SGWndRuntimeClass* type,int id,int x,int y,int w,int h,const char* tex)
++{
++    RECT rc = {x,y,w,h};
++    CIFWnd* child = static_cast<CIFWnd*>(CGWnd::CreateWnd(this,type,&rc,id,0));
++    if (child)
++    {
++        child->SetFontHandle(g_pMainFrame->GetFontHandle(0));
++        child->SetLayoutValue1(1);
++        child->SetLayoutValue2(0);
++        if (type == &g_CIFStretchWndRuntimeClass)
++        {
++            // The six-piece skin rotates the two side textures for top and bottom.
++            CIFStretchWnd* frame = static_cast<CIFStretchWnd*>(child);
++            frame->LoadFrameTextures(LString(tex));
++            frame->VirtualHook47(0);
++            frame->VirtualHook40();
++            frame->m_dwBackColor = 0xFF000000;
++        }
++        else if (tex)
++        {
++            child->SetPrimaryTextureName(LString(tex),0,0);
++            if (type == &g_CIFNormalTileRuntimeClass)
++            {
++                // NormalTile divides by the texture size when drawing the background.
++                CIFNormalTile* bg = static_cast<CIFNormalTile*>(child);
++                const SIZE& size = bg->m_aEdgeSize[CIFTileWnd::EDGE_LEFT];
++                if (!bg->m_apEdgeTex[CIFTileWnd::EDGE_LEFT] || size.cx <= 0 || size.cy <= 0)
++                {
++                    bg->SetVisible(0);
++                    return child;
++                }
++            }
++            child->RebuildGeometry();
++        }
++    }
++    return child;
++}
++
++char CIFGori::OnCreate(int param)
++{
++    if (!CIFMainFrame::OnCreate(param)) return 0;
++    SetPrimaryTextureName(LString("interface\\frame\\mframe_wnd_"),0,0);
++    const char* box = "interface\\ifcommon\\com_blacksquare_";
++    const char* button = "interface\\ifcommon\\com_button.ddj";
++    if (!Child(&g_CIFNormalTileRuntimeClass,20,10,39,284,157,"interface\\ifcommon\\bg_tile\\com_bg_tile_b.ddj") ||
++        !Child(&g_CIFFrameRuntimeClass,21,8,36,288,164,"interface\\option\\opt_inner_box_") ||
++        !Child(&g_CIFStaticRuntimeClass,22,22,51,48,48,"interface\\messagebox\\msgbox_itemwindow.ddj") ||
++        !Child(&g_CIFStretchWndRuntimeClass,23,81,50,201,96,box) ||
++        !Child(&g_CIFStretchWndRuntimeClass,24,129,161,120,22,box) ||
++        !Child(&g_CIFStaticRuntimeClass,25,108,161,20,20,"interface\\ifcommon\\com_moneybutton.ddj"))
++        return 0;
++    CIFWnd* title = Child(&g_CIFBarWndRuntimeClass,26,85,54,177,22,"interface\\ifcommon\\com_bar01_");
++    slot = static_cast<CIFSlotWithHelp*>(Child(&g_CIFSlotWithHelpRuntimeClass,9,30,59,32,32,NULL));
++    preview = static_cast<CIFSlotWithHelp*>(Child(&g_CIFSlotWithHelpRuntimeClass,15,255,78,1,1,NULL));
++    list = static_cast<CIFListCtrl*>(Child(&g_CIFListCtrlRuntimeClass,10,91,78,163,63,NULL));
++    scroll = static_cast<CIFVerticalScroll*>(Child(&g_CIFVerticalScrollRuntimeClass,11,263,94,15,15,NULL));
++    cost = static_cast<CIFStatic*>(Child(&g_CIFStaticRuntimeClass,14,132,163,114,18,NULL));
++    exchange = static_cast<CIFButton*>(Child(&g_CIFButtonRuntimeClass,12,36,209,110,22,button));
++    CIFButton* cancel = static_cast<CIFButton*>(Child(&g_CIFButtonRuntimeClass,13,157,209,110,22,button));
++    if (!preview || !title || !slot || !list || !scroll || !cost || !exchange || !cancel) return 0;
++    cost->SetLayoutValue2(1);
++    title->SetText(Text(L"UIO_CTL_SELECT"));
++    cancel->SetText(Text(L"UIIT_CTL_CANCEL"));
++    exchange->SetText(Text(L"UIIT_STT_EXCHANGE"));
++    preview->SetVisible(0);
++    preview->SetSlotKind(GoriWnd);
++    preview->SetFlag64(0);
++    previewRow = -1;
++    scroll->SetLinkedView(list);
++    slot->SetSlotKind(GoriWnd);
++    slot->SetHelpKind(0);
++    slot->SetFlag64(0);
++    list->m_nMaxVisibleRows = 3;
++    list->SetRowHeight(21);
++    list->SetTextWidthRect(0);
++    list->SetFullRowHeightRect(1);
++    list->SetFullRowHitTest(1);
++    list->SetTrackHover(1);
++    list->SetShowHoverRect(1);
++    list->SetHoverRectColor(0xAA397A40);
++    list->m_bShowSelectionRect = 1;
++    list->m_dwSelectionRectColor = 0xFF387D3B;
++    list->SetStateTextColors(0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF);
++    Reset();
++    return 1;
++}
++
++void CIFGori::Reset()
++{
++    HidePreview();
++    list->ClearHover();
++    pending = false;
++    hasGold = false;
++    sourceIndex = -1;
++    sourceId = fee = 0;
++    slot->SetSlotObject(NULL);
++    slot->SetPrimaryTextureName(LString(),0,0);
++    list->DeleteAllItems();
++    list->OnScrollPos(0);
++    scroll->SetRange(0,0,1);
++    cost->FontTexture().SetAllColorSlots(0xFFFFFFFF);
++    cost->SetNumberText(0,true);
++    exchange->SetEnabled(false);
++}
++
++CIFGori* CIFGori::Active()
++{
++    CGWnd* wnd = g_pCGInterface ? g_pCGInterface->GetChildById(GoriWnd) : NULL;
++    return wnd && wnd->IsVisible() && wnd->IsKindOf(&g_CIFGoriRuntimeClass) ?
++        static_cast<CIFGori*>(wnd) : NULL;
++}
++
++void CIFGori::Open(DWORD npc, bool item)
++{
++    g_pCGInterface->ShowInventoryPanel();
++    if (!Inventory()) return;
++    CGWnd* child = g_pCGInterface->GetChildById(GoriWnd);
++    if (!child)
++    {
++        RECT rc = {0,0,304,248};
++        child = CGWnd::CreateWnd(g_pCGInterface,&g_CIFGoriRuntimeClass,&rc,GoriWnd,0);
++        if (!child) return;
++        g_pCGInterface->CenterWndAndSavePosition(GoriWnd,NULL);
++    }
++    if (!child->IsKindOf(&g_CIFGoriRuntimeClass)) return;
++    CIFGori* w = static_cast<CIFGori*>(child);
++    w->Reset();
++    w->npcId = npc;
++    w->coupon = item;
++    w->SetText(Text(item ? L"UIIT_STT_ITEM_CHANGE_TITLE" : L"UIIT_STT_CHARGE_GOLD_TITLE"));
++    w->SetVisible(1);
++    g_pCGInterface->OnWndToggled(w);
++}
++
++char CIFGori::CloseWindow()
++{
++    Reset();
++    SetVisible(0);
++    return 1;
++}
++void CIFGori::OnCancel() { CloseWindow(); }
++void CIFGori::HidePreview()
++{
++    CIFHelperBubbleWindow* bubble = g_pCGInterface->GetHelperBubble();
++    if (bubble && bubble->m_pTargetWnd == preview)
++    {
++        bubble->m_pTargetWnd = NULL;
++        bubble->SetVisible(0);
++        if (g_pCGInterface->GetWindow103()) g_pCGInterface->GetWindow103()->SetVisible(0);
++    }
++    previewRow = -1;
++    preview->SetSlotObject(NULL);
++}
++
++void CIFGori::UpdateChildrenAndOrder()
++{
++    CIFMainFrame::UpdateChildrenAndOrder();
++    if (!list || !preview || !IsVisible()) return;
++    if (sourceIndex >= 0 && !pending)
++    {
++        CIFInventory* inv = Inventory();
++        CSOItem* current = inv ? inv->GetItemAt(sourceIndex) : NULL;
++        if (!current || !current->IsValid() || current->GetRefItemId() != sourceId)
++        {
++            Reset();
++            return;
++        }
++        const bool enough = inv->m_n64Gold >= fee;
++        if (enough != hasGold)
++        {
++            hasGold = enough;
++            cost->FontTexture().SetAllColorSlots(enough ? 0xFFFFFFFF : 0xFFFF4A4A);
++            OnSelect(0,0);
++        }
++    }
++    int row = list->m_nHoverRow;
++    if (row == previewRow) return;
++    HidePreview();
++    DWORD id = 0;
++    if (row < 0 || !list->GetItemData(row,&id) || !slot->GetSlotObject() ||
++        !g_pCGInterface->GetHelperBubble() || !g_pCGInterface->GetWindow103()) return;
++    CSOItem result;
++    result = *slot->GetSlotObject();
++    if (coupon || (Gori::ApplyRigidRules && Gori::RollBlue)) result.ClearMagicParams();
++    if (coupon || (Gori::ApplyRigidRules && Gori::RollWhite)) result.SetVariance(0);
++    if (coupon) { result.SetOptLevel(0); result.SetQuantity(1); }
++    result.SetRefItemId(id);
++    if (!result.GetRefObjData()) return;
++    result.ApplyAllStatRolls(result.GetRefObjData()->wTypeBits);
++    preview->SetSlotObjectFromValue(&result);
++    RECT rc;
++    list->GetRect(&rc);
++    preview->MoveTo(rc.left+rc.right,rc.top+(row-list->m_nFirstVisibleRow)*21);
++    previewRow = row;
++    preview->ShowTooltip();
++}
++
++void CIFGori::OnSelect(int,int)
++{
++    exchange->SetEnabled(!pending && sourceIndex >= 0 && list->GetSelectedRow() >= 0 &&
++        Inventory() && Inventory()->m_n64Gold >= fee);
++}
++
++char CIFGori::DefaultReject(CGWnd* from,int,int)
++{
++    if (!IsVisible() || pending || !from || !from->IsKindOf(&g_CIFSlotWithHelpRuntimeClass)) return 1;
++    CIFSlotWithHelp* src = static_cast<CIFSlotWithHelp*>(from);
++    if (src == slot) { Reset(); return 1; }
++    int i = src->GetSourceIndex();
++    CIFInventory* inv = Inventory();
++    if (!inv || src->GetSlotKind()!=70 || !src->ReadSlotState() || i<0 ||
++        i>=inv->GetItemListSize() || i>242) return 1;
++    CSOItem* item = inv->GetItemAt(i);
++    if (!item || item!=src->GetSlotObject() || !item->IsValid()) return 1;
++    SItemRecord* rec = item->GetRefObjData();
++    if (!rec) return 1;
++    Reset();
++    if (item->GetRentInfo()->GetFlags())
++    {
++        g_pCGInterface->ShowSystemMessageByType(0,Text(L"UIIT_STT_ITEM_CHANGE_ERROR"));
++        return 1;
++    }
++    if (coupon)
++    {
++        if (!item->GetOverlapCount() || item->GetOverlapCount()>65535)
++        {
++            g_pCGInterface->ShowSystemMessageByType(0,Text(L"UIIT_STT_ITEM_CHANGE_ERROR"));
++            return 1;
++        }
++        sourceId = item->GetRefItemId();
++        sourceIndex = i;
++        slot->SetSlotObjectFromValue(item);
++        pending = g_InterfaceNetSender.SendGori(Gori::Coupon,npcId,(BYTE)(i+13),sourceId,0);
++        if (!pending) Reset();
++        return 1;
++    }
++    std::string code(rec->strCodeName.begin(),rec->strCodeName.end());
++    int count = 0;
++    for (int n=0;n<Gori::MaxChoices;++n)
++    {
++        std::string target;
++        const char* label = Gori::Choice(code,n,target);
++        if (!label) break;
++        std::wstring name(target.begin(),target.end());
++        DWORD id = g_GlobalDataManager.GetItemIdByWideName(name.c_str());
++        CItemData* data = id ? g_GlobalDataManager.FindItemDataOnDemand(id) : NULL;
++        SItemRecord* result = data ? data->GetRecord() : NULL;
++        if (!result || result->dwRarity != rec->dwRarity) continue;
++        std::wstring text(label,label+strlen(label));
++        list->AddItem(-1,LWString(text.c_str()),id,0);
++        ++count;
++    }
++    if (!count || !Gori::Fee(rec->qwPrice,fee))
++    {
++        Reset();
++        g_pCGInterface->ShowSystemMessageByType(0,Text(L"UIIT_STT_CHARGE_GOLD_APPRAISAL_GEMSTONE_ERROR"));
++        return 1;
++    }
++    sourceId = item->GetRefItemId();
++    sourceIndex = i;
++    slot->SetSlotObjectFromValue(item);
++    scroll->SetRange(0,count>3 ? count-3 : 0,1);
++    cost->SetNumberText(fee,true);
++    bool enough = hasGold = inv->m_n64Gold >= fee;
++    cost->FontTexture().SetAllColorSlots(enough ? 0xFFFFFFFF : 0xFFFF4A4A);
++    if (Gori::ApplyRigidRules)
++    {
++        if (Gori::RollPlus && !item->GetOptLevel())
++            g_pCGInterface->ShowSystemMessageByType(0,L"Gori: +0 will roll between +0 and +5.");
++        if (Gori::RollWhite) g_pCGInterface->ShowSystemMessageByType(0,L"Gori: White stats will be rerolled.");
++        if (Gori::RollBlue) g_pCGInterface->ShowSystemMessageByType(0,L"Gori: Blue options will be replaced and may be lost.");
++    }
++    if (!enough) g_pCGInterface->ShowSystemMessageByType(0,Text(L"UIIT_MSG_STRGERR_NOT_ENOUGH_GOLD"));
++    list->SetSelectedRow(count==1 ? 0 : -1);
++    OnSelect(0,0);
++    return 1;
++}
++
++void CIFGori::OnExchange()
++{
++    DWORD target = 0;
++    CIFInventory* inv = Inventory();
++    if (!inv || pending || sourceIndex<0 || sourceIndex>=inv->GetItemListSize() ||
++        list->GetSelectedRow()<0 || !list->GetItemData(list->GetSelectedRow(),&target)) return;
++    CSOItem* item = inv->GetItemAt(sourceIndex);
++    if (!item || !item->IsValid() || item->GetRefItemId()!=sourceId || inv->m_n64Gold<fee)
++    {
++        Reset();
++        return;
++    }
++    if (coupon && item->GetOverlapCount()>1)
++    {
++        int n = 0;
++        for (; n<inv->GetItemListSize(); ++n)
++        {
++            CSOItem* other = inv->GetItemAt(n);
++            if (!other || !other->IsValid()) break;
++        }
++        if (n == inv->GetItemListSize())
++        {
++            g_pCGInterface->ShowSystemMessageByType(0,L"Gori: One empty inventory slot is required.");
++            return;
++        }
++    }
++    pending = g_InterfaceNetSender.SendGori(coupon ? Gori::Coupon : Gori::Equipment,
++        npcId,(BYTE)(sourceIndex+13),sourceId,target);
++    if (pending) exchange->SetEnabled(false);
++}
++
++void CIFGori::Choices(BYTE slotId, DWORD source, const DWORD* ids, BYTE count)
++{
++    CIFGori* w = Active();
++    if (!w || !w->coupon || !w->pending || w->sourceIndex+13 != slotId || source != w->sourceId) return;
++    w->pending = false;
++    int rows = 0;
++    for (int i=0;i<count;++i)
++    {
++        CItemData* data = g_GlobalDataManager.FindItemDataOnDemand(ids[i]);
++        SItemRecord* item = data ? data->GetRecord() : NULL;
++        if (!item) continue;
++        w->list->AddItem(-1,LWString(Text(item->strNameStrID.c_str())),ids[i],0);
++        ++rows;
++    }
++    if (!rows)
++    {
++        w->Reset();
++        g_pCGInterface->ShowSystemMessageByType(0,Text(L"UIIT_STT_ITEM_CHANGE_ERROR"));
++        return;
++    }
++    w->scroll->SetRange(0,rows>3 ? rows-3 : 0,1);
++    w->list->SetSelectedRow(rows==1 ? 0 : -1);
++    w->OnSelect(0,0);
++}
++
++void CIFGori::Answer()
++{
++    CIFGori* w = Active();
++    if (w && w->pending) w->Reset();
++}
+diff --git a/SilkroadOnline/Client/client/Windows/CIFGori.h b/SilkroadOnline/Client/client/Windows/CIFGori.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..5bd3375366d495dc583c20d5b0bfc9e8c17fa32f
+--- /dev/null
++++ b/SilkroadOnline/Client/client/Windows/CIFGori.h
+@@ -0,0 +1,41 @@
++#pragma once
++#include "CIFMainFrame.h"
++class CIFListCtrl;
++class CIFVerticalScroll;
++class CIFSlotWithHelp;
++class CIFButton;
++
++class CIFGori : public CIFMainFrame
++{
++public:
++    static CIFGori* CreateObject();
++    static void DestroyObject(CIFGori*);
++    static void Open(DWORD npc, bool coupon);
++    static CIFGori* Active();
++    static void Answer();
++    static void Choices(BYTE slot, DWORD source, const DWORD* ids, BYTE count);
++    virtual void* GetClassMetadataAddress();
++    virtual int GetClassMetadataValue();
++    virtual void* GetSharedDispatchMetadata();
++    virtual char OnCreate(int);
++    virtual char CloseWindow();
++    virtual char DefaultReject(CGWnd*,int,int);
++    void OnSelect(int,int);
++    virtual void UpdateChildrenAndOrder();
++    void OnExchange();
++    void OnCancel();
++private:
++    void Reset();
++    CIFWnd* Child(SGWndRuntimeClass*, int,int,int,int,int,const char*);
++    void HidePreview();
++    CIFSlotWithHelp* preview;
++    int previewRow;
++    CIFSlotWithHelp* slot;
++    CIFListCtrl* list;
++    CIFVerticalScroll* scroll;
++    CIFStatic* cost;
++    CIFButton* exchange;
++    DWORD npcId, sourceId, fee;
++    int sourceIndex;
++    bool coupon, pending, hasGold;
++};
+diff --git a/tools/Gori/DeployTest.sql b/tools/Gori/DeployTest.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..83ca19212f22404573853e067d3fb051cbb027cc
+--- /dev/null
++++ b/tools/Gori/DeployTest.sql
+@@ -0,0 +1,10 @@
++IF DB_NAME()<>'SRO_VT_SHARD' THROW 51107,'Check shard name',1;
++BEGIN TRANSACTION;
++GO
++:r tools/Gori/Install.sql
++:r tools/Gori/Example.sql
++GO
++COMMIT TRANSACTION;
++SELECT r.Position,r.RewardID,t.CodeName128 FROM dbo._GoriChoices r
++JOIN dbo._RefObjCommon t ON r.RewardID=t.ID WHERE r.CouponID=24857 ORDER BY r.Position;
++GO
+diff --git a/tools/Gori/Example.sql b/tools/Gori/Example.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..58f87b852e81292444a57143d54467d600dfb03f
+--- /dev/null
++++ b/tools/Gori/Example.sql
+@@ -0,0 +1,9 @@
++-- Optional test mapping. Only install in a test shard.
++SET XACT_ABORT ON;
++BEGIN TRANSACTION;
++IF NOT EXISTS (SELECT 1 FROM dbo._GoriReward WITH (UPDLOCK,HOLDLOCK) WHERE CouponID=24857)
++ INSERT dbo._GoriReward(CouponID,Position,RewardID,Enabled)
++ VALUES(24857,1,5772,1),(24857,2,5808,1),(24857,3,5844,1);
++IF (SELECT COUNT(*) FROM dbo._GoriChoices WHERE CouponID=24857 AND RewardID IN (5772,5808,5844))<>3
++ THROW 51005,'Check existing ROC mapping and shard references',1;
++COMMIT TRANSACTION;
+diff --git a/tools/Gori/Fixture.sql b/tools/Gori/Fixture.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..a8f8b088e5f1541019a78c26262a7fd16c6ee293
+--- /dev/null
++++ b/tools/Gori/Fixture.sql
+@@ -0,0 +1,42 @@
++-- Run from repository root: sqlcmd -S . -E -C -b -d tempdb -i tools/Gori/Test.sql
++IF DB_NAME()<>'tempdb' THROW 51100,'Requires tempdb',1;
++SET NOCOUNT ON;
++BEGIN TRANSACTION;
++IF OBJECT_ID('dbo._GoriStack') IS NOT NULL OR OBJECT_ID('dbo._GoriExchange') IS NOT NULL OR OBJECT_ID('dbo._GoriReward') IS NOT NULL
++ OR OBJECT_ID('dbo._GoriChoices') IS NOT NULL OR OBJECT_ID('dbo._GoriPayment') IS NOT NULL
++ THROW 51101,'Use an isolated tempdb',1;
++SELECT ID,Service,TypeID1,TypeID2,TypeID3,TypeID4,Country,Rarity,Link INTO dbo._RefObjCommon
++ FROM SRO_VT_SHARD.dbo._RefObjCommon WHERE ID IN (24857,5772,5808,5844,71,107,5889,5890,5891,5892,11251,11287,11323,11359,11395,11431,11467,11503,11539,13933,14005,14041,14077,14113,14149,14797,14833,14869,11611);
++SELECT ID,MaxStack,Dur_L INTO dbo._RefObjItem FROM SRO_VT_SHARD.dbo._RefObjItem WHERE ID IN (SELECT Link FROM dbo._RefObjCommon);
++CREATE TABLE dbo._Char(CharID int,RemainGold bigint,InventorySize int,Deleted bit);
++CREATE TABLE dbo._Inventory(CharID int, Slot int, ItemID bigint);
++CREATE TABLE dbo._Items(ID64 bigint,Serial64 bigint,RefItemID int,OptLevel tinyint,Variance bigint,Data int,MagParamNum tinyint,
++ MagParam1 bigint,MagParam2 bigint,MagParam3 bigint,MagParam4 bigint,MagParam5 bigint,MagParam6 bigint,MagParam7 bigint,MagParam8 bigint,MagParam9 bigint,MagParam10 bigint,MagParam11 bigint,MagParam12 bigint);
++INSERT dbo._Char VALUES(1,1000,45,0);
++INSERT dbo._Inventory VALUES(1,13,101),(1,14,102);
++INSERT dbo._Items(ID64,RefItemID,Data) VALUES(101,71,1),(102,24857,1);
++INSERT dbo._Inventory VALUES(1,15,103),(1,16,0),(1,17,0);
++INSERT dbo._Items(ID64,RefItemID,Data) VALUES(103,5889,3);
++GO
++-- Isolated allocator for tempdb only.
++CREATE PROCEDURE dbo._STRG_ADD_EQUIP_NORMAL_NoTX
++ @id bigint OUTPUT,@serial bigint OUTPUT,@op int,@char int,@slot int,@ref int,@plus int,@variance bigint,@data int
++AS
++BEGIN
++ IF @slot=17 AND @ref=11251 RETURN;
++ SET @id=1000+@slot;
++ SET @serial=2000+@slot;
++ INSERT dbo._Items(ID64,Serial64,RefItemID,OptLevel,Variance,Data,MagParamNum)
++ VALUES(@id,@serial,@ref,@plus,@variance,@data,0);
++ UPDATE dbo._Inventory SET ItemID=@id WHERE CharID=@char AND Slot=@slot AND ItemID=0;
++END;
++GO
++:r tools/Gori/Install.sql
++:r tools/Gori/Install.sql
++:r tools/Gori/Example.sql
++GO
++
++
++
++:r tools/Gori/StackRewards.sql
++
+diff --git a/tools/Gori/Install.sql b/tools/Gori/Install.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..53d0000bbdf0ea16c2e757de017d947b5137e394
+--- /dev/null
++++ b/tools/Gori/Install.sql
+@@ -0,0 +1,130 @@
++-- SRO_VT_SHARD, SQL Server 2016 SP1+. Run with sqlcmd -b.
++SET XACT_ABORT ON;
++BEGIN TRANSACTION;
++IF OBJECT_ID('dbo._GoriReward','U') IS NULL
++CREATE TABLE dbo._GoriReward(
++ CouponID int NOT NULL, Position tinyint NOT NULL CHECK(Position BETWEEN 1 AND 9),
++ RewardID int NOT NULL, Enabled bit NOT NULL DEFAULT 0,
++ PRIMARY KEY(CouponID,Position), UNIQUE(CouponID,RewardID),
++ CHECK(CouponID<>RewardID)
++);
++IF OBJECT_ID('dbo._GoriPayment','U') IS NULL
++CREATE TABLE dbo._GoriPayment(
++ PaymentID bigint IDENTITY PRIMARY KEY, PaidAt datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
++ CharID int NOT NULL, Slot tinyint NOT NULL, ItemID bigint NOT NULL,
++ SourceID int NOT NULL, TargetID int NOT NULL, Coupon bit NOT NULL, Gold bigint NOT NULL
++);
++GO
++CREATE OR ALTER VIEW dbo._GoriChoices AS
++SELECT r.CouponID,r.Position,r.RewardID,i.MaxStack,
++ CASE WHEN t.TypeID3 IN (5,12) THEN 1 ELSE CONVERT(int,d.Dur_L) END AS RewardData
++FROM dbo._GoriReward r
++JOIN dbo._RefObjCommon c ON c.ID=r.CouponID AND c.Service=1 AND c.TypeID1=3 AND c.TypeID2=3
++JOIN dbo._RefObjItem i ON i.ID=c.Link AND i.MaxStack>=1
++JOIN dbo._RefObjCommon t ON t.ID=r.RewardID AND t.Service=1 AND t.TypeID1=3 AND t.TypeID2=1 AND t.TypeID3 IN (1,2,3,4,5,6,9,10,11,12)
++JOIN dbo._RefObjItem d ON d.ID=t.Link
++WHERE r.Enabled=1 AND (c.TypeID3=9 OR (c.TypeID3=3 AND c.TypeID4=16));
++GO
++CREATE OR ALTER PROCEDURE dbo._GoriExchange
++ @Char int,@Slot tinyint,@Item bigint,@Source int,@Target int,@Coupon bit,@Fee bigint,
++ @Plus tinyint,@White bigint,@Data int,@Count tinyint,
++ @M1 bigint,@M2 bigint,@M3 bigint,@M4 bigint,@M5 bigint,@M6 bigint,@M7 bigint,@M8 bigint,@M9 bigint,@M10 bigint,@M11 bigint,@M12 bigint
++AS
++BEGIN
++ SET NOCOUNT ON;
++ SET XACT_ABORT ON;
++ BEGIN TRY
++  BEGIN TRANSACTION;
++  IF @Slot<13 OR @Item<=0 OR @Source=@Target OR @Fee<0 OR @Count>12
++    THROW 51000,'Invalid Gori exchange',1;
++  IF @Coupon=1
++  BEGIN
++   IF @Fee<>0 OR @Data<1 OR @Plus<>0 OR @White<>0 OR @Count<>0 OR
++      NOT EXISTS (SELECT 1 FROM dbo._GoriChoices WITH (HOLDLOCK)
++                  WHERE CouponID=@Source AND RewardID=@Target AND RewardData=@Data)
++     THROW 51001,'Gori reward unavailable',1;
++  END
++  ELSE
++  BEGIN
++   IF NOT EXISTS (SELECT 1 FROM dbo._RefObjCommon s JOIN dbo._RefObjCommon t ON t.ID=@Target
++      WHERE s.ID=@Source AND s.Service=1 AND t.Service=1 AND s.TypeID1=3 AND t.TypeID1=3
++      AND s.TypeID2=1 AND t.TypeID2=1 AND s.Country=t.Country AND s.Rarity=t.Rarity
++      AND ((s.TypeID3=6 AND t.TypeID3=6) OR
++       (s.TypeID3 IN (1,2,3,9,10,11) AND t.TypeID3 IN (1,2,3,9,10,11) AND s.TypeID4=t.TypeID4)))
++     THROW 51002,'Invalid equipment',1;
++   IF @Fee>0
++   BEGIN
++    UPDATE dbo._Char SET RemainGold=RemainGold-@Fee WHERE CharID=@Char AND RemainGold>=@Fee;
++    IF @@ROWCOUNT<>1 THROW 51003,'Gori balance changed',1;
++   END
++  END
++  UPDATE dbo._Items SET RefItemID=@Target,OptLevel=@Plus,Variance=@White,Data=@Data,MagParamNum=@Count,
++   MagParam1=@M1,
++   MagParam2=@M2,
++   MagParam3=@M3,
++   MagParam4=@M4,
++   MagParam5=@M5,
++   MagParam6=@M6,
++   MagParam7=@M7,
++   MagParam8=@M8,
++   MagParam9=@M9,
++   MagParam10=@M10,
++   MagParam11=@M11,
++   MagParam12=@M12
++  WHERE ID64=@Item AND RefItemID=@Source AND (@Coupon=0 OR Data=1)
++   AND EXISTS(SELECT 1 FROM dbo._Inventory WITH (UPDLOCK,HOLDLOCK)
++              WHERE CharID=@Char AND Slot=@Slot AND ItemID=@Item);
++  IF @@ROWCOUNT<>1 THROW 51004,'Gori item changed',1;
++  INSERT dbo._GoriPayment(CharID,Slot,ItemID,SourceID,TargetID,Coupon,Gold)
++  VALUES(@Char,@Slot,@Item,@Source,@Target,@Coupon,@Fee);
++  COMMIT TRANSACTION;
++ END TRY
++ BEGIN CATCH
++  IF @@TRANCOUNT>0 ROLLBACK TRANSACTION;
++  THROW;
++ END CATCH
++END;
++GO
++CREATE OR ALTER PROCEDURE dbo._GoriStack
++ @Char int,@Slot tinyint,@Item bigint,@Source int,@Target int,@Expected int,@Dest tinyint,@Data int
++AS
++BEGIN
++ SET NOCOUNT ON;
++ SET XACT_ABORT ON;
++ BEGIN TRY
++  BEGIN TRANSACTION;
++  DECLARE @New bigint=0,@Serial bigint=0,@Capacity int;
++  SELECT @Capacity=InventorySize FROM dbo._Char WITH (UPDLOCK,HOLDLOCK) WHERE CharID=@Char AND Deleted=0;
++  IF @Capacity IS NULL OR @Slot<13 OR @Dest<13 OR @Slot>=@Capacity OR @Dest>=@Capacity
++    OR @Dest=@Slot OR @Expected<2 OR @Item<=0 OR @Data<1 OR NOT EXISTS
++    (SELECT 1 FROM dbo._GoriChoices WITH (HOLDLOCK) WHERE CouponID=@Source AND RewardID=@Target
++      AND RewardData=@Data AND MaxStack>=@Expected)
++    THROW 51006,'Invalid stack or reward',1;
++  IF NOT EXISTS(SELECT 1 FROM dbo._Inventory WITH (UPDLOCK,HOLDLOCK)
++                WHERE CharID=@Char AND Slot=@Dest AND ItemID=0)
++    THROW 51007,'Reward slot occupied',1;
++  UPDATE dbo._Items SET Data=Data-1 WHERE ID64=@Item AND RefItemID=@Source AND Data=@Expected
++    AND EXISTS(SELECT 1 FROM dbo._Inventory WITH (UPDLOCK,HOLDLOCK)
++               WHERE CharID=@Char AND Slot=@Slot AND ItemID=@Item);
++  IF @@ROWCOUNT<>1 THROW 51008,'Coupon stack changed',1;
++  EXEC dbo._STRG_ADD_EQUIP_NORMAL_NoTX @New OUTPUT,@Serial OUTPUT,14,@Char,@Dest,@Target,0,0,@Data;
++  IF ISNULL(@New,0)<=0 OR @New=@Item OR NOT EXISTS
++    (SELECT 1 FROM dbo._Inventory v JOIN dbo._Items i ON i.ID64=v.ItemID
++     WHERE v.CharID=@Char AND v.Slot=@Dest AND i.ID64=@New AND i.RefItemID=@Target
++       AND i.Data=@Data AND i.OptLevel=0 AND i.Variance=0 AND i.MagParamNum=0)
++    THROW 51009,'Reward allocation failed',1;
++  SELECT @Serial=Serial64 FROM dbo._Items WHERE ID64=@New;
++  IF @Serial IS NULL THROW 51009,'Missing serial',1;
++  INSERT dbo._GoriPayment(CharID,Slot,ItemID,SourceID,TargetID,Coupon,Gold)
++  VALUES(@Char,@Slot,@Item,@Source,@Target,1,0);
++  COMMIT TRANSACTION;
++  SELECT 1 AS GoriCommitted,@New AS RewardItemID,@Serial AS RewardSerial;
++ END TRY
++ BEGIN CATCH
++  IF @@TRANCOUNT>0 ROLLBACK TRANSACTION;
++  THROW;
++ END CATCH
++END;
++GO
++COMMIT TRANSACTION;
++GO
+diff --git a/tools/Gori/README.md b/tools/Gori/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..a59e3eadd0e0bcd49b934e8572a308e2110f0ade
+--- /dev/null
++++ b/tools/Gori/README.md
+@@ -0,0 +1,46 @@
++# Gori oyun testi
++
++[Ortak ayarlar](../../SilkroadOnline/GoriExchange.h) değiştiğinde `build.cmd FAST=1 client gameserver` çalıştırılır. İki taraf aynı ayarlarla derlenmelidir.
++
++| Ayar | Varsayılan | Anlamı |
++|---|---|---|
++| EquipmentPricePercent | 150 | Kaynak Price × yüzde / 100, küsurat atılır. 15 eski oran, 0 ücretsiz. DWORD sınırını aşan tutar reddedilir. |
++| ApplyRigidRules | true | false olduğunda mevcut OptLevel, Variance, Data ve MagParam korunur. |
++| RollPlus | true | Yalnız ham +0 için 0–5 arası yeni değer. |
++| RollWhite | true | Hedefin White oranları ve Data alanı yerel ItemVariance_Init ile üretilir. |
++| RollBlue | true | Mevcut Blue silinir, yerel AddMagicOptions yeni seçenek vermeyebilir. |
++
++## SQL
++
++- [Install.sql](Install.sql) boş kural tablosu, seçim görünümü, işlem prosedürü ve ödeme günlüğünü kurar. Her iki pencere için gereklidir.
++- [DeployTest.sql](DeployTest.sql) test shard'ında kurulumla birlikte [örnek eşlemeyi](Example.sql) açar. Depo kökünde `sqlcmd -S . -E -C -b -d SRO_VT_SHARD -i tools/Gori/DeployTest.sql` çalıştırılır.
++- Ödül değişikliği için dbo._GoriReward tablosundaki CouponID, Position (1–9), RewardID ve Enabled düzenlenir. Yeniden derleme gerekmez. Mevcut 24857 eşlemesini kapatmak için `UPDATE dbo._GoriReward SET Enabled=0 WHERE CouponID=24857` yeterlidir.
++- Her onay yalnızca bir kupon tüketir. Son kupon aynı yuvada dönüşür. Öncekiler ayrı bir boş yuva gerektirir. 0x7591 isteklerinin sonunda beklenen adet WORD olarak gönderilir. Eski istemciyle karıştırılmamalıdır. WIN/LOSE kupon akışı ayrıdır. Projeye özel paket ve SQL şeması kullanılır.
++
++## Kontrol
++
++1. Gori → Exchange equipment. Envanterden normal bir silahı bırak. Hedefi seç, başlangıç Gold ve özellikleri kaydet. Fiyat 5.185.000 ise tutar 7.777.500 olmalı. Yetersiz Gold ile değişiklik olmamalı. +7 aynı kalmalı. White ve Blue yeni üretimde tesadüfen aynı çıkabilir.
++2. Gori → Exchange item. Tek bir ITEM_ETC_E090429_ROC_COUPON (24857) bırak. 5772 yüzük, 5808 küpe, 5844 kolye görünmeli. Birini seç. Altın değişmeden aynı slota seçilen tek ödül gelmeli. İptalde kupon kalmalı.
++3. Yeniden girişten sonra envanteri ve aşağıdaki kayıtları karşılaştır.
++
++```sql
++SELECT TOP (10) * FROM dbo._GoriPayment ORDER BY PaymentID DESC;
++SELECT * FROM dbo._GoriChoices WHERE CouponID=24857 ORDER BY Position;
++```
++
++[RulesTest.cpp](RulesTest.cpp) ortak kuralları sınar. [Test.sql](Test.sql) depo kökünden `sqlcmd -S . -E -C -b -d tempdb -i tools/Gori/Test.sql` ile geçici örnek kayıtları kullanır ve geri alır.
++
++## Yığınlı kuponlar
++
++[Install.sql](Install.sql) ardından [StackRewards.sql](StackRewards.sql) çalıştırılır. Kurulumda önceki ROC ödülleri korunur. Her eşleşme etkin olduğu sürece ilgili kupona sahip bütün karakterler yararlanabilir.
++
++| Kupon | D11 Rare Avrupa ödülü | Seçenek |
++|---|---|---|
++| 5889 Blue Dragon | Silah | 9 |
++| 5890 Phoenix | Kadın Heavy Armor | 6 |
++| 5891 White Tiger | Yüzük, küpe, kolye | 3 |
++| 5892 Turtle | Kalkan | 1 |
++
++Üçlü yığını her işlemde tekrar bırak. Adet 3 → 2 → 1 şeklinde azalmalı, son seçim aynı yuvaya gelmeli. Gold değişmemeli. Dolu envanterde yığın bölünmemeli. Yeniden girişte adet ve ödülleri karşılaştır.
++
++[StackTest.sql](StackTest.sql) geçici eşya üreticisiyle eski adet, dolu slot ve üretim hatasını sınar. Depo kökünde sqlcmd -S . -E -C -b -d tempdb -i tools/Gori/StackTest.sql ile çalıştırılır.
+diff --git a/tools/Gori/RulesTest.cpp b/tools/Gori/RulesTest.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..577151f65e9a6c3bec78e2720f6cc2917d3a444a
+--- /dev/null
++++ b/tools/Gori/RulesTest.cpp
+@@ -0,0 +1,29 @@
++#include "../../SilkroadOnline/GoriExchange.h"
++#include <assert.h>
++#include <stdio.h>
++
++int main()
++{
++    unsigned long amount = 0;
++    assert(Gori::Fee(5185000,amount));
++    assert(amount == 51850 * Gori::EquipmentPricePercent);
++    assert(!Gori::Fee(0x100000000ui64,amount));
++    std::string target;
++    assert(!Gori::Choice("ITEM_CH_SHIELD_01_A",0,target));
++    assert(!Gori::Choice("ITEM_CH_RING_11_A_RARE",0,target));
++    assert(Gori::Choice("ITEM_CH_SWORD_01_A",0,target) && target=="ITEM_CH_BLADE_01_A");
++    assert(Gori::Choice("ITEM_EU_M_LIGHT_01_BA_A",0,target) && target=="ITEM_EU_M_CLOTHES_01_BA_A");
++    int histogram[6] = {0};
++    for (int i=0;i<=100;++i)
++    {
++        assert(Gori::PlusForRoll(7,i)==7);
++        unsigned char plus = Gori::PlusForRoll(0,i);
++        assert(plus<=5);
++        ++histogram[plus];
++    }
++    int expected[] = {31,30,15,15,8,2};
++    for (int j=0;j<6;++j)
++        assert(histogram[j]==(Gori::ApplyRigidRules && Gori::RollPlus ? expected[j] : j==0 ? 101 : 0));
++    puts("PASS fee, overflow, shield, accessory, CH weapon, EU armor, plus 101 draws");
++    return 0;
++}
+diff --git a/tools/Gori/StackRewards.sql b/tools/Gori/StackRewards.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..8d8d11de0569c36b32cf70b53f700a1db04fbfec
+--- /dev/null
++++ b/tools/Gori/StackRewards.sql
+@@ -0,0 +1,32 @@
++SET XACT_ABORT ON;
++BEGIN TRANSACTION;
++DECLARE @Map TABLE(CouponID int,Position tinyint,RewardID int);
++INSERT @Map VALUES
++(5889,1,11251),
++(5889,2,11287),
++(5889,3,11323),
++(5889,4,11359),
++(5889,5,11395),
++(5889,6,11431),
++(5889,7,11467),
++(5889,8,11503),
++(5889,9,11539),
++(5890,1,13933),
++(5890,2,14005),
++(5890,3,14041),
++(5890,4,14077),
++(5890,5,14113),
++(5890,6,14149),
++(5891,1,14797),
++(5891,2,14833),
++(5891,3,14869),
++(5892,1,11611);
++INSERT dbo._GoriReward(CouponID,Position,RewardID,Enabled)
++ SELECT m.CouponID,m.Position,m.RewardID,1 FROM @Map m
++ WHERE NOT EXISTS(SELECT 1 FROM dbo._GoriReward r WITH(UPDLOCK,HOLDLOCK)
++ WHERE r.CouponID=m.CouponID AND r.Position=m.Position);
++IF EXISTS(SELECT CouponID,Position,RewardID FROM @Map EXCEPT
++ SELECT CouponID,Position,RewardID FROM dbo._GoriChoices WHERE MaxStack=35 AND RewardData>0)
++ THROW 51010,'Stack mapping mismatch',1;
++COMMIT TRANSACTION;
++GO
+diff --git a/tools/Gori/StackTest.sql b/tools/Gori/StackTest.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..5d272d7c67a0a689175286b044b307c1fb3777e5
+--- /dev/null
++++ b/tools/Gori/StackTest.sql
+@@ -0,0 +1,41 @@
++:r tools/Gori/Fixture.sql
++EXEC dbo._GoriStack 1,15,103,5889,11251,3,16,135;
++IF (SELECT Data FROM dbo._Items WHERE ID64=103)<>2 THROW 51110,'Expected two coupons',1;
++EXEC dbo._GoriStack 1,15,103,5889,11287,2,17,95;
++EXEC dbo._GoriExchange 1,15,103,5889,11323,1,0,0,0,79,0,0,0,0,0,0,0,0,0,0,0,0,0;
++IF (SELECT COUNT(*) FROM dbo._GoriPayment)<>3 OR (SELECT RemainGold FROM dbo._Char)<>1000
++ OR (SELECT COUNT(*) FROM dbo._Items WHERE RefItemID IN (11251,11287,11323))<>3
++ THROW 51111,'Stack delivery mismatch',1;
++ROLLBACK TRANSACTION;
++PRINT 'PASS 3 -> 2 -> 1 -> final equipment in place';
++GO
++:r tools/Gori/Fixture.sql
++BEGIN TRY
++ EXEC dbo._GoriStack 1,15,103,5889,11251,3,14,135;
++ THROW 51112,'Unexpected success',1;
++END TRY
++BEGIN CATCH
++ IF ERROR_NUMBER()<>51007 OR @@TRANCOUNT<>0 THROW;
++ PRINT 'PASS occupied destination rollback';
++END CATCH
++GO
++:r tools/Gori/Fixture.sql
++BEGIN TRY
++ EXEC dbo._GoriStack 1,15,103,5889,11251,2,16,135;
++ THROW 51112,'Unexpected success',1;
++END TRY
++BEGIN CATCH
++ IF ERROR_NUMBER()<>51008 OR @@TRANCOUNT<>0 THROW;
++ PRINT 'PASS stale quantity rollback';
++END CATCH
++GO
++:r tools/Gori/Fixture.sql
++BEGIN TRY
++ EXEC dbo._GoriStack 1,15,103,5889,11251,3,17,135;
++ THROW 51112,'Unexpected success',1;
++END TRY
++BEGIN CATCH
++ IF ERROR_NUMBER()<>51009 OR @@TRANCOUNT<>0 THROW;
++ PRINT 'PASS allocation failure rollback';
++END CATCH
++GO
+diff --git a/tools/Gori/Test.sql b/tools/Gori/Test.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..3ff49623e99003924201000f75af10b7284e3983
+--- /dev/null
++++ b/tools/Gori/Test.sql
+@@ -0,0 +1,76 @@
++:r tools/Gori/Fixture.sql
++EXEC dbo._GoriExchange 1,13,101,71,107,0,300,7,12345678901,64,1,456,0,0,0,0,0,0,0,0,0,0,0;
++IF NOT EXISTS(SELECT 1 FROM dbo._Items WHERE ID64=101 AND RefItemID=107 AND OptLevel=7 AND Variance=12345678901 AND Data=64 AND MagParamNum=1 AND MagParam1=456)
++ THROW 51102,'Equipment mismatch',1;
++EXEC dbo._GoriExchange 1,13,101,107,71,0,0,7,0,64,0,0,0,0,0,0,0,0,0,0,0,0,0;
++EXEC dbo._GoriExchange 1,14,102,24857,5808,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0;
++IF NOT EXISTS(SELECT 1 FROM dbo._Items WHERE ID64=102 AND RefItemID=5808 AND MagParamNum=0)
++ OR (SELECT COUNT(*) FROM dbo._GoriPayment)<>3 OR (SELECT RemainGold FROM dbo._Char)<>700
++ THROW 51103,'Coupon or gold mismatch',1;
++PRINT 'PASS install twice, equipment, zero fee, coupon, gold and audit';
++ROLLBACK TRANSACTION;
++GO
++:r tools/Gori/Fixture.sql
++
++EXEC dbo._GoriExchange 1,14,102,24857,5808,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0;
++BEGIN TRY
++ EXEC dbo._GoriExchange 1,14,102,24857,5808,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0;
++ THROW 51104,'Unexpected success',1;
++END TRY
++BEGIN CATCH
++ IF ERROR_NUMBER()<>51004 OR @@TRANCOUNT<>0 THROW;
++ PRINT 'PASS duplicate rollback';
++END CATCH
++GO
++
++:r tools/Gori/Fixture.sql
++
++
++BEGIN TRY
++ EXEC dbo._GoriExchange 1,13,101,71,107,0,1001,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0;
++ THROW 51104,'Unexpected success',1;
++END TRY
++BEGIN CATCH
++ IF ERROR_NUMBER()<>51003 OR @@TRANCOUNT<>0 THROW;
++ PRINT 'PASS balance rollback';
++END CATCH
++GO
++
++:r tools/Gori/Fixture.sql
++UPDATE dbo._GoriReward SET Enabled=0 WHERE RewardID=5808;
++
++BEGIN TRY
++ EXEC dbo._GoriExchange 1,14,102,24857,5808,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0;
++ THROW 51104,'Unexpected success',1;
++END TRY
++BEGIN CATCH
++ IF ERROR_NUMBER()<>51001 OR @@TRANCOUNT<>0 THROW;
++ PRINT 'PASS disabled rollback';
++END CATCH
++GO
++
++:r tools/Gori/Fixture.sql
++
++
++BEGIN TRY
++ EXEC dbo._GoriExchange 1,14,101,71,107,0,300,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0;
++ THROW 51104,'Unexpected success',1;
++END TRY
++BEGIN CATCH
++ IF ERROR_NUMBER()<>51004 OR @@TRANCOUNT<>0 THROW;
++ PRINT 'PASS wrong slot rollback';
++END CATCH
++GO
++
++:r tools/Gori/Fixture.sql
++
++
++BEGIN TRY
++ EXEC dbo._GoriExchange 1,14,102,24857,71,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0;
++ THROW 51104,'Unexpected success',1;
++END TRY
++BEGIN CATCH
++ IF ERROR_NUMBER()<>51001 OR @@TRANCOUNT<>0 THROW;
++ PRINT 'PASS wrong target rollback';
++END CATCH
++GO

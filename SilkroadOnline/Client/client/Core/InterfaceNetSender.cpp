@@ -1,5 +1,6 @@
 #include "NavMesh_new/RegionManagerBody.h"   // (winsock2.h before windows.h, as the other CIGIDObject users)
 #include "CInterfaceNetSender.h"
+#include "../../../GoriExchange.h"
 #include "BSLib/BSDebug.h"                      // BSAssertDialog
 #include "MsgStreamBuffer.h"                    // CMsgStreamBuffer
 #include "CGame.h"                              // BeginNetRequest / SendNetMessage
@@ -1006,6 +1007,29 @@ void CInterfaceNetSender::SendFriendRequestReply(DWORD dwRequestA, DWORD dwReque
 }
 
 // 0x820C10
+bool CInterfaceNetSender::SendGori(WORD op, DWORD npc, BYTE slot, DWORD source, DWORD target)
+{
+    WORD quantity = 0;
+    if (op == Gori::Coupon)
+    {
+        CIFMainPopup* popup = g_pCGInterface->GetMainPopup();
+        CIFInventory* inv = popup ? popup->GetInventory() : NULL;
+        if (!inv || slot<13 || slot-13>=inv->GetItemListSize()) return false;
+        CSOItem* item = inv->GetItemAt(slot-13);
+        if (!item || !item->IsValid() || item->GetRefItemId()!=source ||
+            !item->GetOverlapCount() || item->GetOverlapCount()>65535) return false;
+        quantity = (WORD)item->GetOverlapCount();
+    }
+    if (!BeginNetRequest(op, FALSE))
+        return false;
+    CMsgStreamBuffer msg(op);
+    msg.BeginWrite();
+    msg << npc << slot << source << target;
+    if (op == Gori::Coupon) msg << quantity;
+    Send(msg);
+    return true;
+}
+
 void CInterfaceNetSender::SendLetterListRequest()
 {
     SendEmpty(OPCODE_LETTER_LIST);
