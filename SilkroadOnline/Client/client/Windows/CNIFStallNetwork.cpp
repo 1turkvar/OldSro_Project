@@ -650,9 +650,9 @@ void CNIFStallNetwork::SendBuyRequest()
 }
 
 // 0x6C89F0
-void CNIFStallNetwork::OnBuySucceeded()
+void CNIFStallNetwork::OnBuySucceeded(bool bUpdateInventory)
 {
-    if ( !m_pCurrentPage )
+    if ( !m_pCurrentPage && bUpdateInventory )
     {
         // No page (the window was reopened): only the inventory view.
         CIFInventory* pInventory = g_pCGInterface->GetMainPopup()->GetInventory();
@@ -660,6 +660,8 @@ void CNIFStallNetwork::OnBuySucceeded()
         pInventory->RefreshSlot(-1, &s_buyEntry.item);
         return;
     }
+    if ( !m_pCurrentPage )
+        return;
 
     for ( unsigned int nRow = 0; nRow < m_vecSlots.size(); ++nRow )
     {
@@ -674,9 +676,12 @@ void CNIFStallNetwork::OnBuySucceeded()
     {
         if ( m_pSelectedSlot->m_pEntry == &*it )
         {
-            CIFInventory* pInventory = g_pCGInterface->GetMainPopup()->GetInventory();
-            it->item.m_bValid = 1;
-            pInventory->RefreshSlot(-1, &it->item);
+            if ( bUpdateInventory )
+            {
+                CIFInventory* pInventory = g_pCGInterface->GetMainPopup()->GetInventory();
+                it->item.m_bValid = 1;
+                pInventory->RefreshSlot(-1, &it->item);
+            }
             m_pCurrentPage->erase(it);
             break;
         }

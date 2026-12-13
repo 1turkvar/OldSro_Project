@@ -25,8 +25,7 @@ static BOOL ServerEventLog_Post(AQ_ServerEventLog* pJob, const char* pszDesc, BY
         pJob->ReturnToPool();
         return FALSE;
     }
-    g_pMainProcess->SendOverlapJob(pJob, g_pMainProcess->m_pOverlapProcessTask);
-    return TRUE;
+    return g_pMainProcess->SendOverlapJob(pJob, g_pMainProcess->m_pOverlapProcessTask);
 }
 
 // BUG(SM-113): the log functions keep the job they took from the pool when they fail before the

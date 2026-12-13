@@ -452,6 +452,13 @@ inline double UnsignedToDouble(DWORD dwValue)
     return (double)dwValue;
 }
 
+// 58589F and 58682F keep the low 32 bits of IMUL before signed division.
+inline int SkillRatioCost(int nCurrent, WORD wRatio)
+{
+    DWORD dwProduct = (DWORD)nCurrent * wRatio;
+    return (int)dwProduct / 100;
+}
+
 // The ammunition of a 'cnsm' attack of a player: 'cnsm' +8 times 'mc' +4 (one when one is
 // left); the new count to the client (0x3201) and the magazine reloaded. FALSE (no change)
 // without usable ammunition.
@@ -1439,7 +1446,7 @@ void Kind3_SpreadParasite(CGObjChar* pChar, CSkillAction* pAction, const CSkillD
         }
         CGObj* pHolderObj = GObj_Cast(pHolder);
         BOOL bKeep = FALSE;
-        if (((CGObjPC*)pChar)->GetPartyID()
+        if (pObj->IsPC() && pHolderObj->IsPC() && ((CGObjPC*)pChar)->GetPartyID()
             && ((CGObjPC*)pHolder)->GetPartyID() == ((CGObjPC*)pChar)->GetPartyID())
         {
             WORD wHolderRegion;
@@ -1498,8 +1505,8 @@ void Kind3_SpreadParasite(CGObjChar* pChar, CSkillAction* pAction, const CSkillD
     if (bTick && pMinChar)
         pMinChar->m_SkillBlock.ApplyHeal(pSkill, pChar, NULL);
 
-    // BUG(GS-3312): the party (+0x1CB8 of a player) is read from any caster, as GetPartyID
-    // above; a non-player caster gives another member of its own class.
+    if (!pObj->IsPC())
+        return;
     CParty* pParty = ((CGObjPC*)pChar)->m_pParty;
     if (!pParty)
         return;
@@ -1725,9 +1732,7 @@ int Kind3_Update(CGObjChar* pChar, CSkillAction* pAction, const CSkillData* pSki
                 TargetData(ActionBlock(pAction, 0x1C))->byFlag = 0;
                 TargetData(ActionBlock(pAction, 0x1C))->dw14 = 0;
                 TargetData(ActionBlock(pAction, 0x1C))->dwSkillID = SkillData_GetID(pSkill);
-                // BUG(GS-3311): the target ID of the first target block is cleared, not the one
-                // of the second block the attack uses.
-                TargetData(SkillAction_Targets(pAction))->dwTargetID = 0;
+                TargetData(ActionBlock(pAction, 0x1C))->dwTargetID = 0;
                 BYTE* pParams2 = ActionBlock(pAction, 0x20);
                 ActorData(pParams2)->pSkill = pSkill;
                 ParamDword(pParams2, 0x10) = 0;
@@ -2131,12 +2136,12 @@ int __cdecl SkillActionHandler_Kind1(int nEvent, CGObjChar* pChar, CSkillAction*
         if ((WORD)pRow->Consume_HPRatio > 0)
         {
             DWORD& dwHP = ParamDword(SkillAction_Params(pAction), 0x10);
-            dwHP += pObj->GetCurHP() * (WORD)pRow->Consume_HPRatio / 100;
+            dwHP += SkillRatioCost(pObj->GetCurHP(), (WORD)pRow->Consume_HPRatio);
         }
         if ((WORD)pRow->Consume_MPRatio > 0)
         {
             DWORD& dwMP = ParamDword(SkillAction_Params(pAction), 0x14);
-            dwMP += pObj->GetCurMP() * (WORD)pRow->Consume_MPRatio / 100;
+            dwMP += SkillRatioCost(pObj->GetCurMP(), (WORD)pRow->Consume_MPRatio);
         }
         if (pObj->IsPC())
         {
@@ -2498,12 +2503,12 @@ int __cdecl CheckSkillPreEngageCondition(int nEvent, CGObjChar* pChar, CSkillAct
         if ((WORD)pRow->Consume_HPRatio > 0)
         {
             DWORD& dwHP = ParamDword(SkillAction_Params(pAction), 0x10);
-            dwHP += pObj->GetCurHP() * (WORD)pRow->Consume_HPRatio / 100;
+            dwHP += SkillRatioCost(pObj->GetCurHP(), (WORD)pRow->Consume_HPRatio);
         }
         if ((WORD)pRow->Consume_MPRatio > 0)
         {
             DWORD& dwMP = ParamDword(SkillAction_Params(pAction), 0x14);
-            dwMP += pObj->GetCurMP() * (WORD)pRow->Consume_MPRatio / 100;
+            dwMP += SkillRatioCost(pObj->GetCurMP(), (WORD)pRow->Consume_MPRatio);
         }
         if (pObj->IsPC())
         {
@@ -2845,6 +2850,14 @@ CMsg* SkillPlace_Write(const BYTE* pPlace, CMsg* pMsg)
     pMsg->WriteBytes(pPlace + 6, 2);
     pMsg->WriteBytes(pPlace + 8, 0xC);
     return pMsg;
+}
+
+void Skill::sMoveResult::Write(CMsg* pMsg) const
+{
+    pMsg->WriteBytes(&wRegionID, sizeof(wRegionID));
+    pMsg->WriteBytes(&nX, sizeof(nX));
+    pMsg->WriteBytes(&nY, sizeof(nY));
+    pMsg->WriteBytes(&nZ, sizeof(nZ));
 }
 
 DWORD g_nSkillParamCount = 1;

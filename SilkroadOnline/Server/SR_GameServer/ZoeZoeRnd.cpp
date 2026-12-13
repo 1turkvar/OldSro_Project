@@ -354,9 +354,7 @@ BOOL HasEquippedRequiredItems(CGObjChar* pChar, const CSkillData* pSkill)
             ++nMatchCount;
         }
     }
-    // BUG(GS-1354): as in HasRequiredItems, five matched 'reqn' slots end with i 5 and the
-    // flag cleared.
-    if (i < 5 && nMatchCount && nMatchCount == i)
+    if (nMatchCount && nMatchCount == i)
         return TRUE;
     return bMatched;
 }
@@ -1147,9 +1145,7 @@ BOOL HasRequiredItems(CGObjChar* pChar, const CSkillData* pSkill)
             bMatched = FALSE;
         }
     }
-    // BUG(GS-1354): with 'reqn' and all five slots used and matched the loop ends with i 5 and
-    // bMatched cleared, so the check fails.
-    if (i < 5 && nMatchCount && nMatchCount == i)
+    if (nMatchCount && nMatchCount == i)
         return TRUE;
     return bMatched;
 }
@@ -2236,12 +2232,12 @@ void DeliverDamageReturn(Skill::sDamageReturnData** ppData)
     *ppData = NULL;
 }
 
-// The 'dmgt' share of the damage (+0 HP, +4 MP percent); both are capped by the target's HP.
-int DrainShare(DWORD dwPercent, DWORD dwDamage, CGObjChar* pTarget)
+// The 'dmgt' share of the damage (+0 HP, +4 MP percent).
+int DrainShare(DWORD dwPercent, DWORD dwDamage, int nAvailable)
 {
     int nShare = (int)((double)dwPercent / 100.0 * (double)dwDamage);
-    if (nShare > pTarget->GetCurHP())
-        nShare = pTarget->GetCurHP();
+    if (nShare > nAvailable)
+        nShare = nAvailable;
     return nShare;
 }
 
@@ -2520,7 +2516,8 @@ BOOL SkillArea_IsInLine(CGObjChar* pCaster, CGObjChar* pTarget, float fDirX, flo
     else if (!(fDot < 1.0f))
         fDot = 1.0f;
     float fAngle = (float)acos((double)fDot);
-    float fSide = (float)(sin((double)fAngle) * fSavedDistance);
+    const float fSin = (float)sin((double)fAngle);
+    float fSide = fSin * fSavedDistance;
     DWORD dwWidth = (DWORD)(pTarget->GetBCRadius() + nWidth);
     return fSide < (double)dwWidth;
 }
@@ -2630,8 +2627,7 @@ DWORD SkillArea_CollectChain(CGObjChar* pCaster, CGObjChar* pTarget, const CSkil
     {
         if (dwFlags & SKILL_AREA_CASTER)
             g_vecSkillChain.push_back(pCaster);
-        // BUG(GS-1331): the party pointer (+0x1CB8) is read for any caster.
-        BYTE* pParty = static_cast<CGObjPC*>(pCaster)->GetParty();
+        BYTE* pParty = pCasterObj->IsPC() ? static_cast<CGObjPC*>(pCaster)->GetParty() : NULL;
         if (pParty)
         {
             typedef std::list<BYTE*> PartyMemberList;
@@ -2721,7 +2717,9 @@ DWORD SkillArea_CollectChain(CGObjChar* pCaster, CGObjChar* pTarget, const CSkil
             if (it == g_vecSkillChain.end())
                 return 0;
             float fSquare = OffsetSquare(GObj_Cast(*it), pCasterObj);
-            if ((double)pArea->dwRadius >= sqrt((double)fSquare))
+            // 0x58C753 calls 0x405250, which rounds the distance to float before comparison.
+            const float fDistance = (float)sqrt((double)fSquare);
+            if ((double)pArea->dwRadius >= fDistance)
                 break;
         }
         pTarget = *it;
@@ -3150,9 +3148,7 @@ WORD Skill_CheckWeapon(CGObjChar* pChar, const CSkillData* pSkill)
                 ++nMatchCount;
             }
         }
-        // BUG(GS-1354): five used and matched 'reqi' slots with 'reqn' end here with bMatched
-        // cleared and fail.
-        if ((i < 5 && nMatchCount && nMatchCount == i) || bMatched)
+        if ((nMatchCount && nMatchCount == i) || bMatched)
             goto Compare;
 Failed:
         if (wErrorA)
@@ -3498,7 +3494,6 @@ DWORD SkillAttack_ApplyAbnormalStates(Skill::sTargetHitResult* pHit, CGObjChar* 
         if (SkillData_Ptr(pSkill, SKILLPTR_st))
         {
             const DWORD* pAtt = SkillData_Ptr(pSkill, SKILLPTR_att);
-            // BUG(GS-1333): only set with a shield, and a shield keeps 'st' away anyway.
             if (pAtt && (*pAtt & 4) && (dwShield & 4))
                 bStunBlocked = TRUE;
         }
@@ -3516,7 +3511,7 @@ DWORD SkillAttack_ApplyAbnormalStates(Skill::sTargetHitResult* pHit, CGObjChar* 
     {
         if (!SkillData_Ptr(pSkill, g_aLevelState[i].nPtr))
             continue;
-        if (i == LEVEL_STATE_ST ? (bStunBlocked || pdwShield) : bBlocked)
+        if (i == LEVEL_STATE_ST ? bStunBlocked : bBlocked)
             continue;
         if (ApplyLevelState(i, pHit, pTarget, pAttacker, pSkill, nBonus, nHas169))
             dwResult |= g_aLevelState[i].dwBit;
@@ -3643,10 +3638,9 @@ void SkillAttack_HitTargets(CGObjChar* pCaster, BYTE* pTargetBlock, BYTE* pParam
             pHit->byBlockRate =
                 (BYTE)(int)(dBlockRate / (pCasterObj->GetParam(56) / 100.0 + 1.0));
         }
-        // BUG(GS-1334): the attack rate is lowered by every target's parameter 57 in turn; the
-        // later targets of an area attack get the rate the earlier ones left.
-        double dAttackRate = (double)byAttackRate;
-        byAttackRate = (BYTE)(int)(dAttackRate / (pTargetObj->GetParam(57) / 100.0 + 1.0));
+        // Apply this target's modifier once, without changing the caster rate for later hits.
+        BYTE byTargetRate = (BYTE)(int)((double)byAttackRate /
+                                         (pTargetObj->GetParam(57) / 100.0 + 1.0));
 
         // 'tcmd': the target loses MP ([0], plus [1] percent less of its maximum MP).
         const DWORD* pTcmd = SkillData_Ptr(pSkill, SKILLPTR_tcmd);
@@ -3706,7 +3700,7 @@ void SkillAttack_HitTargets(CGObjChar* pCaster, BYTE* pTargetBlock, BYTE* pParam
             // The flags: 1 normal / 2 critical (the caster's roll on the attack rate), 4 the
             // caster's body mode 1, 8 the target block's flag 0x10, 0x20 a player's roll on its
             // parameter 188 against a non-player.
-            if (bNoAttack || !pCaster->m_SkillBlock.Roll(byAttackRate,
+            if (bNoAttack || !pCaster->m_SkillBlock.Roll(byTargetRate,
                                                          HitRollFlags(0x43, pSkill)))
                 pSingle->byFlags = 1;
             else
@@ -4093,10 +4087,9 @@ void SkillAttack_ApplyHitResult(BYTE* pParamBlock, CGObjChar* pCaster, BYTE* pTa
                 int nHP = 0;
                 int nMP = 0;
                 if (pDmgt[0])
-                    nHP = DrainShare(pDmgt[0], pHit->dwDamage, pTarget);
-                // BUG(GS-1352): the MP share is capped by the target's HP (slot 66), not its MP.
+                    nHP = DrainShare(pDmgt[0], pHit->dwDamage, pTarget->GetCurHP());
                 if (pDmgt[1])
-                    nMP = DrainShare(pDmgt[1], pHit->dwDamage, pTarget);
+                    nMP = DrainShare(pDmgt[1], pHit->dwDamage, pTarget->GetCurMP());
                 if (nHP || nMP)
                     pCaster->Recover(nHP, nMP, 0x40);
             }
@@ -4706,7 +4699,7 @@ void SkillEngage_SummonMonsters(CGObjChar* pChar, CSkillAction* pAction)
         place.z = placeOwn.z;
         float fRand = (float)((double)rand() / 32767.0);
         BYTE byFlags = pEntry->byFlags & 0x0F;
-        float fAngle = (float)((double)fRand * 6.283185482025146 + 0.0);
+        float fAngle = (float)((double)fRand * EngineAngle::TwoPi + 0.0);
         if (pEntry->dwMax < pEntry->dwMin)
             BSAssertFail();
         DWORD dwMin = pEntry->dwMin;
@@ -5734,9 +5727,8 @@ int CGCharSkillBlock::IsAttackableTarget(CGObjChar* pChar)
 BOOL CGCharSkillBlock::IsPartyMember(CGObjChar* pChar)
 {
     CGObjChar* pOwner = m_pOwner;
-    if (!GObj_Cast(pOwner)->IsPC())
+    if (!GObj_Cast(pOwner)->IsPC() || !pChar || !GObj_Cast(pChar)->IsPC())
         return FALSE;
-    // BUG(GS-1331): pChar need not be a player; its +0x1CB8 is read as a party all the same.
     if (!static_cast<CGObjPC*>(pOwner)->GetParty() || !static_cast<CGObjPC*>(pChar)->GetParty())
         return FALSE;
     DWORD dwPartyID = static_cast<CGObjPC*>(GObj_Cast(pOwner))->GetPartyID();
@@ -6472,9 +6464,7 @@ void CGCharSkillBlock::SendCastStart(BYTE* pParams, WORD wState, BYTE* pTargets)
     {
         if (!Data_Ptr(pParams, 0x54))
             BSAssertFail();
-        BYTE* pPlace = Data_Ptr(pParams, 0x54);
-        pMsg->WriteBytes(pPlace + 6, 2);
-        pMsg->WriteBytes(pPlace + 8, 12);
+        reinterpret_cast<const Skill::sMoveResult*>(Data_Ptr(pParams, 0x54))->Write(pMsg);
     }
     if (pTargets[0x0C] & 0x40)
     {
@@ -7207,6 +7197,7 @@ BOOL Skill::sAfterEngageSkillActor::Update(CGObjChar* pChar)
             pChar->m_byRegenMP = 0;
         }
     }
+    enum { PMDG_APPLIED = 1, PMDP_APPLIED = 2 };
     if (apParam[2])
     {
         const DWORD* p = apParam[2];
@@ -7215,14 +7206,14 @@ BOOL Skill::sAfterEngageSkillActor::Update(CGObjChar* pChar)
             dw10 = 0;
             return FALSE;
         }
-        if (!dw10)
+        if (!(dw10 & PMDG_APPLIED))
         {
             if (p[3] == 1)
             {
                 param.Set(178, 2, dwKey, -(float)(double)p[1]);
                 param.Set(179, 2, dwKey, -(float)(double)apParam[2][2]);
             }
-            dw10 = 1;
+            dw10 |= PMDG_APPLIED;
         }
     }
     if (apParam[3])
@@ -7233,16 +7224,14 @@ BOOL Skill::sAfterEngageSkillActor::Update(CGObjChar* pChar)
             dw10 = 0;
             return FALSE;
         }
-        // BUG(GS-1391): the flag is the one 'pmdg' set; with both parameters this part never
-        // applies.
-        if (!dw10)
+        if (!(dw10 & PMDP_APPLIED))
         {
             if (p[3] == 1)
             {
                 param.Set(5, 1, dwKey, -(float)(double)p[1]);
                 param.Set(6, 1, dwKey, -(float)(double)apParam[3][2]);
             }
-            dw10 = 1;
+            dw10 |= PMDP_APPLIED;
         }
     }
     if (apParam[4])
@@ -7790,7 +7779,7 @@ int CGCharSkillBlock::RaiseMastery(DWORD dwMasteryID, BYTE byAmount)
     CGObj* pOwner = GObj_Cast(m_pOwner);
     int nCost = 0;
     BYTE* pEntry = FindMastery(dwMasteryID);
-    if (!pEntry)
+    if (!pEntry || byAmount != 1)
     {
         SendMasteryError(pOwner, 0x3801);
         return 0;
@@ -7857,7 +7846,6 @@ int CGCharSkillBlock::RaiseMastery(DWORD dwMasteryID, BYTE byAmount)
             SendMasteryError(pOwner, 0x3802);
             return 0;
         }
-        // BUG(GS-1390): the points of byAmount levels are paid, but the level rises by one.
         pRecord->SetColumn(&InstanceSkillMasteryData::Level, (BYTE)(pRecord->Level + 1));
     }
     else

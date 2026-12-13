@@ -65,8 +65,6 @@ int CShardConditionManager::OnServiceTypeRow(DWORD dwQuery, DWORD)
 // ---------------------------------------------------------------------------------------------
 // Shard map
 
-// BUG(GW-002): a shard without an AgentServer ends the build; the shards after it are not
-// offered and the ready flags are not computed (the caller ignores the result).
 bool ShardService_BuildMap()
 {
     CertShardList* pShards = g_pCertShardList;
@@ -97,7 +95,7 @@ bool ShardService_BuildMap()
             LogPrintf(0x2000000,
                       "there is unfurnished shard does not have any agent server : %d - %s",
                       pShard->wID, (const char*)pShard->ab3 + 1);
-            return false;
+            continue;
         }
         pCondition->pShard = pShard;
         pCondition->byServiceType = SHARD_SERVICE_EXAMINATION;

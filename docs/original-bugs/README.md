@@ -489,7 +489,7 @@ down), **wrong** (wrong result or lost data), **minor** (cosmetic, leak, dead co
 | [GS-1032](GS-1032.md) | SR_GameServer AI navigation | minor | LoadNavData returns without FindClose when a file fails to load |
 | [GS-1033](GS-1033.md) | SR_GameServer AI navigation | minor | LoadSimpleDungeonData leaks the entry it loads when the end marker is invalid |
 | [GS-1050](GS-1050.md) | SR_GameServer AI | wrong | AI_GetDirectionSlot divides the angle by 180, so the slot is always 0 and places are handed out in a fixed order |
-| [GS-1070](GS-1070.md) | SR_GameServer AI hive | minor | GetSlotValue: a random pick of 0 gives no spawn nest |
+| [GS-1070](GS-1070.md) | SR_GameServer AI hive | minor | GetSlotValue returns no initial nest for multi-nest hives |
 | [GS-1071](GS-1071.md) | SR_GameServer AI hive | minor | OnNestLeave clamps a pick % (n+1), so the last nest is chosen twice as often |
 | [GS-1072](GS-1072.md) | SR_GameServer AI hive | minor | CNest::OnLeave reads the hive index before the NULL assert |
 | [GS-1073](GS-1073.md) | SR_GameServer AI hive | wrong | UpdateSpawnRate divides by a MaxCount of 0 |
@@ -547,7 +547,7 @@ down), **wrong** (wrong result or lost data), **minor** (cosmetic, leak, dead co
 | [GS-1750](GS-1750.md) | SR_GameServer guild war | minor | The guild war result packet of a guild that is not found is neither sent nor freed |
 | [GS-1751](GS-1751.md) | SR_GameServer training camp | minor | A member value message with an unknown kind asserts and leaks the 0x3C80 notification |
 | [GS-1752](GS-1752.md) | SR_GameServer training camp | wrong | The save-up buff job gets the one-character result of _itoa_s instead of the converted RemainBuffPoint |
-| [GS-1753](GS-1753.md) | SR_GameServer teleport | wrong | A refused 0x3833 teleport answer maps an entry result that holds a byte of the packet pointer to the error code |
+| [GS-1753](GS-1753.md) | SR_GameServer teleport | withdrawn | The executable zero-extends the 0x3833 teleport answer before mapping the entry error |
 | [GS-1770](GS-1770.md) | SR_GameServer server event | wrong | Re-registered ExpUPForPlayers rewards add uninitialised stack values as the exp / SP rates |
 | [GS-1771](GS-1771.md) | SR_GameServer trade | minor | The thief / hunter monster pick never uses the level 1 band |
 | [GS-1950](GS-1950.md) | SR_GameServer navigation | crash | The region manager's object value setter has its found / not found test inverted and writes through the end iterator |

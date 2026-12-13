@@ -34,6 +34,7 @@ class CAutoPotion;             // AutoPotion.h
 class CBattleArenaMgr;         // unported
 class CNIFWnd;
 class CIFItemMall;
+class CIFStallNetwork;
 class CIFMainPopup;
 class CNIFUnderMenuBar;
 class CIFMessageBox;
@@ -469,6 +470,7 @@ public:
     // 0x799020: open the stall network (NIF 150, res_ui\stallnetwork.2dt) in a town unless the interface
     // blocks it or a stall is open; close it (cancelling a pending stall network request first).
     void  ToggleStallNetworkWnd(BYTE bOpen);
+    CIFStallNetwork* GetClassicStallNetwork();
     // 0x799170: show the open market (NIF 190) with its search, registration and balance pages reset and
     // centred; hide it (leaving the market mode) and tell the server.
     void  ShowOpenMarketWindow(BYTE bShow);

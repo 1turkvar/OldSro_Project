@@ -529,10 +529,7 @@ WORD CMainProcess::OnCharLobbyCreate(DWORD dwJID, CMsg* pMsg)
         return SHARD_ERR_NO_USER;
     WORD wResult;
     if (pUser->m_dwState)
-    {
-        wResult = SHARD_ERR_BUSY;
-    }
-    else
+        return SHARD_ERR_BUSY;
     {
         int nCount = GetSingleton_CClientManager()->GetCharCountByJID(dwJID);
         if (nCount == -1)
@@ -556,23 +553,31 @@ WORD CMainProcess::OnCharLobbyCreate(DWORD dwJID, CMsg* pMsg)
                 wResult = CheckCharNameAvailable(sCharCreateData_GetName(pData).c_str());
                 if (wResult == SHARD_RESULT_OK)
                 {
-                    if (pUser->m_pCreateData)
-                    {
-                        sCharCreateData_Delete(pUser->m_pCreateData);
-                        pUser->m_pCreateData = NULL;
-                    }
-                    pUser->m_pCreateData = pData;
                     CMsg* pReq = g_pBSNet->AllocMsg(FALSE);
-                    pReq->SetOpcode(SHARD_MSG_CHAR_CREATE_REQ);
-                    pReq->WriteBytes(g_pSelfBody->pShard, 2);
-                    pReq->WriteBytes(&dwJID, 4);
-                    Msg_WriteString(pReq, sCharCreateData_GetName(pData).c_str());
-                    RelayMsgToBody_6008(this, pReq, GlobalManagerID(), 0, 0, dwJID);
+                    if (!pReq)
+                    {
+                        wResult = SHARD_ERR_BUSY;
+                    }
+                    else
+                    {
+                        pReq->SetOpcode(SHARD_MSG_CHAR_CREATE_REQ);
+                        pReq->WriteBytes(g_pSelfBody->pShard, 2);
+                        pReq->WriteBytes(&dwJID, 4);
+                        Msg_WriteString(pReq, sCharCreateData_GetName(pData).c_str());
+                        if (RelayMsgToBody_6008(this, pReq, GlobalManagerID(), 0, 0, dwJID))
+                        {
+                            sCharCreateData_Delete(pUser->m_pCreateData);
+                            pUser->m_pCreateData = pData;
+                            pData = NULL;
+                        }
+                        else
+                            wResult = SHARD_ERR_BUSY;
+                    }
                 }
-                // BUG(SM-402): a name that is not available leaks the create data.
-                // BUG(SM-403): the error is acknowledged here and again by OnMsg_7007.
+                sCharCreateData_Delete(pData);
+                // SendCreateResult owns the reply, including name and creation failures.
                 SendCreateResult(wResult, pUser);
-                return wResult;
+                return SHARD_RESULT_OK;
             }
             sCharCreateData_Delete(pData);
         }
@@ -607,9 +612,9 @@ WORD CMainProcess::OnCharLobbyDelete(DWORD dwJID, CMsg* pMsg)
     DWORD dwCharID = pChar->m_pRecord->CharID;
     if (GetSingleton_CGuildManager()->IsMemberMaster(pChar->m_pRecord->GuildID, dwCharID) == 1)
         return SHARD_ERR_INVALID_NAME;
-    CTrainingCampCommon* pCamp =
-        Asserted(g_pTrainingCampManager)->FindCamp(pUser->m_dwTrainingCampID);
-    if (pCamp && pCamp->IsMemberLeader(pChar->m_pRecord->CharID))
+    // Lobby users have no selected camp. Check the character being deleted.
+    CTrainingCampCommon* pCamp = Asserted(g_pTrainingCampManager)->FindCampByChar(dwCharID);
+    if (pCamp && pCamp->IsMemberLeader(dwCharID))
         return SHARD_ERR_INVALID_NAME;
     if (!GetSingleton_CClientManager()->DeleteCharTemporal(dwJID, strName.c_str()))
         return SHARD_ERR_INVALID_NAME;

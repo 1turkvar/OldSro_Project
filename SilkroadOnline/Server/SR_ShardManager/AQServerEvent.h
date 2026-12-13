@@ -14,6 +14,7 @@ class AQ_ServerEvent : public AQ_Base
     AQ_JOB_PARTS(AQ_ServerEvent)
 public:
     AQ_ServerEvent();                                                   // 0x47a8f0
+    bool PostJob();
     virtual ~AQ_ServerEvent() {}                                        // 0 (0x47a660, 0x47cf60)
 
     virtual void ReleaseId();                                           // 2 (0x47a6e0)

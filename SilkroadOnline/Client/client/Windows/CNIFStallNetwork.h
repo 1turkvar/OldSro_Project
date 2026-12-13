@@ -145,7 +145,7 @@ public:
     void SendBuyRequest();
     // 0x6C89F0 (handler 0x88DEC0): the purchase went through: the bought entry leaves its page, its
     // item shows in the inventory view; the page and the gold are refreshed.
-    void OnBuySucceeded();
+    void OnBuySucceeded(bool bUpdateInventory);
     // 0x6C8F80 (handler 0x88DCA0): the current page's entries are dropped.
     void ClearCurrentPage();
     // 0x6C98E0 (handler 0x88DCA0): read one entry from pMsg (row number nIndex on the current page)

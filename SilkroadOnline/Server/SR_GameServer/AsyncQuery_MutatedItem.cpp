@@ -22,10 +22,16 @@ AQ_MutatedItem::AQ_MutatedItem()
     m_dwJID = 0;
     m_bySlot = 0;
     m_dw54 = 0;
+    m_pGachaReward = NULL;
 }
 
 void AQ_MutatedItem::ReleaseId()
 {
+    if (m_pGachaReward)
+    {
+        GetSingleton_CShardDB()->GetTable(4)->FreeRecord(m_pGachaReward);
+        m_pGachaReward = NULL;
+    }
     COverlapJob::ReleaseId();
     m_strQuery.clear();
     m_dwJID = 0;
@@ -36,7 +42,7 @@ void AQ_MutatedItem::ReleaseId()
 }
 
 BOOL AQ_MutatedItem::Init(BYTE byFlags, DWORD dwJID, BYTE bySlot, CInstanceItem* pItem,
-                          DWORD dw28, WORD w50, DWORD dw54)
+                          DWORD dw28, WORD w50, DWORD dw54, DWORD dwCharID)
 {
     InitOwner();
     if (!BuildQuery(byFlags, pItem))
@@ -47,6 +53,18 @@ BOOL AQ_MutatedItem::Init(BYTE byFlags, DWORD dwJID, BYTE bySlot, CInstanceItem*
     m_dw54 = dw54;
     m_dw28 = dw28;
     m_w50 = w50;
+    if (m_pGachaReward)
+    {
+        char szGuard[320];
+        if (FAILED(StringCchPrintfA(szGuard, ARRAYSIZE(szGuard),
+            " AND REFITEMID = %u AND EXISTS (SELECT 1 FROM _Inventory WHERE CharID = %u "
+            "AND Slot = %u AND ItemID = %I64d); "
+            "IF @@ROWCOUNT <> 1 RAISERROR('Coupon update failed.',16,1)",
+            dw54, dwCharID, (unsigned int)bySlot, pItem->ID64)))
+            return FALSE;
+        m_strQuery.insert(0, "SET NOCOUNT ON; ");
+        m_strQuery.append(szGuard);
+    }
     return TRUE;
 }
 
@@ -108,7 +126,12 @@ bool AQ_MutatedItem::OnComplete()
 bool AQ_MutatedItem::OnFail()
 {
     CGObjPC* pPC = CGame::FindPCByJID(m_dwJID);
-    if (pPC)
+    if (pPC && m_pGachaReward)
+    {
+        OnUnpost();
+        pPC->SendError(0xB119, 5);
+    }
+    else if (pPC)
         pPC->OnAsyncQueryResult((DWORD)this, FALSE);
     return true;
 }

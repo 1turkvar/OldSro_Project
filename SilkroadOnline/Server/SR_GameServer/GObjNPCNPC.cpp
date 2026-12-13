@@ -265,14 +265,6 @@ inline CReferenceData* GameRefData_Base(CGameReferenceData* pRef)
     return (CReferenceData*)pRef;
 }
 
-// CompareStringA(0x400, 0x10001) == CSTR_EQUAL over the length of the constant for both
-// strings: a prefix test.
-inline BOOL HasPrefixNoCase(const char* psz, const char* pszPrefix)
-{
-    int nLength = lstrlenA(pszPrefix);
-    return CompareStringA(0x400, 0x10001, psz, nLength, pszPrefix, nLength) == CSTR_EQUAL;
-}
-
 }  // namespace
 
 NPC_ITEM_QUOTATION* CGObjNPCNPC::FindQuotation(DWORD dwRefItemID)
@@ -447,7 +439,6 @@ WORD CGObjNPCNPC::OnGachaRequest(CGObjChar* pPC, CMsg* pMsg)
     if (!pReward)
         return 2;
     BOOL bWin = wRoll < *(const WORD*)(pReward + 0x0C);
-    DWORD dwWinItemID = *(const DWORD*)(pReward + 8);
     if (!bWin)
     {
         WORD wLoseRoll = (WORD)(rand() % 10000);
@@ -456,14 +447,13 @@ WORD CGObjNPCNPC::OnGachaRequest(CGObjChar* pPC, CMsg* pMsg)
         if (!pReward)                                                   // sub_4CC5D0
             return 2;
     }
-    if (!static_cast<CGObjPC*>(pPC)->ExchangeGachaItem(bWin, bySlot, *(const DWORD*)(pReward + 8),
-                                  *(const WORD*)(pReward + 0x0E),
-                                  (const RefGachaItemSetRow*)pReward))  // sub_4EDD20
+    DWORD dwItemID = *(const DWORD*)(pReward + 8);
+    WORD wCount = *(const WORD*)(pReward + 0x0E);
+    if (!static_cast<CGObjPC*>(pPC)->ExchangeGachaItem(bWin, bySlot, dwItemID, wCount,
+                                                       (const RefGachaItemSetRow*)pReward))
         return 5;
-    // BUG(GS-592): the log names the win reward's item even when a lose reward was given.
     GetSingleton_CLogBuilder()->LogItem(pPC, NULL, 0x70, bySlot, (BYTE)bWin,
-                                        *(const WORD*)(pReward + 0x0E), dwWinItemID, NULL, NULL,
-                                        0);
+                                        wCount, dwItemID, NULL, NULL, 0);
     return 1;
 }
 
@@ -472,8 +462,8 @@ WORD CGObjNPCNPC::OnInteraction18Request(CGObjChar* pPC)
     if (!HasAvailableInteraction(18))
         return 0x1C0F;
     if (!pPC || !pPC->GetID64())
-        BSAssertFail();
-    return static_cast<CGObjPC*>(pPC)->Sub4ED910() ? 1 : 5;
+        return 5;
+    return static_cast<CGObjPC*>(pPC)->Sub4ED910();
 }
 
 BOOL CGObjNPCNPC::OnStorageLoaded(AQ_CharDataLoader* pJob, CGObjChar* pPC)
@@ -1210,16 +1200,16 @@ void CInstanceQuot::SetCurStockAmount(int nAmount)
     SetColumn(&InstanceQuotData::CurStockAmount, nAmount);
 }
 
-// sub_4CC780. BUG(GS-611): only the first four characters are compared ("LOSE..." matches).
+// sub_4CC780
 BOOL RefGachaCode::IsLose() const
 {
-    return HasPrefixNoCase(this->CodeName128.c_str(), "LOSE");
+    return _stricmp(CodeName128.c_str(), "LOSE") == 0;
 }
 
-// sub_4CCA10 (the constant "WIN" 0xAEFCCC). BUG(GS-611): a prefix test as RefGachaCode_IsLose.
+// sub_4CCA10 (the constant "WIN" 0xAEFCCC)
 BOOL RefGachaCode::IsWin() const
 {
-    return HasPrefixNoCase(this->CodeName128.c_str(), "WIN");
+    return _stricmp(CodeName128.c_str(), "WIN") == 0;
 }
 
 // sub_4CC5D0. The lookups are MapFindValue instances (sub_4CC650 the gacha codes, sub_4CC7C0 the

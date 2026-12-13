@@ -115,7 +115,7 @@ public:
     void ApplyHungerPenalty();
     // sub_4D6210 (__stdcall): the level of the record; the pet becomes the reference object the
     // levels lead to (the owner mutates it), 0x3054 to the region, the relations (8).
-    void LevelUp(BYTE byOldLevel, BYTE byNewLevel);
+    bool LevelUp(const RefObjChar* pNewRef, const BYTE* pLevelData);
     // sub_4D6C80 (killer in ebx, pet in esi): the experience lost to a killer (a murderer's pet
     // and a monster take more).
     void LoseExpOnDeath(CGObjChar* pKiller);

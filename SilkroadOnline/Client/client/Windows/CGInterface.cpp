@@ -133,6 +133,7 @@
 #include "CSOPackageItem.h"                     // the package of a pending purchase
 #include "CMallItemData.h"                      // the mall item of a pending purchase
 #include "CIFMagicStateBoard.h"                  // the magic state board (window 22)
+#include "CIFStallNetwork.h"
 #include "Data/CRefPackageItemData.h"            // its payment devices
 #include "CEntityManager.h"                     // g_pEntityManager
 #include "CGFXMainFrame.h"                      // g_pMainFrame (the current process)
@@ -3313,7 +3314,8 @@ BOOL CGInterface::IsUiBlockingInput(BYTE bCheckHiddenWindows)
     CIFWnd* pStall = m_windows.FindValueByKey(WND_STALL, true);
     if ( pStall && pStall->IsVisible() )
         return TRUE;
-    if ( m_windows.FindValueByKey(WND_GHACHA, true) || g_NInterfaceResource.GetInterface(NIF_STALL_NETWORK) )
+    if ( m_windows.FindValueByKey(WND_GHACHA, true) || GetClassicStallNetwork() ||
+         g_NInterfaceResource.GetInterface(NIF_STALL_NETWORK) )
         return TRUE;
     if ( static_cast<CIFDelayGaugeBoard*>(m_windows.FindValueByKey(WND_BUSY_40, true))->m_bCasting )
         return TRUE;
@@ -3344,12 +3346,19 @@ void CGInterface::UpdateQuestAlarmIcon(BYTE bShow)
     static_cast<CAlramGuideMgrWnd*>(pGuideManager)->RemoveGuideWindow(GUIDE_QUEST_ALARM);
 }
 
+CIFStallNetwork* CGInterface::GetClassicStallNetwork()
+{
+    CIFWnd* pWnd = m_windows.FindValueByKey(NIF_STALL_NETWORK, true);
+    return pWnd && pWnd->IsVisible() && pWnd->IsKindOf(&g_CIFStallNetworkRuntimeClass)
+        ? static_cast<CIFStallNetwork*>(pWnd) : NULL;
+}
+
 // 0x799020
 void CGInterface::ToggleStallNetworkWnd(BYTE bOpen)
 {
     if ( bOpen )
     {
-        if ( IsUiBlockingInput(FALSE) )
+        if ( !g_pLocalPlayer || IsUiBlockingInput(FALSE) )
             return;
         // The local player's place (CIObject +0x74 .. +0x8B is a NavPlace).
         NavPlace place;
@@ -3367,14 +3376,35 @@ void CGInterface::ToggleStallNetworkWnd(BYTE bOpen)
         }
         if ( m_windows.FindValueByKey(WND_STALL, true) )
             return;
+        if ( CUIWindowSwitch::Instance().bOldStallNetwork )
+        {
+            if ( !m_windows.FindValueByKey(NIF_STALL_NETWORK, true) )
+            {
+                m_windows.CreateControlsFromLayout(LString("StallNetwork"), this);
+                if ( CIFWnd* pWnd = m_windows.FindValueByKey(NIF_STALL_NETWORK, true) )
+                {
+                    pWnd->SetVisible(1);
+                    CenterWndAndSavePosition(NIF_STALL_NETWORK, NULL);
+                    LiftTradeWindow(pWnd);
+                }
+            }
+            return;
+        }
         g_NInterfaceResource.LoadInterfaceFile("res_ui\\stallnetwork.2dt", this, false);
         CenterNifWnd(NIF_STALL_NETWORK);
         return;
     }
-    if ( CNIFStallNetwork::IsSearchRequested() )        // inlined 0x6BC690
+    if ( CIFStallNetwork::s_bSearchRequested || CNIFStallNetwork::IsSearchRequested() )
     {
         g_InterfaceNetSender.SendOp7462();
+        CIFStallNetwork::SetSearchRequested(0);
         CNIFStallNetwork::SetSearchRequested(0);        // inlined 0x6BC6A0
+    }
+    CIFWnd* pClassic = m_windows.FindValueByKey(NIF_STALL_NETWORK, true);
+    if ( pClassic && pClassic->IsKindOf(&g_CIFStallNetworkRuntimeClass) )
+    {
+        pClassic->SetVisible(0);
+        m_windows.DestroyControlsFromLayout(LString("StallNetwork"));
     }
     g_NInterfaceResource.RemoveInterface(NIF_STALL_NETWORK);
 }
@@ -3826,7 +3856,7 @@ void CGInterface::HandleEscape()
         ToggleCompositeItemWnd(0, 0);
         return;
     }
-    if ( g_NInterfaceResource.GetInterface(NIF_STALL_NETWORK) )
+    if ( GetClassicStallNetwork() || g_NInterfaceResource.GetInterface(NIF_STALL_NETWORK) )
     {
         ToggleStallNetworkWnd(0);
         return;
@@ -6602,6 +6632,8 @@ int CGInterface::TranslateHotkeyToCommand(int* pnKey, const DWORD* pdwKeyData)
         if ( m_adwPrimaryKeyBinding[i] == (DWORD)nKey )
             return s_anHotkeyCommands[i];
     }
+    if ( nKey == 'F' && !m_bCameraFlag3CE && CUIWindowSwitch::Instance().bOldStallNetwork )
+        return 'F';
     return -1;
 }
 
@@ -6910,7 +6942,7 @@ void CGInterface::CloseInteractionWindows()
     m_msgBoxManager.ClearMessageBoxes();
     if ( g_NInterfaceResource.GetInterface(NIF_ENCHANT) )   // inlined 0x799580
         ToggleEnchantWnd(0);
-    if ( g_NInterfaceResource.GetInterface(NIF_STALL_NETWORK) )   // inlined 0x778A40
+    if ( GetClassicStallNetwork() || g_NInterfaceResource.GetInterface(NIF_STALL_NETWORK) )
         ToggleStallNetworkWnd(0);
 }
 
@@ -7378,7 +7410,6 @@ void CGInterface::MovePlayerFromMouse(const MSG* pMsg, BYTE bTarget, BYTE byArri
 
 namespace
 {
-    const int   WND_STALL_NETWORK_150      = 150;   // m_windows key (CloseInterfaceWindows)
     const int   WND_OPEN_MARKET_190        = 190;
     const int   WND_OPEN_MARKET_197        = 197;
     const float CAMERA_NEAR_CLEARANCE      = 5.0f;  // desired gap between the eye and the wall
@@ -7699,7 +7730,7 @@ void CGInterface::CloseInterfaceWindows()
         static_cast<CIFExtQuickSlotSecond*>(GetExtQuickSlotSecondWnd())->ClearLinkedSlotTextures();
     if ( m_windows.FindValueByKey(WND_PARTY_MATCH, true) )
         TogglePartyMatchWnd(0);
-    if ( m_windows.FindValueByKey(WND_STALL_NETWORK_150, true) )
+    if ( GetClassicStallNetwork() || g_NInterfaceResource.GetInterface(NIF_STALL_NETWORK) )
         ToggleStallNetworkWnd(0);
     if ( m_windows.FindValueByKey(WND_GHACHA, true) )
         ToggleGhachaWindow(0);
@@ -8301,6 +8332,11 @@ int CGInterface::OnKeyDown(int nChar, int nRepCnt, DWORD dwFlags)
         break;
     case 'E':
         TogglePartyMatchWnd(m_windows.FindValueByKey(WND_PARTY_MATCH_130, true) ? 0 : 1);
+        break;
+    case 'F':
+        if ( !(HIWORD(dwFlags) & KF_REPEAT) && !(GetKeyState(VK_CONTROL) & 0x8000) &&
+             !(GetKeyState(VK_SHIFT) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000) )
+            ToggleStallNetworkWnd(GetClassicStallNetwork() ? 0 : 1);
         break;
     case 'G':
         OnHotkeyCommand(100, 1008);

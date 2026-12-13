@@ -19,6 +19,7 @@
 #include "SR_GameServer/GObjPC.h"
 
 #include <strsafe.h>
+#include <string.h>
 
 #include <algorithm>
 #include "ServerFramework/ServerDataExtern.h"
@@ -35,7 +36,8 @@ static CGObjChar* FindReceiver(const TRADE_INFO& trade, int i)
 // The traded item in the receiver's inventory (the exchange is done in memory first).
 static CGItem* FindTradedItem(CGObjChar* pReceiver, const trade_item* pEntry)
 {
-    return Storage_FindItemByDBID(((CGObjPC*)pReceiver)->GetInventory(), pEntry->m_nDBID);
+    CPCInventory* pInventory = pReceiver ? ((CGObjPC*)pReceiver)->GetInventory() : NULL;
+    return pInventory && pEntry ? Storage_FindItemByDBID(pInventory, pEntry->m_nDBID) : NULL;
 }
 
 // The _LogItem row of a traded item (log operations 57 / 58 / 115 / 116).
@@ -51,6 +53,97 @@ static void LogTradedItem(BYTE byOperation, CGObjChar* pChar, CGObjChar* pOther,
 
 // The SQL statement buffer of Execute (0xC00 characters).
 static const size_t XCHANGE_SQL_SIZE = 0xC00;
+
+static bool BuildExchangeTransaction(const TRADE_INFO& trade, const __int64* pnRemainGold,
+                                     std::string& strSql)
+{
+    // Do not adopt or roll back a transaction belonging to another database operation.
+    strSql = "IF @@TRANCOUNT <> 0 BEGIN "
+             "RAISERROR('Exchange connection already has a transaction.',16,1); RETURN; END; "
+             "BEGIN TRY BEGIN TRANSACTION; DECLARE @MoveResult int; ";
+
+    char szSql[XCHANGE_SQL_SIZE];
+    for (int i = 0; i < 2; ++i)
+    {
+        const TRADE_SIDE& side = trade.aSide[i];
+        const TRADE_SIDE& other = trade.aSide[1 - i];
+        for (TRADE_SIDE::ItemList::const_iterator it = side.listItem.begin();
+             it != side.listItem.end(); ++it)
+        {
+            const trade_item* pEntry = *it;
+            if (FAILED(StringCchPrintfA(szSql, XCHANGE_SQL_SIZE,
+                       "SET @MoveResult = NULL; "
+                       "EXEC @MoveResult = dbo._STRG_MOVEITEM_NEW 38,0,%d,%d,%d,%d,0,%d,0; "
+                       "IF @MoveResult IS NULL OR @MoveResult <= 0 OR XACT_STATE() <> 1 "
+                       "OR @@TRANCOUNT <> 1 RAISERROR('Exchange item move failed.',16,1); ",
+                       side.dwCharID, other.dwCharID, pEntry->m_bySlot, pEntry->m_byDestSlot,
+                       pEntry->m_nExchangeItemData)))
+                return false;
+            strSql += szSql;
+        }
+        if (side.nGold)
+        {
+            if (pnRemainGold[i] < 0 ||
+                FAILED(StringCchPrintfA(szSql, XCHANGE_SQL_SIZE,
+                       "UPDATE dbo._Char SET RemainGold = %I64d WHERE CharID = %d; "
+                       "IF @@ROWCOUNT <> 1 RAISERROR('Exchange gold update failed.',16,1); ",
+                       pnRemainGold[i], side.dwCharID)))
+                return false;
+            strSql += szSql;
+        }
+    }
+
+    strSql += "COMMIT TRANSACTION; END TRY "
+              "BEGIN CATCH "
+              "IF XACT_STATE() <> 0 ROLLBACK TRANSACTION; "
+              "DECLARE @ExchangeError nvarchar(2048); SET @ExchangeError = ERROR_MESSAGE(); "
+              "RAISERROR(N'%s',16,1,@ExchangeError); RETURN; END CATCH; "
+              "SELECT CAST(1 AS int) AS OldSroExchangeCommitted;";
+    return true;
+}
+
+static bool ExecuteExchangeTransaction(CDBSessionMgr* pSession, const std::string& strSql)
+{
+    SQLHSTMT hStmt = CDatabase::AllocStmt(pSession, 0);
+    if (!hStmt)
+        return false;
+
+    InterlockedIncrement(&g_lQueryCount);
+    SQLRETURN nResult = SQLExecDirect(hStmt, (SQLCHAR*)strSql.c_str(), SQL_NTS);
+    bool bCommitted = false;
+    while (SQL_SUCCEEDED(nResult))
+    {
+        SQLSMALLINT nColumns = 0;
+        nResult = SQLNumResultCols(hStmt, &nColumns);
+        if (!SQL_SUCCEEDED(nResult))
+            break;
+        if (nColumns == 1)
+        {
+            SQLCHAR szName[64] = { 0 };
+            nResult = SQLDescribeCol(hStmt, 1, szName, sizeof(szName), NULL, NULL, NULL, NULL, NULL);
+            if (!SQL_SUCCEEDED(nResult))
+                break;
+            if (strcmp((const char*)szName, "OldSroExchangeCommitted") == 0)
+            {
+                nResult = SQLFetch(hStmt);
+                if (!SQL_SUCCEEDED(nResult))
+                    break;
+                SQLINTEGER nCommitted = 0;
+                SQLINTEGER nIndicator = 0;
+                nResult = SQLGetData(hStmt, 1, SQL_C_SLONG, &nCommitted,
+                                     sizeof(nCommitted), &nIndicator);
+                if (!SQL_SUCCEEDED(nResult))
+                    break;
+                bCommitted = nIndicator != SQL_NULL_DATA && nCommitted == 1;
+            }
+        }
+        nResult = SQLMoreResults(hStmt);
+    }
+    if (!SQL_SUCCEEDED(nResult) && nResult != SQL_NO_DATA)
+        CDatabase::HandleSQLError(nResult, hStmt, strSql.c_str());
+    SQLFreeHandle(SQL_HANDLE_STMT, hStmt);
+    return nResult == SQL_NO_DATA && bCommitted;
+}
 
 void AQ_ItemXChanger::ReleaseId()
 {
@@ -128,7 +221,9 @@ BOOL AQ_ItemXChanger::Init(const STORAGE_UPDATE* pUpdate, const TRADE_INFO* pTra
         for (TRADE_SIDE::ItemList::const_iterator it = side.listItem.begin();
              it != side.listItem.end(); ++it)
         {
-            const trade_item* pEntry = *it;
+            trade_item* pEntry = *it;
+            if (!pReceiver || !pEntry)
+                return FALSE;
             bool bEquipSlot;
             if (m_Trade.nContext == TRADE_CONTEXT_PC_3)
                 bEquipSlot = pEntry->m_bySlot < TRADE_FIRST_INVENTORY_SLOT;
@@ -168,6 +263,8 @@ BOOL AQ_ItemXChanger::Init(const STORAGE_UPDATE* pUpdate, const TRADE_INFO* pTra
                           GObj_Cast((CGObj*)pItem)->GetCodeName(), pEntry->m_bySlot, pEntry->m_byDestSlot);
                 return FALSE;
             }
+            if (m_Trade.nContext == TRADE_CONTEXT_EXCHANGE || m_Trade.nContext == TRADE_CONTEXT_FMARKET_BUY)
+                pEntry->m_nExchangeItemData = pItem->GetRecord()->Data;
         }
     }
 
@@ -180,11 +277,15 @@ BOOL AQ_ItemXChanger::Init(const STORAGE_UPDATE* pUpdate, const TRADE_INFO* pTra
         const TRADE_SIDE& side = m_Trade.aSide[i];
         CGObjChar* pGiver = CGame::FindObjectByID(side.dwID);
         CGObjChar* pReceiver = FindReceiver(m_Trade, i);
+        if (!pGiver || !pReceiver)
+            return FALSE;
         for (TRADE_SIDE::ItemList::const_iterator it = side.listItem.begin();
              it != side.listItem.end(); ++it)
         {
             const trade_item* pEntry = *it;
             CGItem* pItem = FindTradedItem(pReceiver, pEntry);
+            if (!pItem)
+                return FALSE;
             if (GObj_Cast(pGiver)->IsPC() == 1 && GObj_Cast(pReceiver)->IsPC() == 1)
             {
                 LogTradedItem(57, pGiver, pReceiver, pEntry, pItem);
@@ -199,8 +300,7 @@ BOOL AQ_ItemXChanger::Init(const STORAGE_UPDATE* pUpdate, const TRADE_INFO* pTra
                 LogTradedItem(116, pReceiver, pGiver, pEntry, pItem);
             }
         }
-        // BUG(GS-200): the gold of a side is logged only when it is negative, never for a
-        // real gold transfer.
+        // Exchange stores each player's net gain. Log both sides once from the payer.
         if (side.nGold < 0)
         {
             if (GObj_Cast(pGiver)->IsPC() != 1 || GObj_Cast(pReceiver)->IsPC() != 1)
@@ -219,6 +319,17 @@ BOOL AQ_ItemXChanger::Init(const STORAGE_UPDATE* pUpdate, const TRADE_INFO* pTra
 
 bool AQ_ItemXChanger::Execute()
 {
+    if (m_Trade.nContext == TRADE_CONTEXT_EXCHANGE || m_Trade.nContext == TRADE_CONTEXT_FMARKET_BUY)
+    {
+        std::string strSql;
+        if (g_pShardDB && BuildExchangeTransaction(m_Trade, m_anRemainGold, strSql)
+            && ExecuteExchangeTransaction(g_pShardDB->GetSession(), strSql))
+            return true;
+        LogPrintf(0x2000000, "Exchange SQL completion could not be confirmed [TradeID: %u]",
+                  m_Trade.dwContextID);
+        return false;
+    }
+
     char szSql[XCHANGE_SQL_SIZE];
     if (m_nResult)
         BSAssertFail();
@@ -232,13 +343,14 @@ bool AQ_ItemXChanger::Execute()
             BSAssertFail();
             return false;
         }
-        CPCInventory* pInventory = ((CGObjPC*)pReceiver)->GetInventory();
         for (TRADE_SIDE::ItemList::const_iterator it = side.listItem.begin();
              it != side.listItem.end(); ++it)
         {
             const trade_item* pEntry = *it;
             // No NULL check: Init found every item.
-            CGItem* pItem = Storage_FindItemByDBID(pInventory, pEntry->m_nDBID);
+            CGItem* pItem = FindTradedItem(pReceiver, pEntry);
+            if (!pItem || !pItem->m_pRecord)
+                return false;
             BYTE byOperation;
             if ((unsigned int)(m_Trade.nContext - TRADE_CONTEXT_PC_3) > 1)
                 byOperation = 0x26;

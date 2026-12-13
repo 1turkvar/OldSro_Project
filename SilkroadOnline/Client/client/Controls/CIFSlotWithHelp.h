@@ -478,6 +478,8 @@ public:
     static LList<CIFSlotWithHelp*>::Type* s_pSharedList;
 
 private:
+    virtual char RejectMessageArgument(const MSG* pMsg);
+    virtual int StubReturnZero30(int nFlags, int x, int y);
     CIFSlotWithHelp(const CIFSlotWithHelp&);            // not defined
     CIFSlotWithHelp& operator=(const CIFSlotWithHelp&); // not defined
 };

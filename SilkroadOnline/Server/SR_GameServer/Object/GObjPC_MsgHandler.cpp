@@ -19,6 +19,7 @@
 #include "SR_GameServer/AsyncQuery_CharDataLoader.h"          // CGObjPC::GetGuildID
 #include "SR_GameServer/FleaMarket.h"          // CGObjPC::NotifyIfBlocked
 #include "SR_GameServer/FMarketManager.h"
+#include "SR_GameServer/Region.h"
 #include "SR_GameServer/GameExtern.h"
 #include "SR_GameServer/GameServerExtern.h"
 #include "SR_GameServer/GameWorldExtern.h"
@@ -2195,6 +2196,137 @@ void CGObjPC::OnFMarketBuyReq(CMsg* pMsg)
         SendRefused(this, pMsg, MSG_FMARKET_BUY_ACK, wResult);
 }
 
+namespace
+{
+#include "StallNetworkGroups.inc"
+
+enum { STALL_PAGE_SIZE = 15, STALL_MAX_RESULTS = STALL_PAGE_SIZE * 255 };
+
+bool IsInStallNetworkTown(CGObjPC* pPC)
+{
+    const CRegion* pRegion = static_cast<const CRegion*>(pPC->GetRegion());
+    return pRegion && pRegion->GetSafeFlag();
+}
+
+bool IsInSameStallWorld(CGObjPC* pBuyer, CGObjPC* pSeller)
+{
+    GOBJ_POSITION buyer, seller;
+    return pBuyer->GetWorldID(&buyer)->wGameWorldID == pSeller->GetWorldID(&seller)->wGameWorldID;
+}
+
+bool MatchesStallNetworkGroup(CGItem* pItem, DWORD dwGroup)
+{
+    const WORD wType = pItem->GetRecord()->m_pRefObj->TypeID & 0xFFFC;
+    for (size_t i = 0; i < _countof(s_aStallNetworkGroups); ++i)
+    {
+        if (s_aStallNetworkGroups[i].wType == wType && s_aStallNetworkGroups[i].dwGroup == dwGroup)
+            return true;
+    }
+    return false;
+}
+}
+
+void CGObjPC::OnStallNetworkSearchReq(CMsg* pMsg)
+{
+    if (pMsg->GetUnreadSize() != 7 || !g_pFMarketManager)
+    {
+        SendRefused(this, pMsg, 0xB461, 0x3C46);
+        return;
+    }
+    BYTE byMode, byPage, byClass;
+    DWORD dwGroup;
+    *pMsg >> byMode >> byPage >> dwGroup >> byClass;
+    if (!IsInStallNetworkTown(this))
+    {
+        if (StateBlock()[6] == STALL_SEARCH_STATE)
+            StateBlock()[6] = 0;
+        SendRefused(this, pMsg, 0xB461, 0x3C49);
+        return;
+    }
+    if (byMode < 1 || byMode > 3 || GetLifeState() != 1 || m_nLockCount ||
+        m_pStall || m_dwTradeID || NotifyIfBlocked(1) ||
+        (StateBlock()[6] != STALL_SEARCH_STATE && (StateBlock()[6] || byMode == 3)))
+    {
+        SendRefused(this, pMsg, 0xB461, 0x3C46);
+        return;
+    }
+    StateBlock()[6] = STALL_SEARCH_STATE;
+    if (byMode != 3)
+        byPage = 0;
+
+    typedef std::pair<DWORD, BYTE> Listing;
+    std::vector<Listing> listings;
+    const CFMarketManager::MarketMap& markets = g_pFMarketManager->m_mapMarket;
+    for (CFMarketManager::MarketMap::const_iterator it = markets.begin(); it != markets.end(); ++it)
+    {
+        CFleaMarket* pMarket = it->second;
+        if (!pMarket || !pMarket->m_pOwner || pMarket->m_pOwner == this || !pMarket->m_Info.m_byOpen ||
+            !IsInSameStallWorld(this, pMarket->m_pOwner))
+            continue;
+        for (BYTE i = 0; i < FMARKET_INFO::SLOT_COUNT; ++i)
+        {
+            const FMARKET_SLOT& slot = pMarket->m_Info.m_aSlot[i];
+            if (slot.pItem && (!byClass || slot.pItem->GetDegree() == byClass) &&
+                MatchesStallNetworkGroup(slot.pItem, dwGroup))
+                listings.push_back(Listing(it->first, i));
+        }
+    }
+    std::sort(listings.begin(), listings.end());
+    if (listings.size() > STALL_MAX_RESULTS)
+        listings.resize(STALL_MAX_RESULTS);
+    const size_t nStart = byPage * STALL_PAGE_SIZE;
+    const size_t nEnd = (std::min)(listings.size(), nStart + STALL_PAGE_SIZE);
+    const BYTE byCount = nEnd > nStart ? (BYTE)(nEnd - nStart) : 0;
+    const BYTE byPages = (BYTE)((listings.size() + STALL_PAGE_SIZE - 1) / STALL_PAGE_SIZE);
+    CMsg* pAck = AllocMsgForPeer(0xB461);
+    *pAck << (BYTE)1 << byCount << byPages;
+    for (size_t i = nStart; i < nEnd; ++i)
+        markets.find(listings[i].first)->second->WriteNetworkEntry(pAck, listings[i].second);
+    SendMsgToPeer(pAck);
+}
+
+void CGObjPC::OnStallNetworkCancelReq(CMsg* pMsg)
+{
+    if (pMsg->GetUnreadSize())
+        return;
+    if (StateBlock()[6] == STALL_SEARCH_STATE)
+        StateBlock()[6] = 0;
+    CMsg* pAck = AllocMsgForPeer(0xB462);
+    *pAck << (BYTE)1;
+    SendMsgToPeer(pAck);
+}
+
+void CGObjPC::OnStallNetworkBuyReq(CMsg* pMsg)
+{
+    if (pMsg->GetUnreadSize() != 24 || !g_pFMarketManager ||
+        StateBlock()[6] != STALL_SEARCH_STATE || m_nLockCount ||
+        GetLifeState() != 1 || m_pStall || m_dwTradeID || NotifyIfBlocked(1) || !IsInStallNetworkTown(this))
+    {
+        SendRefused(this, pMsg, 0xB463, 0x3C4C);
+        return;
+    }
+    DWORD dwOwnerID;
+    BYTE byIndex, byOptLevel;
+    WORD wCount;
+    __int64 nPrice, nSerial;
+    *pMsg >> dwOwnerID >> byIndex >> nPrice >> wCount >> byOptLevel >> nSerial;
+    const CFMarketManager::MarketMap& markets = g_pFMarketManager->m_mapMarket;
+    CFMarketManager::MarketMap::const_iterator it = markets.find(dwOwnerID);
+    CFleaMarket* pMarket = it != markets.end() ? it->second : NULL;
+    WORD wResult = 0x3C4F;
+    if (pMarket && pMarket->m_pOwner && pMarket->m_pOwner != this && byIndex < FMARKET_INFO::SLOT_COUNT &&
+        pMarket->m_Info.m_byOpen && IsInSameStallWorld(this, pMarket->m_pOwner))
+    {
+        const FMARKET_SLOT& slot = pMarket->m_Info.m_aSlot[byIndex];
+        if (slot.pItem && slot.pItem == pMarket->m_pOwner->GetInventoryItem(slot.bySlot) &&
+            nSerial == slot.nSerial && nPrice == slot.nPrice && wCount == slot.wCount &&
+            wCount == slot.pItem->GetStockCount() && byOptLevel == slot.pItem->GetOptLevel(FALSE, 0))
+            wResult = pMarket->SellFMarketItem(byIndex, this, true);
+    }
+    if (wResult != 1)
+        SendRefused(this, pMsg, 0xB463, wResult);
+}
+
 // nullsub_4 (0x9BF500, ret 4): the requests 0x700F and 0x70C0 are ignored.
 void CGObjPC::OnNoOpReq(CMsg* /*pMsg*/)
 {
@@ -2485,6 +2617,9 @@ struct PC_MSG_TABLE_INIT
         PC_MSG_HANDLER(0x74A9, OnBlessAvatarItemReq);                    // 0x5079C0
         PC_MSG_HANDLER(0x7158, OnClientConfigRequest);                   // 0x518C20
         PC_MSG_HANDLER(0x711A, RelayRequest711B);                        // 0x518CD0
+        PC_MSG_HANDLER(0x7461, OnStallNetworkSearchReq);
+        PC_MSG_HANDLER(0x7462, OnStallNetworkCancelReq);
+        PC_MSG_HANDLER(0x7463, OnStallNetworkBuyReq);
         PC_MSG_HANDLER(0x7506, OnOpenMarketGoodsDetailReq);              // 0x51B780
         PC_MSG_HANDLER(0x7507, OnOpenMarketSearchEndReq);                // 0x51B610
         PC_MSG_HANDLER(0x7508, OnOpenMarketPutonReq);                    // 0x51B6C0
@@ -2857,9 +2992,7 @@ void CGObjPC::StorageOperation(DWORD dwArg1)
                     if (update.m_pPC != this)
                         BSAssertFail();
                     __int64 nAmount = update.m_List.anValue[0];
-                    // BUG(GS-877): the guild chest gold goes back into the chest gold (+0x1CA8),
-                    // not into the guild chest gold (+0x2000).
-                    m_nChestGold += update.m_byOperation == 0x20 ? -nAmount : nAmount;
+                    m_nGuildChestGold += byOperation == 0x20 ? -nAmount : nAmount;
                     OffsetGold(update.m_byOperation == 0x20 ? nAmount : -nAmount, 0, 1, 0);
                 }
             }
@@ -4521,7 +4654,9 @@ void CGObjPC::OnTeleportRelayReq(CMsg* pMsg)
                     break;
                 }
 
-                if (bRelay)
+                if (bRelay && !g_dwShardManagerSession)
+                    wResult = TELEPORT_ERROR_FAILED;
+                else if (bRelay)
                 {
                     CMsg* pRelay = g_pBSNet->AllocMsg(FALSE);
                     pRelay->SetOpcode(MSG_SM_TELEPORT_RELAY);
@@ -4532,8 +4667,8 @@ void CGObjPC::OnTeleportRelayReq(CMsg* pMsg)
                     pRelay->WriteBytes(&dwJID, 4);
                     pRelay->CopyPayloadFrom(pMsg, 0);
                     CMainProcess::SendToShardManager(pRelay);
-                    // BUG(GS-831): the relayed request falls through to the failure answer
-                    // with the error 1 (the result of the target search).
+                    pMsg->SkipRemaining();
+                    return;
                 }
             }
         }

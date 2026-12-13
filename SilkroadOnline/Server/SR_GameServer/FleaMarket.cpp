@@ -132,10 +132,14 @@ void TRADE_INFO::AddItem(DWORD dwID, trade_item* pItem, BYTE* pbyIndex)
     TRADE_SIDE& side = aSide[dwID == aSide[1].dwID];
     if (side.listItem.size() > 12)
         BSAssertFail();
-    if (std::find(side.listItem.begin(), side.listItem.end(), pItem) != side.listItem.end())
+    // sub_476B20 compares the full item DBID across trade entries.
+    for (TRADE_SIDE::ItemList::const_iterator it = side.listItem.begin(); it != side.listItem.end(); ++it)
     {
-        *pbyIndex = 0;
-        return;
+        if ((*it)->m_nDBID == pItem->m_nDBID)
+        {
+            *pbyIndex = 0;
+            return;
+        }
     }
     *pbyIndex = (BYTE)side.listItem.size();
     side.listItem.push_back(pItem);
@@ -197,8 +201,8 @@ WORD FMARKET_SLOT::Set(CGObjPC* pOwner, BYTE byInvSlot, const FMARKET_INFO* pInf
         bySlot = byInvSlot;
         nSerial = nItemSerial;
         pMsg->Read(wCount);
-        if (wCount != (WORD)pItem->GetStockCount() || wCount > pItem->GetMaxStack()
-            || wCount > (WORD)pItem->GetStockCount())
+        if (wCount != pItem->GetStockCount() || wCount > pItem->GetMaxStack()
+            || wCount > pItem->GetStockCount())
         {
             wResult = 0x3C07;
         }
@@ -384,13 +388,25 @@ WORD CFleaMarket::AddParticipant(CGObjPC* pPC)
     return 1;
 }
 
-WORD CFleaMarket::SellFMarketItem(BYTE byIndex, CGObjPC* pBuyer)
+void CFleaMarket::WriteNetworkEntry(CMsg* pMsg, BYTE byIndex)
+{
+    const FMARKET_SLOT& slot = m_Info.m_aSlot[byIndex];
+    CMsgStream stream(pMsg);
+    GObj_Cast(slot.pItem)->WriteToStream(&stream, 1);
+    stream.Detach(pMsg);
+    *pMsg << m_dwOwnerID << GObj_Cast(m_pOwner)->GetCharName() << byIndex << slot.wCount
+          << slot.pItem->GetOptLevel(FALSE, 0) << slot.nPrice << slot.nSerial;
+}
+
+WORD CFleaMarket::SellFMarketItem(BYTE byIndex, CGObjPC* pBuyer, bool bNetwork)
 {
     if (!m_pOwner || !pBuyer)
         return 2;
     if (m_pOwner == pBuyer)
         return 5;
-    if (!m_pOwner->IsFMarketOwner() || pBuyer->StateBlock()[6] != 2)
+    if (bNetwork && (!m_pOwner->IsFMarketOwner() || pBuyer->StateBlock()[6] != STALL_SEARCH_STATE))
+        return 0x3C4C;
+    if (!bNetwork && (!m_pOwner->IsFMarketOwner() || pBuyer->StateBlock()[6] != 2))
     {
         LogAbuser(408, m_pOwner);
         m_pOwner->Disconnect(4);
@@ -400,11 +416,12 @@ WORD CFleaMarket::SellFMarketItem(BYTE byIndex, CGObjPC* pBuyer)
     }
     if (!m_Info.m_byOpen)
         return 0x3C2E;
-    if (m_pOwner->StateBlock()[4] == 1 || m_Trade.dwStep == 5)
-        return 2;
+    if (m_pOwner->StateBlock()[4] == 1 || m_Trade.dwStep == 5 ||
+        (bNetwork && m_pOwner->m_nLockCount))
+        return bNetwork ? 0x3C2E : 2;
 
     FMARKET_INFO::ParticipantVector& vec = m_Info.m_vecParticipant;
-    if (std::find(vec.begin(), vec.end(), pBuyer) == vec.end())
+    if (!bNetwork && std::find(vec.begin(), vec.end(), pBuyer) == vec.end())
         return 0x3C0F;
     if (byIndex >= FMARKET_INFO::SLOT_COUNT)
         return 0x3C10;
@@ -420,6 +437,13 @@ WORD CFleaMarket::SellFMarketItem(BYTE byIndex, CGObjPC* pBuyer)
     if (m_Trade.dwStep == 5 || m_Trade.dwContextID)
         return 0x3C2E;
 
+    trade_item* pEntry = new trade_item;
+    if (!pEntry)
+        return 0x3C2F;
+    pEntry->m_bySlot = pSlot->bySlot;
+    pEntry->m_nDBID = pSlot->nSerial;
+    pEntry->m_byDestSlot = ((CGStorage*)pInventory)->FindFirstEmptySlot(13);
+
     GObj_Cast(m_pOwner)->BackupData(0x80, 0);
     GObj_Cast(pBuyer)->BackupData(0x80, 0);
     m_pOwner->vf426();
@@ -428,7 +452,7 @@ WORD CFleaMarket::SellFMarketItem(BYTE byIndex, CGObjPC* pBuyer)
     m_Trade.dwContextID = m_dwOwnerID;
     m_Trade.dwSlotIndex = byIndex;
     m_Trade.dwStep = 5;
-    m_Trade.nContext = TRADE_CONTEXT_FMARKET_SELL;
+    m_Trade.nContext = bNetwork ? TRADE_CONTEXT_FMARKET_BUY : TRADE_CONTEXT_FMARKET_SELL;
     TRADE_SIDE& buyer = m_Trade.aSide[0];
     TRADE_SIDE& seller = m_Trade.aSide[1];
     buyer.dwID = ((CGObjChar*)pBuyer)->GetObjectID();
@@ -442,13 +466,6 @@ WORD CFleaMarket::SellFMarketItem(BYTE byIndex, CGObjPC* pBuyer)
     seller.nGold = pSlot->nPrice;
     buyer.nGold = -pSlot->nPrice;
 
-    trade_item* pEntry = new trade_item;
-    if (pEntry)
-    {
-        pEntry->m_bySlot = pSlot->bySlot;
-        pEntry->m_nDBID = pSlot->nSerial;
-    }
-    pEntry->m_byDestSlot = ((CGStorage*)pInventory)->FindFirstEmptySlot(13);
     BYTE byItemIndex;
     m_Trade.AddItem(((CGObjChar*)m_pOwner)->GetObjectID(), pEntry, &byItemIndex);
     if (m_Trade.dwSlotIndex >= FMARKET_INFO::SLOT_COUNT)
@@ -456,6 +473,11 @@ WORD CFleaMarket::SellFMarketItem(BYTE byIndex, CGObjPC* pBuyer)
 
     if (!CTradeMgr::DealIt(&m_Trade))
     {
+        if (bNetwork)
+        {
+            m_Trade.Reset();
+            return 0x3C2F;
+        }
         LogAbuser(549, m_pOwner);
         m_pOwner->Disconnect(4);
         LogAbuser(556, pBuyer);
@@ -477,7 +499,7 @@ WORD CFleaMarket::SellFMarketItem(BYTE byIndex, CGObjPC* pBuyer)
         CTask* pTask = GetSingleton_CMainProcess()->m_apOverlapTask[1];
         if (GetSingleton_CMainProcess()->PostJobToTask(pJob, pTask))
             return 1;
-        // BUG(GS-314): the job that could not be posted is never given back to its pool.
+        pJob->ReturnToPool();
     }
     else
     {
@@ -548,13 +570,13 @@ WORD CFleaMarket::OnChangeRequest(CMsg* pReq, CMsg* pAns)
             if (!slot.pItem)
                 return 0x3C10;
             WORD wCount = pReq->ReadForwardOnly<WORD>();
-            if ((int)wCount != (int)(WORD)slot.pItem->GetStockCount())
+            if ((int)wCount != slot.pItem->GetStockCount())
                 return 0x3C07;
             __int64 nPrice = pReq->ReadForwardOnly<__int64>();
             if ((unsigned __int64)nPrice > (unsigned __int64)FMARKET_MAX_PRICE)
                 return 0x3C08;
             if ((int)wCount > slot.pItem->GetMaxStack()
-                || (int)wCount > (int)(WORD)slot.pItem->GetStockCount())
+                || (int)wCount > slot.pItem->GetStockCount())
                 return 0x3C07;
             __int64 nOldPrice = slot.nPrice;
             slot.nPrice = nPrice;
@@ -771,7 +793,6 @@ void CFleaMarket::OnBought()
     {
         CMsg* pAnswer = pBuyer->AllocClientMsg(0xB463);
         WriteBYTE(pAnswer, 1);
-        pBuyer->SendClientMsg(pAnswer);
 
         // The items of side 1 are in the inventory of side 0 now.
         CGObjChar* pSeller = CGame::FindObjectByID(m_Trade.aSide[1].dwID);
@@ -788,6 +809,13 @@ void CFleaMarket::OnBought()
                 BSAssertFail();
                 continue;
             }
+            if (m_Trade.nContext == TRADE_CONTEXT_FMARKET_BUY)
+            {
+                WriteBYTE(pAnswer, pEntry->m_byDestSlot);
+                CMsgStream stream(pAnswer);
+                GObj_Cast(pItem)->WriteToStream(&stream, 1);
+                stream.Detach(pAnswer);
+            }
             if (GObj_Cast(pItem)->IsQuest_n_EventItem())
             {
                 GObj_Cast((CGObjChar*)pBuyer)->RaiseEvent2(0x21, 0, pItem);
@@ -795,6 +823,7 @@ void CFleaMarket::OnBought()
                     GObj_Cast(pSeller)->RaiseEvent2(0x21, 0, pItem);
             }
         }
+        pBuyer->SendClientMsg(pAnswer);
     }
 
     if (m_Trade.aSide[0].nGold <= -100000)

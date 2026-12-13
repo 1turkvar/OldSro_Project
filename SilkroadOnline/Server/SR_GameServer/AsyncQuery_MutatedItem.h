@@ -13,7 +13,7 @@ enum
     MUTATED_ITEM_REFITEMID  = 0x01,
 };
 
-// AQ_MutatedItem (vftable 0xAE3A68, 0x58 bytes): writes a changed item of a player's inventory
+// AQ_MutatedItem (vftable 0xAE3A68): writes a changed item of a player's inventory
 // (a new REFITEMID and / or the dirty columns) as one UPDATE statement.
 class AQ_MutatedItem : public AQ_Base
 {
@@ -22,7 +22,7 @@ public:
     // AQ_MutatedItem::ctor (0x44f040)
     AQ_MutatedItem();
     // sub_44F0C0 (deleting vf00 0x44fc00): the members only (no ReleaseId).
-    virtual ~AQ_MutatedItem() {}                                            // 0
+    virtual ~AQ_MutatedItem() {}                                          // 0
 
     // AQ_MutatedItem::vf02 (0x44f180)
     virtual void ReleaseId();                                               // 2
@@ -42,7 +42,7 @@ public:
     // sub_44F1B0 (flags in al, job in esi, __stdcall; sub_4EF8B0): the owner task and the
     // statement; the values only when it could be built.
     BOOL Init(BYTE byFlags, DWORD dwJID, BYTE bySlot, CInstanceItem* pItem, DWORD dw28,
-              WORD w50, DWORD dw54);
+              WORD w50, DWORD dw54, DWORD dwCharID = 0);
 
 private:
     // DB_Update_ITEMS (0x44f230, job in ecx, flags in bl): only MUTATED_ITEM_REFITEMID gives
@@ -58,6 +58,7 @@ public:
     std::string     m_strQuery;     // +34
     WORD            m_w50;          // +50
     DWORD           m_dw54;         // +54
+    CInstanceItem*  m_pGachaReward;  // staged until SQL confirms the update
 };
 
 C_ASSERT(FIELD_OFFSET(AQ_MutatedItem, m_dw28) == 0x28);
@@ -70,6 +71,6 @@ C_ASSERT(FIELD_OFFSET(AQ_MutatedItem, m_w50) == 0x50);
 
 C_ASSERT(FIELD_OFFSET(AQ_MutatedItem, m_dw54) == 0x54);
 
-C_ASSERT(sizeof(AQ_MutatedItem) == 0x58);
+C_ASSERT(sizeof(AQ_MutatedItem) == 0x5C);
 
 AQ_JOB_POOL_DECL(AQ_MutatedItem);

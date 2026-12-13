@@ -31,13 +31,16 @@ void ServerEventPool_LogDoubleRelease(const char* pszName)
 }
 
 // Posts an AQ_ServerEvent prepared by the caller to the DB thread of the main process.
-static void ServerEvent_PostJob(AQ_ServerEvent* pJob)
+bool AQ_ServerEvent::PostJob()
 {
-    if (!g_pMainProcess)
+    if (!g_pMainProcess || !m_pOwner)
+    {
         BSAssertFail();
-    if (!g_pMainProcess)
-        BSAssertFail();
-    g_pMainProcess->SendOverlapJob(pJob, g_pMainProcess->m_pOverlapProcessTask);
+        ReturnToPool();
+        return false;
+    }
+    // SendOverlapJob releases a registered job itself if the queue rejects it.
+    return g_pMainProcess->SendOverlapJob(this, g_pMainProcess->m_pOverlapProcessTask);
 }
 
 // The table of nIndex after the inlined size check of the callers; NULL (assert) when the
@@ -66,8 +69,6 @@ void CServerEvent::Release()
 
 BOOL CServerEvent::Attach(RefServerEvent* pRef, CInstanceServerEvent* pRecord)
 {
-    // BUG(SM-139): ResetAndDetach does not clear m_pRecord, so a CServerEvent that went back to
-    // the pool is refused here when the pool hands it out again.
     if (!pRecord || !pRef || m_pRecord || m_pRef)
     {
         BSAssertFail();
@@ -85,39 +86,25 @@ BOOL CServerEvent::ResetAndDetach()
     m_nSyncedProgress = -1;
     m_nSyncedCompletion = -1;
     m_pRef = NULL;
-    if (!g_pShardDB)
-    {
-        m_pRecord->InitData();
+    CInstanceServerEvent* pRecord = m_pRecord;
+    m_pRecord = NULL;
+    if (!pRecord)
         return TRUE;
-    }
-    CDBTable* pTable;
-    if (!ServerEvent_GetTable(SHARD_TABLE_SERVER_EVENT, &pTable))
+    pRecord->InitData();
+    if (!g_pShardDB)
+        return TRUE;
+    CDBTable* pTable = NULL;
+    if (!ServerEvent_GetTable(SHARD_TABLE_SERVER_EVENT, &pTable) || !pTable)
     {
-        BSAssertFail();
-        m_pRecord->InitData();
         BSAssertFail();
         return FALSE;
     }
-    if (!pTable)
-    {
-        m_pRecord->InitData();
-        BSAssertFail();
-        return FALSE;
-    }
-    if (m_pRecord)
-    {
-        // BUG(SM-140): the record is used (InitData, vftable slot 5) after FreeRecord gave it
-        // back to its allocator.
-        pTable->FreeRecord(m_pRecord);
-        m_pRecord->InitData();
-    }
+    pTable->FreeRecord(pRecord);
     return TRUE;
 }
 
 BOOL CServerEvent::RequestUpdate()
 {
-    m_nSyncedCompletion = GetCompletionValue();
-    m_nSyncedProgress = GetProgressCount();
     AQ_ServerEvent* pJob = AQ_ServerEvent_Alloc();
     if (!pJob)
     {
@@ -127,10 +114,13 @@ BOOL CServerEvent::RequestUpdate()
     }
     if (!AQ_ServerEvent_InitUpdate(pJob, this))
     {
-        AQ_ServerEvent_Free(pJob);
+        pJob->ReturnToPool();
         return FALSE;
     }
-    ServerEvent_PostJob(pJob);
+    if (!pJob->PostJob())
+        return FALSE;
+    m_nSyncedCompletion = GetCompletionValue();
+    m_nSyncedProgress = GetProgressCount();
     return TRUE;
 }
 
@@ -223,31 +213,20 @@ BOOL CServerEventReward::ResetAndDetach()
 {
     m_LastUpdate = (__time32_t)0;
     m_pRef = NULL;
-    if (!g_pShardDB)
-    {
-        m_pRecord->InitData();
+    CInstanceServerEventReward* pRecord = m_pRecord;
+    m_pRecord = NULL;
+    if (!pRecord)
         return TRUE;
-    }
-    CDBTable* pTable;
-    if (!ServerEvent_GetTable(SHARD_TABLE_SERVER_EVENT_REWARD, &pTable))
+    pRecord->InitData();
+    if (!g_pShardDB)
+        return TRUE;
+    CDBTable* pTable = NULL;
+    if (!ServerEvent_GetTable(SHARD_TABLE_SERVER_EVENT_REWARD, &pTable) || !pTable)
     {
-        BSAssertFail();
-        m_pRecord->InitData();
         BSAssertFail();
         return FALSE;
     }
-    if (!pTable)
-    {
-        m_pRecord->InitData();
-        BSAssertFail();
-        return FALSE;
-    }
-    if (m_pRecord)
-    {
-        // BUG(SM-140): as CServerEvent::ResetAndDetach.
-        pTable->FreeRecord(m_pRecord);
-        m_pRecord->InitData();
-    }
+    pTable->FreeRecord(pRecord);
     return TRUE;
 }
 
@@ -265,8 +244,8 @@ BOOL CServerEventReward::PostJob(int nKind)
         }
         else
         {
-            // BUG(SM-136): the update of the remaining time logs a failed delete.
-            LogPrintf(0x2000001, "Failed to DeleteServerEventReward[%d] ServerEventID[%d]",
+            // The original logs a failed delete here.
+            LogPrintf(0x2000001, "Failed to UpdateServerEventReward[%d] ServerEventID[%d]",
                       nRewardID, nServerEventID);
         }
         BSAssertFail();
@@ -274,11 +253,10 @@ BOOL CServerEventReward::PostJob(int nKind)
     }
     if (!AQ_ServerEvent_InitReward(pJob, this, nKind))
     {
-        AQ_ServerEvent_Free(pJob);
+        pJob->ReturnToPool();
         return FALSE;
     }
-    ServerEvent_PostJob(pJob);
-    return TRUE;
+    return pJob->PostJob();
 }
 
 BOOL CServerEventReward::RequestInsert(const CDateTime& now)

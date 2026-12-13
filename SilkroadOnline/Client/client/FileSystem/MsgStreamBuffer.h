@@ -76,6 +76,7 @@ public:
     int DumpContents();
     // 0x5061C0: if R != W, dump the stream, assert, and set R = W.
     int CheckFullyRead();
+    void SkipRemaining() { ReadBytes(NULL, m_nWritten - m_nRead); }
 
     // The packet readers of the payload (out-of-line copies 0x4F7460 <BYTE> and 0x4F74C0 <DWORD>;
     // the other sizes are inlined): ReadBytes(&value, sizeof(T)).

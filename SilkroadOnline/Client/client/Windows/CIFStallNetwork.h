@@ -6,6 +6,7 @@
 #include "SStallNetworkEntry.h"
 
 struct SGWndRuntimeClass;
+class CMsgStreamBuffer;
 class CIFStallNetworkSlot;
 class CIFComboBox;
 class CIFStatic;
@@ -127,6 +128,9 @@ public:
     void RefreshPage(BYTE bySortKey);
     // 0x6BC930: a search answer is awaited.
     BYTE SetSearchPending(BYTE bPending);
+    void ReceiveSearchResults(CMsgStreamBuffer* pMsg, BYTE byEntries, BYTE byPages);
+    void OnBuySucceeded();
+    void OnBuyFailed();
     // 0x6BC950 (handler 0x88DEC0 when the NIF window is closed): the bought item of s_buyEntry shows
     // in the inventory view.
     static void ShowBoughtItemInInventory();
@@ -180,10 +184,11 @@ public:
     BYTE                                    m_byCurrentPage;    // +0x858
     BYTE                                    m_byLastSortKey;    // +0x859
     BYTE                                    m_byPageCount;      // +0x85A
-    BYTE                                    m_byPad85B;
+    BYTE                                    m_bySearchClass;
     DWORD                                   m_dwSearchGroupId;  // +0x85C
     BYTE                                    m_bSearchPending;   // +0x860
-    BYTE                                    m_abyPad861[3];
+    BYTE                                    m_bBuyPending;
+    BYTE                                    m_abyPad862[2];
 
 private:
     CIFStallNetwork(const CIFStallNetwork&);            // not defined

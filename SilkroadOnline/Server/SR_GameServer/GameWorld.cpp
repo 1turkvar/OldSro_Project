@@ -85,8 +85,8 @@ static void GameWorld_GiveExpToMembers(CGameWorldLayer* pLayer, BOOL bAlliance, 
             return;
         }
         __int64 nExp = (__int64)*(const DWORD*)(pLevel + 0x1C) * nMultiplier;
-        // The sixth argument is a stale stack DWORD in the binary (slot 92 takes 0x18 bytes, five
-        // are pushed); 0 here.
+        // The last argument is pushed before the four __allmul arguments in the binary
+        // (0x5ECDE4 for a guild and 0x5ECF1E for an alliance).
         GObj_Cast(pPC)->OffsetExpPoint(0, 0, 0, (int)(DWORD)nExp, (int)(DWORD)(nExp >> 32), 0);
     }
 }
@@ -838,11 +838,7 @@ CGameTriggerVariable* CGameWorld::FindTriggerVariable(WORD wLayerID, const std::
                                                       DWORD dwTriggerID)
 {
     if (TriggerScope_Equals(*pScope, "Gameworld"))
-    {
-        // BUG(GS-2172): the world's variable is looked up by the scope string ("Gameworld"),
-        // not by the name.
-        return CGameTriggerVariable::Find(&m_mapVariable, *pScope);
-    }
+        return CGameTriggerVariable::Find(&m_mapVariable, *pName);
     if (!TriggerScope_Equals(*pScope, "Layer") && !TriggerScope_Equals(*pScope, "Trigger"))
     {
         BSAssertFail();

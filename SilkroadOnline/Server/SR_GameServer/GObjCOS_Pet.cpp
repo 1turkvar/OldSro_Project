@@ -410,19 +410,16 @@ WORD CGObjCOS_Pet::SelectPickReceiver(CGItem* pItem, STORAGE_UPDATE* pUpdate)
         DWORD dwJID = CParty::RotateMembers(pParty);
         if (!dwJID)
             break;
-        pReceiver = (CGObjChar*)CGame::FindPCByJID(dwJID);
-        if (!pReceiver)
-            continue;
-        // BUG(GS-631): a member that is not alive or in another world stays the candidate.
-        if (pReceiver->GetLifeState() != 1)
+        CGObjChar* pCandidate = (CGObjChar*)CGame::FindPCByJID(dwJID);
+        if (!pCandidate || pCandidate->GetLifeState() != 1)
             continue;
         GOBJ_POSITION ownerWorld;
         GOBJ_POSITION receiverWorld;
         const GOBJ_POSITION* pOwnerWorld = m_pOwner->GetWorldID(&ownerWorld);
-        if (*(const DWORD*)pReceiver->GetWorldID(&receiverWorld) != *(const DWORD*)pOwnerWorld)
+        if (*(const DWORD*)pCandidate->GetWorldID(&receiverWorld) != *(const DWORD*)pOwnerWorld)
             continue;
 
-        const GOBJ_PLACE& receiverPlace = pReceiver->GetPlace();
+        const GOBJ_PLACE& receiverPlace = pCandidate->GetPlace();
         const GOBJ_PLACE& petPlace = GetPlace();
         Vector3 vTo;
         Vector3 vFrom;
@@ -434,13 +431,15 @@ WORD CGObjCOS_Pet::SelectPickReceiver(CGItem* pItem, STORAGE_UPDATE* pUpdate)
         vFrom.z = petPlace.z;
         WORD wReceiverRegion;
         WORD wPetRegion;
-        const WORD* pReceiverRegion = pReceiver->GetRegionID(&wReceiverRegion);
+        const WORD* pReceiverRegion = pCandidate->GetRegionID(&wReceiverRegion);
         const WORD* pPetRegion = GetRegionID(&wPetRegion);
         Vector3 vOffset;
         RegionID::GetOffset(&vOffset, &vTo, &vFrom, pPetRegion, pReceiverRegion);
         if (vOffset.Length() <= 1000.0)
+        {
+            pReceiver = pCandidate;
             break;
-        pReceiver = NULL;
+        }
     }
 
     if (pReceiver && pReceiver != m_pOwner)
@@ -543,7 +542,7 @@ void CGObjCOS_Pet::StorageOperation(DWORD dwArg1)
                     RegionID::GetOffset(&vOffset, &itemPlace.pos, &vFrom, pPickerRegion,
                                      &itemPlace.wRegionID);
                     float fAngle = (float)(GameMath_Atan2(vOffset.z, vOffset.x)
-                                           * 57.29578018188477);
+                                           * EngineAngle::DegreesPerRadian);
                     BYTE byAngle = (BYTE)(int)(fAngle / 360.0 * 255.0);
                     CMsg* pTurn = GameMsg_Alloc(0x3036);
                     *pTurn << m_dwGameID;
@@ -832,7 +831,8 @@ void CGObjCOS_GoldPet::Update(float fElapsed)
     m_fHungerLoss = m_fHungerLoss + fLoss;
     if (!(1.0f <= m_fHungerLoss))
         return;
-    DWORD dwLoss = (DWORD)(int)m_fHungerLoss;
+    // 0x4D5EB9 truncates to a qword and takes its low DWORD.
+    DWORD dwLoss = (DWORD)(__int64)m_fHungerLoss;
     m_fHungerLoss -= (float)dwLoss;
 
     if (dwLoss >= (WORD)pRecord->HGP)
@@ -890,46 +890,21 @@ void CGObjCOS_GoldPet::WriteVitalInfo(BYTE byMode, CMsg* pMsg)
         m_AbnormalStatus.WriteVitalInfo(pMsg);
 }
 
-void CGObjCOS_GoldPet::LevelUp(BYTE byOldLevel, BYTE byNewLevel)
+bool CGObjCOS_GoldPet::LevelUp(const RefObjChar* pNewRef, const BYTE* pLevelData)
 {
-    if (byOldLevel >= byNewLevel)
-    {
-        BSAssertFail();
-        return;
-    }
-    CInstanceCOS* pRecord = (CInstanceCOS*)m_pRecord;
-    pRecord->SetColumn(&InstanceCOSData::Lvl, byNewLevel);
-    const RefObjCommon* pRef = (const RefObjCommon*)pRecord->m_pRefObj;
-    if (!pRef)
-        BSAssertFail();
-
-    // The reference object of the new level: one step along DescStrID128 per level (an empty
-    // name keeps the object).
-    const RefObjCommon* pNewRef = pRef;
-    int nSteps = (BYTE)(byNewLevel - byOldLevel);
-    do
-    {
-        if (pNewRef->DescStrID128.size())
-        {
-            pNewRef = (const RefObjCommon*)GameReferenceData_FindObjByCodeName(
-                GetSingleton_CGameReferenceData(), pNewRef->DescStrID128);
-        }
-    }
-    while (--nSteps);
-    if (!pNewRef)
-        return;
-
+    const BYTE byOldLevel = GetLevel();
     if (CGObjPC::MutateCOS(this, (const BYTE*)pNewRef, m_pOwner) != 1)
     {
-        LogPrintf(0x2000001, "Mutate COS Failed!!! COS[%d] Lvl[%d -> %d]", pRef->ID, byOldLevel,
-                  byNewLevel);
-        return;
+        LogPrintf(0x2000001, "Mutate COS Failed!!! COS[%d] Lvl[%d -> %d]", m_dwGameID, byOldLevel,
+                  pNewRef->Lvl);
+        return false;
     }
-    m_pLevelData = GameReferenceData_GetLevelData(GetSingleton_CGameReferenceData(), byNewLevel);
+    m_pLevelData = pLevelData;
     CMsg* pMsg = GameMsg_Alloc(0x3054);
     *pMsg << m_dwGameID;
     SendToRegion(this, pMsg);
     NotifyRelations(8);
+    return true;
 }
 
 // nArg1: the source of the experience; dwValue / nArg3: the experience; nArg4 / nArg5: the
@@ -948,91 +923,93 @@ BOOL CGObjCOS_GoldPet::OffsetExpPoint(int nArg1, DWORD dwValue, int nArg3, int n
         if (fRate == 0.0f)
             return FALSE;
         if (nExp > 0)
-            nExp = (int)((double)nExp * fRate);
+            nExp = (__int64)((double)nExp * fRate);
         if (nSkillExp > 0)
             nSkillExp = (int)(fRate * (double)nSkillExp);
     }
 
-    CInstanceCOS* pRecord = (CInstanceCOS*)m_pRecord;
-    if (nExp > 0 && pOwner
-        && (pRecord->Lvl >= 110 || pRecord->Lvl >= m_pOwner->GetLevel()))
-    {
-        // The pet does not pass the level of its owner (or 110): the experience stops one
-        // below the next level.
-        __int64 nNew = pRecord->ExpOffset + nExp;
-        __int64 nMax = LevelData_GetExp(m_pLevelData);
-        if (nNew >= nMax)
-        {
-            nNew = nMax - 1;
-            nExp = (int)((DWORD)nNew - (DWORD)pRecord->ExpOffset);
-        }
-        if (nExp > 0)
-        {
-            if (pRecord->ExpOffset == nNew)
-                return FALSE;
-            pRecord->SetColumn(&InstanceCOSData::ExpOffset, nNew);
-            SendExpChange(this, nExp, dwSource);
-            m_pOwner->BackupData(8, m_dwGameID);
-            return FALSE;
-        }
-    }
-
-    if (!nExp && !nSkillExp)
+    if (!pOwner || !m_pLevelData || (!nExp && !nSkillExp))
         return FALSE;
 
-    BYTE byOldLevel = GetLevel();
+    const __int64 nOldThreshold = LevelData_GetExp(m_pLevelData);
+    if (nOldThreshold <= 0)
+        return FALSE;
+
+    CInstanceCOS* pRecord = (CInstanceCOS*)m_pRecord;
+    const __int64 nOldOffset = pRecord->ExpOffset;
+    const BYTE byOldLevel = GetLevel();
+    const int nOwnerLevel = pOwner->GetLevel();
+    const int nLevelCap = nOwnerLevel < 110 ? nOwnerLevel : 110;
     int nLevel = byOldLevel;
     const BYTE* pLevelData = m_pLevelData;
-    int nOldPercent = (int)(pRecord->ExpOffset * 100 / LevelData_GetExp(pLevelData));
-    int nNewPercent = nOldPercent;
-    if (byOldLevel < 140)
+    __int64 nNew = nOldOffset;
+    const RefObjChar* pRef = static_cast<const RefObjChar*>(pRecord->m_pRefObj);
+    if (nExp < 0)
     {
-        __int64 nNew = pRecord->ExpOffset + nExp;
-        if (nNew >= 0)
+        nNew = nExp < -nOldOffset ? 0 : nOldOffset + nExp;
+        nExp = nNew - nOldOffset;
+    }
+    else if (nExp > 0 && byOldLevel <= nLevelCap)
+    {
+        CGameReferenceData* pRefData = GetSingleton_CGameReferenceData();
+        __int64 nUnapplied = nExp;
+        while (nUnapplied > 0)
         {
-            const RefObjChar* pRef = (const RefObjChar*)pRecord->m_pRefObj;
-            if (!pRef)
-                BSAssertFail();
-            if (pRef)
+            const __int64 nToNext = LevelData_GetExp(pLevelData) - nNew;
+            if (nUnapplied < nToNext)
             {
-                // Each passed level leads to the reference object of DescStrID128 and its
-                // level data.
-                while (nNew >= LevelData_GetExp(pLevelData))
-                {
-                    nNew -= LevelData_GetExp(pLevelData);
-                    ++nLevel;
-                    if (pRef->DescStrID128.size())
-                    {
-                        pRef = (const RefObjChar*)GameReferenceData_FindObjByCodeName(
-                            GetSingleton_CGameReferenceData(), pRef->DescStrID128);
-                    }
-                    if (!pRef)
-                        break;
-                    pLevelData = GameReferenceData_GetLevelData(GetSingleton_CGameReferenceData(),
-                                                                pRef->Lvl);
-                }
+                nNew += nUnapplied;
+                nUnapplied = 0;
+                break;
             }
-            if (nNew < 0)
-                nNew = 0;
-        }
-        else
-        {
+            const RefObjChar* pNextRef = NULL;
+            if (nLevel < nLevelCap && pRef && !pRef->DescStrID128.empty())
+                pNextRef = reinterpret_cast<const RefObjChar*>(
+                    GameReferenceData_FindObjByCodeName(pRefData, pRef->DescStrID128));
+            const BYTE* pNextData = pNextRef && pNextRef->Lvl == nLevel + 1
+                ? GameReferenceData_GetLevelData(pRefData, nLevel + 1) : NULL;
+            if (!pNextData || LevelData_GetExp(pNextData) <= 0)
+            {
+                if (nToNext > 0)
+                {
+                    nNew += nToNext - 1;
+                    nUnapplied -= nToNext - 1;
+                }
+                break;
+            }
+            if (nToNext > 0)
+                nUnapplied -= nToNext;
             nNew = 0;
+            ++nLevel;
+            pRef = pNextRef;
+            pLevelData = pNextData;
         }
+        nExp -= nUnapplied;
+    }
+    else
+    {
+        nExp = 0;
+    }
+
+    if (nLevel != byOldLevel)
+    {
+        // MutateCOS saves the record, so stage the final offset before calling it.
         pRecord->SetColumn(&InstanceCOSData::ExpOffset, nNew);
-        if (nLevel != byOldLevel)
+        if (!LevelUp(pRef, pLevelData))
         {
-            if (nLevel <= byOldLevel)
-                BSAssertFail();
-            LevelUp(byOldLevel, (BYTE)nLevel);
+            const __int64 nRoom = nOldThreshold - 1 - nOldOffset;
+            nExp = nRoom > 0 ? nRoom : 0;
+            nNew = nOldOffset + nExp;
+            nLevel = byOldLevel;
         }
     }
-    if (pLevelData)
-        nNewPercent = (int)(pRecord->ExpOffset * 100 / LevelData_GetExp(pLevelData));
 
-    if (!m_pOwner)
+    if (!nExp && byOldLevel == nLevel && pRecord->ExpOffset == nOldOffset)
         return FALSE;
-    if (nOldPercent != nNewPercent || byOldLevel != nLevel)
+    pRecord->SetColumn(&InstanceCOSData::ExpOffset, nNew);
+    const int nOldPercent = (int)(nOldOffset * 100 / nOldThreshold);
+    const int nNewPercent = (int)(nNew * 100 / LevelData_GetExp(m_pLevelData));
+    if (nOldPercent != nNewPercent || byOldLevel != nLevel || (nExp > 0 && nLevel == nLevelCap))
     {
         m_pOwner->BackupData(8, m_dwGameID);
         BYTE byLevel = GetLevel();
@@ -1042,7 +1019,7 @@ BOOL CGObjCOS_GoldPet::OffsetExpPoint(int nArg1, DWORD dwValue, int nArg3, int n
         GetSingleton_CLogBuilder()->LogChar(szDesc, (CGObjPC*)m_pOwner, 0xD6, nOldPercent,
                                             nNewPercent);
     }
-    if (m_pOwner)
+    if (m_pOwner && nExp)
         SendExpChange(this, nExp, dwSource);
     return FALSE;
 }

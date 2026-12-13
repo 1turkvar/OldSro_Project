@@ -143,6 +143,8 @@ C_ASSERT(FIELD_OFFSET(FMARKET_INFO, m_vecParticipant) == 0x180);
 C_ASSERT(sizeof(FMARKET_INFO) == 0x190);
 
 // A stall (RTTI CFleaMarket, vftable 0xAE68B0, 0x238 bytes).
+enum { STALL_SEARCH_STATE = 7 };
+
 class CFleaMarket
 {
 public:
@@ -170,7 +172,8 @@ public:
     WORD AddParticipant(CGObjPC* pPC);
     // SellFMarketItem (0x472700, __stdcall): the buyer buys the item of the slot; the trade
     // goes to an AQ_ItemXChanger. 1 when the job is posted.
-    WORD SellFMarketItem(BYTE byIndex, CGObjPC* pBuyer);
+    WORD SellFMarketItem(BYTE byIndex, CGObjPC* pBuyer, bool bNetwork = false);
+    void WriteNetworkEntry(CMsg* pMsg, BYTE byIndex);
     // sub_472CF0 (__stdcall): the stall closes with the reason (0x30B9 around the owner); the
     // players of a running sale (or of the reasons 0x3C2F / 0x3C48) are disconnected.
     void Close(WORD wReason);

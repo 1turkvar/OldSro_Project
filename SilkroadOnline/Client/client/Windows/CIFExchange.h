@@ -124,12 +124,12 @@ public:
         CONTROL_15            = 15,
         CONTROL_SELF_GOLD     = 18,
         CONTROL_PARTNER_GOLD  = 19,
-        CONTROL_SELF_SLOT     = 100,     // 100 .. 111
+        CONTROL_PARTNER_SLOT  = 100,     // 100 .. 111
         CONTROL_PARTNER_PREVIEW = 150,
         CONTROL_PARTNER_TIP   = 153,
         CONTROL_WARNING_ICON  = 155,
         CONTROL_WARNING_TEXT  = 156,
-        CONTROL_PARTNER_SLOT  = 200,     // 200 .. 211
+        CONTROL_SELF_SLOT     = 200,     // 200 .. 211
         CONTROL_SELF_PREVIEW  = 250,
         CONTROL_LOG           = 304
     };

@@ -19,6 +19,18 @@
 // module's Server.cfg block (tools\gen_certify_constants.py writes it from your own
 // GatewayServer.exe) and builds the same format string. Only letters and digits are taken (the
 // key goes into SQL text); without a key _CertifyUser refuses the logins.
+static std::string EscapeSqlQuotes(const std::string& str)
+{
+    std::string strOut;
+    for (std::string::size_type i = 0; i < str.size(); ++i)
+    {
+        if (str[i] == '\'')
+            strOut += '\'';
+        strOut += str[i];
+    }
+    return strOut;
+}
+
 static std::string CertifyUserKeySql()
 {
     std::string strSql("exec _CertifyUser '%s','%s','");
@@ -93,8 +105,6 @@ static int QueryBlockGuide(CDBQuery* pQuery, int nSession, sCertifyParam* pParam
     return CERTIFY_RESULT_BLOCKED;
 }
 
-// BUG(GWCERT-012): the row is not initialised; when the query finds no row (result 1) the
-// handlers act on whatever the stack held.
 static int CertifyWithRow7(int nSession, sCertifyParam* pParam, const char* pszFormat,
                            BOOL bLogIncorrect)
 {
@@ -103,7 +113,8 @@ static int CertifyWithRow7(int nSession, sCertifyParam* pParam, const char* pszF
     InitQuery(&query, g_pGatewayDBSession, &row, sizeof(row), nSession);
     CMD5 md5;
     md5.Compute(pParam->str24.c_str());
-    if (query.ExecuteFormat(pszFormat, pParam->strID.c_str(), md5.GetHexDigest()) < 0)
+    if (query.ExecuteFormat(pszFormat, EscapeSqlQuotes(pParam->strID).c_str(),
+                            md5.GetHexDigest()) != 0)
         return CERTIFY_RESULT_ERROR;
     if (row.byResult == 0)
     {
@@ -126,8 +137,8 @@ static int CertifyWithRow15(int nSession, sCertifyParam* pParam)
     InitQuery(&query, g_pGatewayDBSession, &row, sizeof(row), nSession);
     CMD5 md5;
     md5.Compute(pParam->str24.c_str());
-    if (query.ExecuteFormat("exec _CertifyTB_User '%s','%s'", pParam->strID.c_str(),
-                            md5.GetHexDigest()) < 0)
+    if (query.ExecuteFormat("exec _CertifyTB_User '%s','%s'",
+                            EscapeSqlQuotes(pParam->strID).c_str(), md5.GetHexDigest()) != 0)
     {
         return CERTIFY_RESULT_ERROR;
     }
@@ -182,8 +193,8 @@ int __cdecl Certify_CertifyUserWithKey(int nSession, sCertifyParam* pParam)
     InitQuery(&query, g_pAccountDBSession, &row, sizeof(row), nSession);
     CMD5 md5;
     md5.Compute(pParam->str24.c_str());
-    if (query.ExecuteFormat(CertifyUserKeySql().c_str(), pParam->strID.c_str(),
-                            md5.GetHexDigest()) < 0)
+    if (query.ExecuteFormat(CertifyUserKeySql().c_str(), EscapeSqlQuotes(pParam->strID).c_str(),
+                            md5.GetHexDigest()) != 0)
         return CERTIFY_RESULT_ERROR;
     if (!row.dwJID)
         return CERTIFY_RESULT_WRONG_PASSWORD;
@@ -202,8 +213,8 @@ int __cdecl DB_CertifyUser(int nSession, sCertifyParam* pParam)
     InitQuery(&query, g_pAccountDBSession, &row, sizeof(row), nSession);
     CMD5 md5;
     md5.Compute(pParam->str24.c_str());
-    if (query.ExecuteFormat(CertifyUserKeySql().c_str(), pParam->strID.c_str(),
-                            md5.GetHexDigest()) < 0)
+    if (query.ExecuteFormat(CertifyUserKeySql().c_str(), EscapeSqlQuotes(pParam->strID).c_str(),
+                            md5.GetHexDigest()) != 0)
         return CERTIFY_RESULT_ERROR;
     if (!row.dwJID)
         return CERTIFY_RESULT_WRONG_PASSWORD;
@@ -323,8 +334,6 @@ int Certify_YahooKorea(const char* pszID, const char* pszPassword)
     return CERTIFY_RESULT_WRONG_PASSWORD;
 }
 
-// BUG(GWCERT-008): the last field is read from the rest of the answer at the length of the token
-// instead of from the token.
 int Certify_YahooAgeCheck(const char* pszID, sCertifyFreeParam* pFree)
 {
     char szAnswer[0x400];
@@ -366,9 +375,9 @@ int Certify_YahooAgeCheck(const char* pszID, sCertifyFreeParam* pFree)
         return CERTIFY_RESULT_ERROR;
     pFree->n20 = atol(strToken.c_str());
     std::string::size_type nLen = strToken.size();
-    if (nLen < 1 || nLen > strRest.size())
+    if (nLen < 1)
         return CERTIFY_RESULT_ERROR;
-    pFree->n24 = strRest[nLen - 1];
+    pFree->n24 = strToken[nLen - 1];
     return CERTIFY_RESULT_OK;
 }
 
@@ -381,8 +390,9 @@ int __cdecl Certify_YahooKoreaUDB(int nSession, sCertifyParam* pParam)
     if (strstr(pParam->strID.c_str(), "#$"))
     {
         InitQuery(&query, g_pAccountDBSession, &row, sizeof(row), nSession);
-        if (query.ExecuteFormat("exec _CertifyUser_SU '%s','%s'", pParam->strID.c_str(),
-                                pParam->str24.c_str()) < 0)
+        if (query.ExecuteFormat("exec _CertifyUser_SU '%s','%s'",
+                                EscapeSqlQuotes(pParam->strID).c_str(),
+                                EscapeSqlQuotes(pParam->str24).c_str()) != 0)
         {
             return CERTIFY_RESULT_ERROR;
         }
@@ -410,7 +420,8 @@ int __cdecl Certify_YahooKoreaUDB(int nSession, sCertifyParam* pParam)
             return CERTIFY_RESULT_ERROR;
         }
         InitQuery(&query, g_pAccountDBSession, &row, sizeof(row), nSession);
-        if (query.ExecuteFormat("exec _CertifyUser '%s'", pParam->strID.c_str()) < 0)
+        if (query.ExecuteFormat("exec _CertifyUser '%s'",
+                                EscapeSqlQuotes(pParam->strID).c_str()) != 0)
         {
             LogPrintf(0x2000001, "_CertifyUser Query Failed (%s)", query.m_szQuery);
             return CERTIFY_RESULT_ERROR;
@@ -445,7 +456,8 @@ int __cdecl Certify_YahooKoreaUDB(int nSession, sCertifyParam* pParam)
     }
 
     InitQuery(&query, g_pGatewayDBSession, &pParam->b40, 2, nSession);
-    if (query.ExecuteFormat("exec _GetUserSecurityGroup '%s'", pParam->strID.c_str()) < 0)
+    if (query.ExecuteFormat("exec _GetUserSecurityGroup '%s'",
+                            EscapeSqlQuotes(pParam->strID).c_str()) != 0)
     {
         pParam->b40 = 3;
         pParam->b41 = 3;
@@ -453,8 +465,6 @@ int __cdecl Certify_YahooKoreaUDB(int nSession, sCertifyParam* pParam)
     return CERTIFY_RESULT_OK;
 }
 
-// BUG(GWCERT-009): when the failure answer cannot be parsed, the login fail notice requests the
-// checkUser URL (with the password hash) a second time.
 int __cdecl Certify_JoymaxCGI(int nSession, sCertifyParam* pParam)
 {
     char szURL[0x1000];
@@ -499,7 +509,8 @@ int __cdecl Certify_JoymaxCGI(int nSession, sCertifyParam* pParam)
     CERTIFY_TB_ROW row;
     CDBQuery query;
     InitQuery(&query, g_pGatewayDBSession, &row, sizeof(row), nSession);
-    if (query.ExecuteFormat("exec _CertifyTB_User_Portal '%s'", pParam->strID.c_str()) < 0)
+    if (query.ExecuteFormat("exec _CertifyTB_User_Portal '%s'",
+                            EscapeSqlQuotes(pParam->strID).c_str()) != 0)
     {
         LogPrintf(0x2000000, "_CertifyTB_User : Error : %d", 1267);
         return CERTIFY_RESULT_ERROR;
@@ -516,7 +527,7 @@ int __cdecl Certify_JoymaxCGI(int nSession, sCertifyParam* pParam)
     LogPrintf(0, "Login fail at sro. send Login fail msg to session server");
     std::string::size_type nStart = nPos + 1;
     std::string::size_type nEnd = strAnswer.find('|', nStart);
-    if (nEnd == std::string::npos || nEnd == nStart)
+    if (nPos == std::string::npos || nEnd == std::string::npos || nEnd == nStart)
     {
         LogPrintf(0x2000000, "Fail to parsing at result of Login CGI. CGI result(%s)",
                   strAnswer.c_str());
@@ -529,13 +540,13 @@ int __cdecl Certify_JoymaxCGI(int nSession, sCertifyParam* pParam)
             strJID.c_str()));
         if (bError)
             LogPrintf(0x2000000, "Failed to make Login fail CGI URL.");
-    }
-    if (!Http_GetUrlContent(szURL, szAnswer, 0x1000, &dwElapsed))
-    {
-        LogPrintf(0x2000000,
-                  "Failed to request to property Login fail CGI: can't open URL!. URL(%s), "
-                  "Elapsed time(%u)",
-                  szURL, dwElapsed);
+        else if (!Http_GetUrlContent(szURL, szAnswer, 0x1000, &dwElapsed))
+        {
+            LogPrintf(0x2000000,
+                      "Failed to request to property Login fail CGI: can't open URL!. URL(%s), "
+                      "Elapsed time(%u)",
+                      szURL, dwElapsed);
+        }
     }
     if (row.byResult != 3)
         return CERTIFY_RESULT_WRONG_PASSWORD;

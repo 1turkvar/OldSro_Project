@@ -367,6 +367,8 @@ struct sMoveResult
     }
     virtual void Release();                     // 0 (sTargetHitResult.cpp)
 
+    void Write(CMsg* pMsg) const;
+
     BYTE            byInUse;        // +04
     BYTE            by05;           // +05
     WORD            wRegionID;      // +06

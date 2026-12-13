@@ -462,9 +462,8 @@ void CServiceManagerProcess::OnMsg_7303(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
     CERT_DATA_GROUP* pGroup = CertData_FindGroupLocked(byID);
     if (pGroup)
     {
-        // The name is passed for "%d" (the log shows its address).
         WriteLog(pMsg->m_dwSessionID, 12,
-                 "Delete Security Description Group REQ : ID[%d] Name[%d]", byID, pGroup->ab1);
+                 "Delete Security Description Group REQ : ID[%d] Name[%.32s]", byID, (const char*)pGroup->ab1);
     }
     CDBQuery query;
     InitQuery(&query);
@@ -597,8 +596,7 @@ void CServiceManagerProcess::OnMsg_7403(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
 {
     SM_USER_RECORD rec;
     *pMsg >> rec;
-    // The account name is passed for "%d" (the log shows its address).
-    WriteLog(pMsg->m_dwSessionID, 12, "Modify User REQ : ID[%d] User_ID[%d]", rec.dwID,
+    WriteLog(pMsg->m_dwSessionID, 12, "Modify User REQ : ID[%d] User_ID[%.128s]", rec.dwID,
              rec.szUserID);
     CDBQuery query;
     InitQuery(&query);

@@ -574,8 +574,8 @@ BOOL QuestMgr_UpdateTimeLimit(DWORD dwArg1, DWORD dwArg3, CGObjPC_QuestManager* 
     else
     {
         int nDays = nHours / 24;
-        nEax = ((nHours + 8 * nDays) << 15) & 0xF8000;
-        pData->m_dwTimeLimit = (DWORD)nEax |
+        const DWORD dwHourBits = (((DWORD)nHours + 8u * (DWORD)nDays) << 15) & 0xF8000;
+        pData->m_dwTimeLimit = dwHourBits |
                                (((nDays & 0x1F) | (((int)dwArg3 & 0x3F) << 10)) << 10);
     }
     if (byNoSend)

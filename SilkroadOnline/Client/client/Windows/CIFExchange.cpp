@@ -236,12 +236,26 @@ void CIFExchange::OnGoldClicked()
 // slot 28 (0x7B2600): the target and the depth are not used.
 char CIFExchange::DefaultReject(CGWnd* pSource, int /*arg2*/, int /*nDepth*/)
 {
-    if ( !IsPartnerLocked() )
+    if ( !IsVisible() || IsSelfLocked() || IsPartnerLocked() || !g_pCGInterface->m_by508
+         || !pSource || !pSource->IsKindOf(&g_CIFSlotWithHelpRuntimeClass) )
+        return 1;
+
+    CIFSlotWithHelp* pSlot = static_cast<CIFSlotWithHelp*>(pSource);
+    const int nIndex = pSlot->GetSourceIndex();
+    if ( pSlot->GetSlotKind() != SLOT_KIND_INVENTORY || !pSlot->m_bSlotEnabled
+         || nIndex < 0 || nIndex >= InventoryWnd()->GetItemListSize() )
+        return 1;
+    CSOItem* pItem = pSlot->GetSlotObject();
+    if ( !pItem || pItem != InventoryWnd()->GetItemAt(nIndex) || !pItem->IsValid() || !pItem->CanTrade(1) )
+        return 1;
+
+    if ( CUIWindowSwitch::Instance().bOldExchange )
     {
-        CIFSlotWithHelp* pSlot = static_cast<CIFSlotWithHelp*>(pSource);
-        if ( pSlot->GetSlotKind() == SLOT_KIND_INVENTORY && pSlot->GetSlotObject()->CanTrade(1) == 1 )
-            InventoryWnd()->OpenExchangeDialog(pSlot, pSlot->GetSourceIndex());
+        // Storage operation 4 offers the whole inventory slot. The old window needs no store dialog.
+        g_pCGInterface->SendItemMovePacket(SLOT_KIND_INVENTORY, nIndex, GetControlId(), -1, 1, 0);
     }
+    else
+        InventoryWnd()->OpenExchangeDialog(pSlot, nIndex);
     return 1;
 }
 
@@ -338,15 +352,21 @@ char CIFExchange::OnCreate(int nParam)
             m_pWarningText->SetVisible(0);
         if ( m_pLog )
             m_pLog->SetVisible(0);
-        if ( CIFWnd* pLogBg = m_resource.FindValueByKey(303, false) )
-            pLogBg->SetVisible(0);
-        if ( CIFWnd* pLogFrame = m_resource.FindValueByKey(302, false) )
-            pLogFrame->SetVisible(0);
-        if ( m_pConfirmButton )
-            m_pConfirmButton->MoveTo(42, 328);
-        if ( m_pCtl12 )
-            m_pCtl12->MoveTo(136, 328);
+        const int anDecorations[] = { 151, 251, 300, 301, 302, 303 };
+        for ( int i = 0; i < _countof(anDecorations); ++i )
+        {
+            if ( CIFWnd* pDecoration = m_resource.FindValueByKey(anDecorations[i], false) )
+                pDecoration->SetVisible(0);
+        }
         SetExtentAlias(254, 368);
+        m_pSelfName->SetExtentAlias(236, 141);
+        m_pPartnerName->SetExtentAlias(236, 141);
+        if ( CIFWnd* pDivider = m_resource.FindValueByKey(28, false) )
+            pDivider->SetExtentAlias(174, 3);
+        POINT origin;
+        GetPosition(&origin);
+        m_pConfirmButton->MoveTo(origin.x + 50, origin.y + 328);
+        m_pCtl12->MoveTo(origin.x + 130, origin.y + 328);
     }
     return 1;
 }

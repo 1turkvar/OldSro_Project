@@ -46,4 +46,4 @@ with the same defines.
 | `User.h/.cpp` | `sUser`, the user pool, `CUserManager` and the traffic filter |
 | `WinMain.cpp` | `WinMain` |
 
-Bugs of the original: AS-001 .. AS-006 (`docs\original-bugs`).
+The original behavior documented in [AS-005](../../docs/original-bugs/AS-005.md) remains.

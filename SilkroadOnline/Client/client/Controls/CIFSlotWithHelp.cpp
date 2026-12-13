@@ -586,6 +586,12 @@ void CIFSlotWithHelp::OnWndMessage(const MSG* pMsg)
     CIFWnd::OnWndMessage(pMsg);
 }
 
+namespace
+{
+    // The first release completes a held drag or leaves the item on the cursor after a click.
+    DWORD s_dwOldExchangePressSlot = 0;
+}
+
 // slot 25 (0x667FA0)
 char CIFSlotWithHelp::OnDragBegin(int /*nParam*/)
 {
@@ -597,6 +603,8 @@ char CIFSlotWithHelp::OnDragBegin(int /*nParam*/)
 // slot 26 (0x666590)
 void CIFSlotWithHelp::OnDragEnd(int /*nParam*/)
 {
+    if ( s_dwOldExchangePressSlot == GetWindowId() )
+        s_dwOldExchangePressSlot = 0;
     m_pParent->OnDragEnd((int)this);
 }
 
@@ -4772,12 +4780,14 @@ void CIFSlotWithHelp::AppendGachaRewardHelp(CIFHelperBubbleWindow* pBubble)
     if ( !m_pItem )
         return;
     CSOItem::MagicParamMap* pParams = m_pItem->GetMagicParams();
-    if ( pParams->size() != 2 )
+    CSOItem::MagicParamMap::const_iterator prize = pParams->find(0);
+    CSOItem::MagicParamMap::const_iterator count = pParams->find(1);
+    if ( prize == pParams->end() || count == pParams->end() )
         return;
-    // (the original's checked iterators assert when a key is missing)
-    const DWORD dwPrizeId = pParams->find(0)->second;
-    const DWORD dwCount = pParams->find(1)->second;
-    CItemData* pPrize = g_GlobalDataManager.FindItemDataOnDemand(dwPrizeId);
+    CItemData* pPrize = g_GlobalDataManager.FindItemDataOnDemand((DWORD)prize->second);
+    if ( !pPrize || !pPrize->GetRecord() )
+        return;
+    const DWORD dwCount = (DWORD)count->second;
     wchar_t szLine[512];
     swprintf_s(szLine, 512, Text(L"UIIT_STT_GACHA_WIN_ITEM"), Text(pPrize->GetRecord()->strNameStrID), dwCount);
     pBubble->AddTextLine(LWString(szLine), 0, kColorWhite, 0, 1);
@@ -5688,6 +5698,47 @@ namespace
     }
 }
 
+
+int CIFSlotWithHelp::StubReturnZero30(int nFlags, int x, int y)
+{
+    if ( !CUIWindowSwitch::Instance().bOldExchange || !g_pCGInterface->m_by508
+         || !g_pCGInterface->IsWndVisible(WND_EXCHANGE) || g_pCGInterface->m_nCursorOverride >= 0
+         || GetSlotKind() != AREA_INVENTORY || !GetFlag64() || !m_bSlotEnabled || HasNoIcon()
+         || s_pDragWindow || GetCaptureWindow() || g_pCGInterface->GetMessageBoxManager()->HasMessageBoxes()
+         || GetKeyState(VK_CONTROL) < 0 || GetKeyState(VK_SHIFT) < 0 || GetKeyState(VK_MENU) < 0 )
+        return CIFWnd::StubReturnZero30(nFlags, x, y);
+
+    SetDragWindow(this);
+    if ( s_pDragWindow != this )
+        return 0;
+    s_dwOldExchangePressSlot = GetWindowId();
+    return 1;
+}
+
+char CIFSlotWithHelp::RejectMessageArgument(const MSG* pMsg)
+{
+    if ( pMsg->message == WM_LBUTTONUP && s_dwOldExchangePressSlot == GetWindowId() )
+    {
+        s_dwOldExchangePressSlot = 0;
+        if ( HitTestPoint(pMsg->pt.x, pMsg->pt.y) )
+            return 1;
+
+        CGWnd* pTarget = static_cast<CGWnd*>(g_pMainFrame->m_pProcess->FindTopWindowAtPoint(pMsg->pt.x, pMsg->pt.y));
+        CIFWnd* pExchange = FindInterfaceWnd(WND_EXCHANGE);
+        for ( CGWnd* pWnd = pTarget; pWnd && pExchange; pWnd = pWnd->GetParent() )
+        {
+            if ( pWnd == pExchange )
+            {
+                pExchange->DefaultReject(this, 0, 0);
+                SetDragWindow(NULL);
+                return 1;
+            }
+        }
+        SetDragWindow(NULL);
+        return 1;
+    }
+    return CIFWnd::RejectMessageArgument(pMsg);
+}
 
 // 0x680FA0 (vslot 29, the left button released).
 int CIFSlotWithHelp::StubReturnZero29(int nFlags, int x, int y)

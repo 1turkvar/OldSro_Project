@@ -172,7 +172,12 @@ const BYTE* GameReferenceData_Find0D0(CGameReferenceData* pRef, DWORD dwID)
 // sub_425E30 (the map +0xC3C)
 const BYTE* GameReferenceData_FindWorld(CGameReferenceData* pRef, WORD wWorldID)
 {
-    return FindByID(pRef, 0xC3C, wWorldID);
+    if (!pRef)
+        return NULL;
+    const CReferenceData* pData = (const CReferenceData*)pRef;
+    const CReferenceData::RefTriggerBindUniqueMap& map = pData->m_mapGameWorldBindGameWorldGroup;
+    CReferenceData::RefTriggerBindUniqueMap::const_iterator it = map.find(wWorldID);
+    return it != map.end() ? reinterpret_cast<const BYTE*>(it->second) : NULL;
 }
 
 // sub_425E10

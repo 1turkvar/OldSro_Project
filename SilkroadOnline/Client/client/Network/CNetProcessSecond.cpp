@@ -598,12 +598,15 @@ void CNetProcessSecond::OnReuseDelayInfo(CMsgStreamBuffer* pMsg)
 // 0x88DCA0 [0xB461]
 void CNetProcessSecond::OnStallNetworkSearchResult(CMsgStreamBuffer* pMsg)
 {
+    CIFStallNetwork* pClassic = g_pCGInterface->GetClassicStallNetwork();
     BYTE byResult = 0;
     *pMsg >> byResult;
     if ( byResult != RESULT_OK )
     {
         WORD wError = 0;
         *pMsg >> wError;
+        if ( pClassic )
+            pClassic->SetSearchPending(0);
         if ( wError == ERROR_STALL_NETWORK_CLOSED )
         {
             CIFStallNetwork::SetSearchRequested(0);     // inlined 0x6BC890
@@ -611,6 +614,13 @@ void CNetProcessSecond::OnStallNetworkSearchResult(CMsgStreamBuffer* pMsg)
             g_pCGInterface->ToggleStallNetworkWnd(0);
         }
         g_pCGInterface->ShowSystemMessage(10, wError, kSystemMessageColor, 0, 1);
+        return;
+    }
+    if ( pClassic )
+    {
+        BYTE byEntries = 0, byPages = 0;
+        *pMsg >> byEntries >> byPages;
+        pClassic->ReceiveSearchResults(pMsg, byEntries, byPages);
         return;
     }
     CNIFStallNetwork* pWnd = static_cast<CNIFStallNetwork*>(g_NInterfaceResource.GetInterface(NIF_STALL_NETWORK));
@@ -648,17 +658,34 @@ void CNetProcessSecond::OnStallNetworkSearchResult(CMsgStreamBuffer* pMsg)
 // 0x88DEC0 [0xB463]
 void CNetProcessSecond::OnStallNetworkBuyResult(CMsgStreamBuffer* pMsg)
 {
+    CIFStallNetwork* pClassic = g_pCGInterface->GetClassicStallNetwork();
     BYTE byResult = 0;
     *pMsg >> byResult;
     if ( byResult == RESULT_OK )
     {
-        if ( CNIFStallNetwork* pWnd = static_cast<CNIFStallNetwork*>(g_NInterfaceResource.GetInterface(NIF_STALL_NETWORK)) )
-            pWnd->OnBuySucceeded();
-        else
-            CIFStallNetwork::ShowBoughtItemInInventory();
+        const bool bHasInventorySlot = pMsg->m_nRead < pMsg->m_nWritten;
+        if ( bHasInventorySlot )
+        {
+            const BYTE EQUIPMENT_SLOT_COUNT = 13;
+            BYTE bySlot = 0;
+            *pMsg >> bySlot;
+            CSOItem item;
+            item.Read(pMsg, 1);
+            const int nSlot = (int)bySlot - EQUIPMENT_SLOT_COUNT;
+            CIFMainPopup* pPopup = g_pCGInterface->GetMainPopup();
+            CIFInventory* pInventory = pPopup ? pPopup->GetInventory() : NULL;
+            if ( pInventory && pInventory->GetItemAt(nSlot) && item.IsValid() && item.GetRefObjData() )
+                pInventory->RefreshSlot(nSlot, &item);
+        }
+        if ( pClassic )
+            pClassic->OnBuySucceeded();
+        else if ( CNIFStallNetwork* pWnd = static_cast<CNIFStallNetwork*>(g_NInterfaceResource.GetInterface(NIF_STALL_NETWORK)) )
+            pWnd->OnBuySucceeded(!bHasInventorySlot);
     }
     else
     {
+        if ( pClassic )
+            pClassic->OnBuyFailed();
         WORD wError = 0;
         *pMsg >> wError;
         if ( wError >= STALL_ERROR_FIRST && wError <= STALL_ERROR_LAST )
@@ -666,7 +693,8 @@ void CNetProcessSecond::OnStallNetworkBuyResult(CMsgStreamBuffer* pMsg)
         else
             g_pCGInterface->ShowSystemMessage(10, wError, kSystemMessageColor, 0, 1);
     }
-    static_cast<CNIFEventWord*>(g_NInterfaceResource.GetInterface(NIF_EVENT_WORD))->RebuildFromInventory();
+    if ( CNIFEventWord* pEvent = static_cast<CNIFEventWord*>(g_NInterfaceResource.GetInterface(NIF_EVENT_WORD)) )
+        pEvent->RebuildFromInventory();
 }
 
 // 0x88DF60 [0xB462]

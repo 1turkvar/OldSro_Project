@@ -150,7 +150,8 @@ public:                                                                         
     static T* Alloc()                                                                       \
     {                                                                                       \
         T* p = AQPool<T>::s_Pool.Alloc();                                                   \
-        p->AcquireId();                                                                     \
+        if (p)                                                                              \
+            p->AcquireId();                                                                 \
         return p;                                                                           \
     }
 

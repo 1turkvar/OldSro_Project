@@ -12,6 +12,7 @@ Bu klasör, `https://github.com/OpenVSRO/OpenVSRO/tree/master/docs` (`master` co
 
 | Klasör / Dosya | Kapsam | Kayıt Sayısı |
 |---|---|---:|
+| [vSRO 1.188 internet hata envanteri](2026-12-12_vSRO188_Internet_Hata_Envanteri.md) | İnternet bildirimleri, OldSro kaynak durumu ve savunma öncelikleri | 21 konu |
 | [DuckSoup karşılaştırmalı hata raporu](2026-12-12_DuckSoup_Karsilastirmali_Hata_Raporu.md) | vSRO188 paket denetimleri ile OldSro istemci ve sunucu kaynakları | 4 açık bulgu |
 | [2026-12-11 Proje Hata Raporu](2026-12-11_Proje_Hata_Raporu.md) | Güncel çalışma ağacında istemci, sunucu, dağıtım ve CI bulguları | 8 |
 | [01_Critical_Crash_And_Major_Bugs.md](01_Critical_Crash_And_Major_Bugs.md) | Tüm modüllerdeki `crash`, `major`, `hang`, `medium` hatalar | 20 |

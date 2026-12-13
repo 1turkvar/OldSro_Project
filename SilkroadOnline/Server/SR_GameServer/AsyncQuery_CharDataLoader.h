@@ -1,6 +1,7 @@
 #pragma once
 
 #include <list>
+#include <vector>
 #include <string>
 
 #include "BSLib/DB/Database.h"
@@ -11,6 +12,8 @@
 #include "SR_GameServer/GStorageOP.h"
 
 class CGObjPC;
+class CGStorage;
+class CGItem;
 
 // What an AQ_CharDataLoader loads (+0x28).
 enum
@@ -152,7 +155,7 @@ public:
     // +04: padding after the vfptr (8-byte aligned class: __int64 m_nDBID)
     BYTE        m_bySlot;       // +08
     BYTE        m_byDestSlot;   // +09 the slot in the receiver's inventory
-    DWORD       m_dw0C;         // +0C
+    int         m_nExchangeItemData; // +0C snapshot set by AQ_ItemXChanger::Init for player trades
     __int64     m_nDBID;        // +10 the DBID of the item
 };
 
@@ -179,10 +182,11 @@ struct TRADE_SIDE
     // (the result of the last loop compare).
     bool CopyTo(TRADE_SIDE* pDest) const;
     // sub_47EF00 (__stdcall; CTradeMgr::SendSideItems): the ID, the item count (BYTE) and per
-    // item of the list (found by its DBID in the inventory of the side's player, asserted) the
+    // item of the list (resolved by DBID before either player is notified) the
     // inventory slot (only with bWithSlot), the index and the item (mode 1), through the
     // shared stream g_PCDataStream.
-    void WriteItems(CMsg* pMsg, BOOL bWithSlot) const;
+    void WriteItems(CMsg* pMsg, BOOL bWithSlot, CGStorage* pInventory,
+                    const std::vector<CGItem*>& items) const;
 
     DWORD           dwID;       // +00
     std::string     strName;    // +04

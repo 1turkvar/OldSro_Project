@@ -2369,8 +2369,8 @@ char CIF_NPCTalk::OnSelectOption()
                 msg << dwNpcId;
                 msg.BeginRead();
                 SendNetMessage(&msg);
+                GetNpcWindow()->CloseWindow();
             }
-            GetNpcWindow()->CloseWindow();
         }
         else
         {

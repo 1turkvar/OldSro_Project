@@ -227,7 +227,7 @@ void AQ_ServerEventLog::BuildLogTypeFilter(std::string* pstrFilter)
         hr = StringCchPrintfA(szFilter, 0x200, "AND LogType = %d ORDER BY EVENTTIME", 4);
     else
         hr = StringCchPrintfA(szFilter, 0x200,
-                              "AND ( LogType >= %d AND LogType < = %d ) ORDER BY EVENTTIME", 1, 4);
+                              "AND ( LogType >= %d AND LogType <= %d ) ORDER BY EVENTTIME", 1, 4);
     if (hr != S_OK)
         BSAssertFail();
     pstrFilter->assign(szFilter, strlen(szFilter));
@@ -251,7 +251,7 @@ bool AQ_ServerEventLog::Execute()
     if (m_nMode == AQ_SERVER_EVENT_LOG_SELECT)
     {
         BeginResponse(AQ_OPCODE_SERVER_EVENT_LOG);
-        AQ_WriteString(m_pResponse, m_strDesc);
+        m_pResponse->WriteString(m_strDesc);
         if (!g_pShardDB)
             BSAssertFail();
         CDBTable* pTable = ShardDB_GetLogTable(SHARD_TABLE_LOG_SERVER_EVENT);
@@ -324,7 +324,7 @@ void AQ_ServerEventLog::WriteLogRows(CDBRecordList* pList, CMassiveMsg* pMsg)
         pMsg->Write(&pLast->EventTime, 16);
         pMsg->Write(&pLast->ServerEventID, 4);
         pMsg->Write(&pLast->LogType, 1);
-        AQ_WriteString(pMsg, pLast->strDesc);
+        pMsg->WriteString(pLast->strDesc);
     }
     if (!pLast)
         return;
@@ -515,6 +515,8 @@ BOOL DB_Insert_LogServerEvent(const std::string& strDesc, BYTE byType, AQ_Server
 bool AQ_ServerEventLog_HandleRequest(CMsg* pMsg, DWORD dwRelayID)
 {
     AQ_ServerEventLog* pJob = AQ_ServerEventLog::Alloc();
+    if (!pJob)
+        return false;
     if (pJob->ReadRequest(pMsg, dwRelayID))
     {
         if (!g_pMainProcess)

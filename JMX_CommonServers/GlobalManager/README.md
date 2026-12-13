@@ -88,9 +88,10 @@ There are no other credentials or keys in these sources; the billing server's ad
 
 ## Notable bugs of the original
 
-GM-001 .. GM-029 (`docs\original-bugs`), among them: the shard status job divides by a shard
-user limit of 0 (GM-010), security data leaks on failed queries (GM-012, GM-026), the punishment timer steps on an erased iterator
-(GM-015), the billing heartbeat timeout neither closes nor reconnects (GM-017), the RIR files never
-load because the summary type does not fit (GM-020), a failed silk history poll repeats on every
-loop pass (GM-025), and the 0x620C billing message leaks for unknown shards (GM-027); in the dead CAS chat code the chats of a session are closed by index (GM-028) and the user notices leak (GM-029). The default
+The historical reports live in `docs/original-bugs`. The rewrite now handles billing
+heartbeat timeouts (GM-017), RIR summary types and country statistics (GM-020 through GM-023),
+chat IDs and notice ownership (GM-028 and GM-029), and patch progress (GM-005).
+Other fixes include the division by a shard user limit of 0, the
+security data leaks on failed queries, the punishment timer's erased iterator, the repeated failing
+silk history poll and the 0x620C billing message leak for unknown shards. The default
 description of the OTP check is spelled "MOTPPunishmenDescription" in the original and kept.

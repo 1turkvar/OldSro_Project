@@ -915,6 +915,7 @@ C_ASSERT(sizeof(GOBJ_POS_ANGLE) == 0x0E);
 
 // sub_4885A0 (__cdecl; CGObjCOS_Pet::vf386, sub_526090): atan2(fY, fX) as a float.
 float GameMath_Atan2(float fY, float fX);
+void GameMath_OffsetXZ(Vector3* pPos, float fAngle, float fDistance);
 
 // sub_486AC0 (__stdcall): the spawn description into the message (slot 227): the point count,
 // then per point its kind and the record code name (kind 1) or the region and the position as

@@ -198,6 +198,7 @@ void GetSkillGrade(const BYTE* pSkill, int* pnGrade)
             return;
         }
     }
+    *pnGrade = 0;
 }
 
 } // namespace
@@ -720,9 +721,8 @@ int CFormulae::RandomParamRangeA(CGObjChar* pChar) const
 {
     int nMin = (int)GObj_Cast(pChar)->GetParam((WORD)0xBF);
     int nRange = (int)GObj_Cast(pChar)->GetParam((WORD)0xBE) - nMin;
-    // BUG(GS-040): an empty range (maximum = minimum) gives 0 instead of the minimum.
     if (nRange <= 0)
-        return 0;
+        return nRange == 0 ? nMin : 0;
     return rand() % (nRange + 1) + nMin;
 }
 
@@ -731,9 +731,8 @@ int CFormulae::RandomParamRangeB(CGObjChar* pChar) const
 {
     int nMin = (int)GObj_Cast(pChar)->GetParam((WORD)0xC1);
     int nRange = (int)GObj_Cast(pChar)->GetParam((WORD)0xC0) - nMin;
-    // BUG(GS-040): the same for the second range.
     if (nRange <= 0)
-        return 0;
+        return nRange == 0 ? nMin : 0;
     return rand() % (nRange + 1) + nMin;
 }
 
@@ -961,8 +960,8 @@ unsigned __int64 CFormulae::CalcExp(CGObjChar* pSource, float* pfFull, CGObjChar
     double dExp;
     if (GObj_Cast(pReceiver)->IsPC() == 1)
     {
-        float fBase = (float)(double)(DWORD)pSource->GetRefObjDword250();
-        float fFull = (float)(pSource->vf359() * fBase);
+        double dBase = (double)(DWORD)pSource->GetRefObjDword250();
+        float fFull = (float)(pSource->vf359() * dBase);
         fDamage = (float)(fDamage / fMaxHP);
         float fLevelRate = GetExpLevelRate(pReceiver, pSource);
         float fExpRate = static_cast<CGObjPC*>(pReceiver)->m_fExpRate;
@@ -974,8 +973,8 @@ unsigned __int64 CFormulae::CalcExp(CGObjChar* pSource, float* pfFull, CGObjChar
     }
     else if (GObj_Cast(pReceiver)->IsGoldPet() == 1)
     {
-        float fBase = (float)(double)(DWORD)pSource->GetRefObjDword250();
-        float fFull = (float)(pSource->vf359() * fBase);
+        double dBase = (double)(DWORD)pSource->GetRefObjDword250();
+        float fFull = (float)(pSource->vf359() * dBase);
         fDamage = (float)(fDamage / fMaxHP);
         float fLevelRate = GetExpLevelRate(pReceiver, pSource);
         float fBonus = GetExpBonusRate(pSource, pReceiver);
@@ -1102,8 +1101,8 @@ int CFormulae::CalcSkillExp(CGObjChar* pReceiver, CGObjChar* pSource, float fDam
     // The level data is used without the NULL check of CalcPCExp.
     CGameReferenceData* pRef = GetSingleton_CGameReferenceData();
     const BYTE* pLevelData = GameReferenceData_GetLevelData(pRef, GObj_Cast(pReceiver)->GetLevel());
-    float fRate = (float)(pSource->vf359() * 100.0);
-    float fResult = (float)((double)(DWORD)pSource->GetRefObjDword250() * fRate
+    double dRate = pSource->vf359() * 100.0;
+    float fResult = (float)((double)(DWORD)pSource->GetRefObjDword250() * dRate
                             / (double)*(const DWORD*)(pLevelData + 0x1C)
                             * fDamage * fLevelRate * fSpRate * fBonus);
     if (!(fResult < 1.0))
@@ -1264,8 +1263,6 @@ int CFormulae::SumSkillLevelCost(const BYTE* pSkill, BYTE byLevel, CGObjChar* pC
     int nSum = 0;
     CGameReferenceData* pRef = GetSingleton_CGameReferenceData();
     int nValue = ((CReferenceData*)pRef)->m_MagicOpt.GetDropGoldMin(GObj_Cast(pChar)->GetMaxLevel());
-    // BUG(GS-041): a level without a grade (both DWORDs at +0xA0 zero) uses the grade of the
-    // previous level, or an uninitialised one for the first.
     int nGrade;
     if (byLevel > 0)
     {
@@ -1280,11 +1277,11 @@ int CFormulae::SumSkillLevelCost(const BYTE* pSkill, BYTE byLevel, CGObjChar* pC
     }
     if (pSkill)
     {
-        float fBase = (float)((double)nValue / 0.8 * 80.0);
+        double dBase = (double)nValue / 0.8 * 80.0;
         for (const BYTE* p = pSkill; p; p = SkillData_GetLower(p))
         {
             GetSkillGrade(p, &nGrade);
-            nSum += LevelCost(nGrade, fBase);
+            nSum += LevelCost(nGrade, dBase);
         }
     }
     return nSum;
@@ -1298,12 +1295,12 @@ int CFormulae::SumLevelCost(CGObjChar* pChar, BYTE byFrom, BYTE byTo) const
     int nValue = ((CReferenceData*)pRef)->m_MagicOpt.GetDropGoldMin(GObj_Cast(pChar)->GetMaxLevel());
     if (byFrom > byTo)
     {
-        float fBase = (float)((double)nValue / 0.8 * 80.0);
+        double dBase = (double)nValue / 0.8 * 80.0;
         int nLevel = byFrom - 1;
         int nCount = byFrom - byTo;
         do
         {
-            nSum += LevelCost(nLevel, fBase);
+            nSum += LevelCost(nLevel, dBase);
             --nLevel;
         }
         while (--nCount);

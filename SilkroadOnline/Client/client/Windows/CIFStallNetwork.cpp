@@ -1,4 +1,5 @@
 #include "CIFStallNetwork.h"
+#include "MsgStreamBuffer.h"
 #include "CIFChatViewer.h"
 #include "CIFStallNetworkSlot.h"
 #include "CIFComboBox.h"
@@ -8,6 +9,7 @@
 #include "CGInterface.h"                        // g_pCGInterface
 #include "CGlobalDataManager.h"                 // g_GlobalDataManager.m_mapFmnCategoryTree
 #include "Data/StallNetworkData.h"              // CStallNetworkData, SFmnCategoryTreeRecord
+#include "Data/CItemData.h"
 #include "FmnCategoryTreeRecord.h"
 #include "CTextStringManager.h"                 // g_TextStringManager
 #include "CInterfaceNetSender.h"            // g_InterfaceNetSender
@@ -73,8 +75,10 @@ CIFStallNetwork::CIFStallNetwork()   // : CIFMainFrame() (0x816F20)
     , m_byCurrentPage(0)
     , m_byLastSortKey(0)
     , m_byPageCount(0)
+    , m_bySearchClass(0)
     , m_dwSearchGroupId(0)
     , m_bSearchPending(0)
+    , m_bBuyPending(0)
 {
 }
 
@@ -153,7 +157,11 @@ char CIFStallNetwork::OnCreate(int nParam)
     m_pSubcategoryCombo = static_cast<CIFComboBox*>(m_resource.FindValueByKey(CONTROL_SUBCATEGORY, true));
     m_pClassCombo       = static_cast<CIFComboBox*>(m_resource.FindValueByKey(CONTROL_CLASS, true));
     for ( int nKey = 0; nKey < SORT_KEY_COUNT; ++nKey )
-        m_apSortButtons[nKey] = static_cast<CIFButton*>(m_resource.FindValueByKey(CONTROL_SORT_FIRST + nKey, true));
+    {
+        CIFWnd* pControl = m_resource.FindValueByKey(CONTROL_SORT_FIRST + nKey, true);
+        m_apSortButtons[nKey] = pControl && pControl->IsKindOf(&g_CIFButtonRuntimeClass)
+            ? static_cast<CIFButton*>(pControl) : NULL;
+    }
     m_pGoldLabel   = static_cast<CIFStatic*>(m_resource.FindValueByKey(CONTROL_GOLD, true));
     m_pPageManager = static_cast<CIFPageManager*>(m_resource.FindValueByKey(CONTROL_PAGES, true));
     m_pPageManager->ConfigurePageButtons(1, 4, 20);
@@ -181,12 +189,18 @@ char CIFStallNetwork::OnCreate(int nParam)
     UpdateGold();
     if ( g_pCGInterface->m_windows.FindValueByKey(CGINTERFACE_WND_STALL, true) )
         static_cast<CIFButton*>(m_resource.FindValueByKey(CONTROL_STALL, true))->SetEnabled(false);
-    static_cast<CIFButton*>(m_resource.FindValueByKey(CONTROL_WHISPER, true))->SetEnabled(false);
-
+    // Some layouts omit the whisper button and the seller labels.
+    if ( CIFButton* pWhisper = static_cast<CIFButton*>(m_resource.FindValueByKey(CONTROL_WHISPER, true)) )
+        pWhisper->SetEnabled(false);
     m_pSellerCaption = static_cast<CIFStatic*>(m_resource.FindValueByKey(CONTROL_SELLER_CAPTION, true));
-    m_pSellerCaption->FontTexture().AddMaskSlot(CGFontTexture::SLOT_ALL, CGFontTexture::STYLE_BOLD);
-    m_pSellerCaption->SetVisible(0);
+    if ( m_pSellerCaption )
+    {
+        m_pSellerCaption->FontTexture().AddMaskSlot(CGFontTexture::SLOT_ALL, CGFontTexture::STYLE_BOLD);
+        m_pSellerCaption->SetVisible(0);
+    }
     m_pSellerName = static_cast<CIFStatic*>(m_resource.FindValueByKey(CONTROL_SELLER_NAME, true));
+    if ( m_pSellerName )
+        m_pSellerName->SetVisible(0);
     return 1;
 }
 
@@ -239,7 +253,8 @@ void CIFStallNetwork::OnClassChanged(const int* /*pInfo*/, const void* /*pArgume
 void CIFStallNetwork::OnPageChanged(const int* pInfo, const void* /*pArgument*/)
 {
     // pInfo[3]: the page the control moved to.
-    if ( m_bSearchPending || m_byCurrentPage == pInfo[3] || !m_pPageManager )
+    if ( m_bSearchPending || pInfo[3] < 0 || pInfo[3] >= (int)m_vecPages.size() ||
+         m_byCurrentPage == pInfo[3] || !m_pPageManager )
         return;
 
     m_byCurrentPage = (BYTE)pInfo[3];
@@ -271,33 +286,22 @@ void CIFStallNetwork::OnRowClicked()
             m_pSelectedSlot->SetSelected(0);
         m_pSelectedSlot = pSlot;
         CIFButton* pWhisper = static_cast<CIFButton*>(m_resource.FindValueByKey(CONTROL_WHISPER, true));
-        if ( pSlot->SetSelected(1) )
-        {
-            pWhisper->SetEnabled(true);
-            ShowSellerInfo(true);
-        }
-        else
-        {
+        const bool bSelected = pSlot->SetSelected(1) != 0;
+        if ( !bSelected )
             m_pSelectedSlot = NULL;
-            pWhisper->SetEnabled(false);
-            ShowSellerInfo(false);
-        }
+        if ( pWhisper )
+            pWhisper->SetEnabled(bSelected);
+        ShowSellerInfo(bSelected);
+        return;
     }
 }
 
 // 0x6C7D70
 void CIFStallNetwork::OnBuyClicked()
 {
-    if ( !m_pSelectedSlot )
+    if ( m_bBuyPending || !m_pSelectedSlot || !m_pSelectedSlot->m_pEntry )
         return;
-    for ( StallNetworkPage::iterator it = m_pCurrentPage->begin(); it != m_pCurrentPage->end(); ++it )
-    {
-        if ( m_pSelectedSlot->m_pEntry == &*it )
-        {
-            s_buyEntry = *it;
-            break;
-        }
-    }
+    s_buyEntry = *m_pSelectedSlot->m_pEntry;
     // (The original also fetches the inventory panel here and drops it.)
     LWString strPrice;
     FormatInt64Grouped(&strPrice, s_buyEntry.n64Price, 3, NULL);
@@ -307,6 +311,9 @@ void CIFStallNetwork::OnBuyClicked()
 
     CIFMessageBox* pBox = g_pCGInterface->CreateSimpleMsgBox(this, LWString(szText), LWString(s_szTextConfirmBox),
                                                              1, NULL);
+    if ( !pBox )
+        return;
+    m_bBuyPending = 1;
     pBox->SetMessageText(*g_TextStringManager.GetText(L""), 0xFFFFFFFF, 1);
     pBox->SetParam(s_szSimpleBoxType, SIMPLE_BOX_BUY);
     pBox->AddToTopLevelList();
@@ -316,20 +323,16 @@ void CIFStallNetwork::OnBuyClicked()
 int CIFStallNetwork::OnBuyConfirmResult(DWORD dwBoxId, int nResult)
 {
     CIFMessageBox* pBox = static_cast<CIFMessageBox*>(g_pCGInterface->GetSimpleMsgBox(dwBoxId));
-    if ( nResult == 1 && (int)pBox->GetParam(s_szSimpleBoxType) == SIMPLE_BOX_BUY && m_pSelectedSlot )
+    if ( pBox && (int)pBox->GetParam(s_szSimpleBoxType) == SIMPLE_BOX_BUY )
     {
-        SStallNetworkEntry entry;
-        for ( StallNetworkPage::iterator it = m_pCurrentPage->begin(); it != m_pCurrentPage->end(); ++it )
+        if ( nResult == 1 && IsVisible() && m_bBuyPending )
         {
-            if ( m_pSelectedSlot->m_pEntry == &*it )
-            {
-                entry = *it;
-                g_InterfaceNetSender.SendStallNetworkBuy(entry.dwStallId, entry.byStallSlot, entry.n64Price,
-                                                         entry.wQuantity, entry.byExtraValue,
-                                                         entry.n64ItemSerial);
-                break;
-            }
+            const SStallNetworkEntry& entry = s_buyEntry;
+            g_InterfaceNetSender.SendStallNetworkBuy(entry.dwStallId, entry.byStallSlot, entry.n64Price,
+                                                     entry.wQuantity, entry.byExtraValue, entry.n64ItemSerial);
         }
+        else
+            m_bBuyPending = 0;
     }
     g_pCGInterface->CloseSimpleMsgBox(dwBoxId);
     return 1;
@@ -338,10 +341,12 @@ int CIFStallNetwork::OnBuyConfirmResult(DWORD dwBoxId, int nResult)
 // 0x6C9F50
 void CIFStallNetwork::OnSearchClicked()
 {
+    if ( m_bSearchPending )
+        return;
     int nSubcategory = m_pSubcategoryCombo->GetSelection();
     int nClass       = m_pClassCombo->GetSelection();
     int nIndex       = m_pSubcategoryCombo->GetSelection() - 1;
-    if ( m_vecSubcategories.empty() || nIndex == -1 )
+    if ( nIndex < 0 || (unsigned int)nIndex >= m_vecSubcategories.size() )
         return;
     CStallNetworkData* pData = m_vecSubcategories[nIndex];
     if ( pData->GetCategoryData()->byClassCount )
@@ -391,7 +396,7 @@ void CIFStallNetwork::OnSortClicked()
     int nSenderId = CGWnd::GetMessageSenderId();
     for ( int nKey = 1; nKey <= SORT_KEY_COUNT; ++nKey )
     {
-        if ( (int)m_apSortButtons[nKey - 1]->GetWindowId() == nSenderId )
+        if ( m_apSortButtons[nKey - 1] && (int)m_apSortButtons[nKey - 1]->GetWindowId() == nSenderId )
         {
             RefreshPage((BYTE)nKey);
             return;
@@ -411,16 +416,17 @@ void CIFStallNetwork::UpdateGold()
 // 0x6BF930
 void CIFStallNetwork::ShowSellerInfo(bool bShow)
 {
-    if ( !bShow )
+    if ( m_pSellerCaption )
+        m_pSellerCaption->SetVisible(bShow);
+    if ( m_pSellerName )
     {
-        m_pSellerCaption->SetVisible(0);
-        m_pSellerName->SetVisible(0);
-        return;
+        if ( bShow )
+        {
+            LWString strSeller = MultiToLWString(m_pSelectedSlot->m_pEntry->strSellerName);
+            m_pSellerName->SetTextFormatted(L"%s", strSeller.c_str());
+        }
+        m_pSellerName->SetVisible(bShow);
     }
-    m_pSellerCaption->SetVisible(1);
-    LWString strSeller = MultiToLWString(m_pSelectedSlot->m_pEntry->strSellerName);
-    m_pSellerName->SetTextFormatted(L"%s", strSeller.c_str());
-    m_pSellerName->SetVisible(1);
 }
 
 // 0x6C2220
@@ -521,12 +527,14 @@ void CIFStallNetwork::PopulateSubcategories()
 // 0x6C5010
 void CIFStallNetwork::SendSearch(BYTE byMode)
 {
-    int nClass = m_pClassCombo->GetSelection();
-    int nIndex = m_pSubcategoryCombo->GetSelection() - 1;
     if ( byMode != SEARCH_PAGE )
+    {
+        const int nIndex = m_pSubcategoryCombo->GetSelection() - 1;
         m_dwSearchGroupId = m_vecSubcategories[nIndex]->GetCategoryData()->dwColumn5;
+        m_bySearchClass = (BYTE)m_pClassCombo->GetSelection();
+    }
     SetSearchPending(1);
-    g_InterfaceNetSender.SendStallNetworkSearch(byMode, m_byCurrentPage, m_dwSearchGroupId, (BYTE)nClass);
+    g_InterfaceNetSender.SendStallNetworkSearch(byMode, m_byCurrentPage, m_dwSearchGroupId, m_bySearchClass);
     m_vecRequestedPages.push_back(m_byCurrentPage);
 }
 
@@ -621,6 +629,69 @@ BYTE CIFStallNetwork::SetSearchPending(BYTE bPending)
 {
     m_bSearchPending = bPending;
     return bPending;
+}
+
+void CIFStallNetwork::ReceiveSearchResults(CMsgStreamBuffer* pMsg, BYTE byEntries, BYTE byPages)
+{
+    ClearRows();
+    m_pCurrentPage = NULL;
+    m_vecSortedEntries.clear();
+    m_byPageCount = byPages;
+    m_vecPages.resize(byPages);
+    SetSearchPending(0);
+    if ( m_byCurrentPage >= byPages || byEntries > SLOT_COUNT )
+    {
+        m_byCurrentPage = 0;
+        m_pPageManager->SetVisible(0);
+        pMsg->m_nRead = pMsg->m_nWritten;
+        return;
+    }
+    StallNetworkPage& page = m_vecPages[m_byCurrentPage];
+    page.clear();
+    for ( BYTE i = 0; i < byEntries; ++i )
+    {
+        SStallNetworkEntry entry;
+        entry.item.Read(pMsg, 1);
+        *pMsg >> entry.dwStallId >> entry.strSellerName >> entry.byStallSlot >> entry.wQuantity
+              >> entry.byExtraValue >> entry.n64Price >> entry.n64ItemSerial;
+        const SItemRecord* pRecord = entry.item.GetRefObjData();
+        if ( !pRecord )
+            continue;
+        entry.strItemName = *g_TextStringManager.GetText(pRecord->strNameStrID);
+        entry.dwRowNumber = i + 1 + SLOT_COUNT * m_byCurrentPage;
+        entry.byValid = 1;
+        page.push_back(entry);
+    }
+    m_pPageManager->SetPages(m_byCurrentPage, byPages);
+    m_pPageManager->SetVisible(1);
+    m_pPageManager->AlignButtons(CIFPageManager::ALIGN_CENTER);
+    RefreshPage(0);
+}
+
+void CIFStallNetwork::OnBuySucceeded()
+{
+    if ( !m_bBuyPending )
+        return;
+    m_bBuyPending = 0;
+    ClearRows();
+    for ( LVector<StallNetworkPage>::Type::iterator page = m_vecPages.begin(); page != m_vecPages.end(); ++page )
+    {
+        for ( StallNetworkPage::iterator it = page->begin(); it != page->end(); ++it )
+        {
+            if ( it->n64ItemSerial == s_buyEntry.n64ItemSerial )
+            {
+                page->erase(it);
+                break;
+            }
+        }
+    }
+    RefreshPage(0);
+    UpdateGold();
+}
+
+void CIFStallNetwork::OnBuyFailed()
+{
+    m_bBuyPending = 0;
 }
 
 // 0x6BC950

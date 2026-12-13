@@ -231,8 +231,7 @@ struct PC_BLOCK_22C0
     // sub_69E790 (__stdcall block, code name; CGObjPC::RegisterCollectionBookItem): the item of the
     // code name into its theme (made when needed) unless its slot is set already, then
     // AQ_CollectionBook posted. FALSE for an unknown item, a NULL theme (disconnect), a set slot
-    // or a job that cannot be built. BUG(GS-2053): a theme that fails its Init is released and
-    // used anyway.
+    // or a failed theme or job. The local slot is committed after a successful post.
     BOOL RegisterItem(const char* pszCodeName);
     // sub_69E9B0 (name in esi, block pushed; CGObjPC::vf208) / sub_69EAA0 (ID in esi, block
     // pushed; CGObjPC::vf207): IsThemeComplete of the reference theme (logged when unknown).
@@ -998,7 +997,7 @@ public:
     BOOL MountCOS(WORD* pwResult, DWORD dwGameID);          // 0x4EC640
     BOOL DismountCOS(WORD* pwResult);                       // 0x4EC750
     // sub_4ED910 (__stdcall player; sub_4C8130): the request of interaction 18, 0 on failure.
-    BOOL Sub4ED910();                                       // 0x4ED910
+    WORD Sub4ED910(int nFirstSlot = 13);                                       // 0x4ED910
     // 0x4EDD20
     BOOL ExchangeGachaItem(BOOL bWin, BYTE bySlot, DWORD dwRefItemID, WORD wCount,
                            const RefGachaItemSetRow* pReward);
@@ -1497,6 +1496,9 @@ public:
     void OnLearnSkillReq(CMsg* pMsg);                       // 0x515A60
     void OnFMarketCloseReq(CMsg* pMsg);                     // 0x516130
     void OnFMarketBuyReq(CMsg* pMsg);                       // 0x516560
+    void OnStallNetworkSearchReq(CMsg* pMsg);
+    void OnStallNetworkCancelReq(CMsg* pMsg);
+    void OnStallNetworkBuyReq(CMsg* pMsg);
     void OnNoOpReq(CMsg* /*pMsg*/);                         // 0x9BF500
     void OnQuestReqB0D8(CMsg* pMsg);                        // 0x516780
     void OnQuestReqB0DB(CMsg* pMsg);                        // 0x516820

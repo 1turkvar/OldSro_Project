@@ -2410,12 +2410,12 @@ void CNetProcessIn::OnExchangeItems(CMsgStreamBuffer* pMsg)
     {
         bOwnList = true;
         pInventory->SetAllSlotsEnabled(1);
-        pExchange->ClearPartnerSlots();
+        pExchange->ClearSelfSlots();
     }
     else
     {
         bOwnList = false;
-        pExchange->ClearSelfSlots();
+        pExchange->ClearPartnerSlots();
     }
     for ( int nLeft = byCount; nLeft > 0; --nLeft )
     {
@@ -2424,15 +2424,17 @@ void CNetProcessIn::OnExchangeItems(CMsgStreamBuffer* pMsg)
         {
             BYTE bySlot = 0;
             *pMsg >> bySlot;
-            nInventorySlot = static_cast<BYTE>(bySlot - EQUIPMENT_SLOT_COUNT);
-            pInventory->SetSlotEnabled(nInventorySlot, 0);
+            nInventorySlot = (int)bySlot - EQUIPMENT_SLOT_COUNT;
+            if ( nInventorySlot >= 0 && nInventorySlot < pInventory->GetItemListSize() )
+                pInventory->SetSlotEnabled(nInventorySlot, 0);
         }
         BYTE byIndex = 0;
         *pMsg >> byIndex;
         CSOItem item;
         item.Read(pMsg, 1);
         item.SetSlot(nInventorySlot);
-        pExchange->SetSlotItem(bOwnList, byIndex, &item);
+        if ( !bOwnList || (nInventorySlot >= 0 && nInventorySlot < pInventory->GetItemListSize()) )
+            pExchange->SetSlotItem(!bOwnList, byIndex, &item);
     }
 }
 
@@ -4128,31 +4130,47 @@ void CNetProcessIn::OnItemChanged(CMsgStreamBuffer* pMsg)
     const bool bInventory = bySlot >= EQUIPMENT_SLOT_COUNT;
     const int  nInventorySlot = (BYTE)(bySlot - EQUIPMENT_SLOT_COUNT);
 
-    // A gacha exchange coupon (TypeID 3/3/14/2) of the slot: its prize (magic params 0 = item, 1 = count)
-    // is announced and the params are dropped.
-    if ( bInventory )
+    CSOItem* pOldItem = bInventory ? pInventory->GetItemAt(nInventorySlot)
+                                  : pEquipment->GetEquipSlotObject(bySlot);
+    if ( !pOldItem || !pOldItem->IsValid() || !pOldItem->GetRefObjData() )
     {
-        CSOItem* pSlotItem = pInventory->GetItemAt(nInventorySlot);
-        if ( STypeID(pSlotItem->GetRefObjData()->wTypeBits).IsTypeId_3_3_14_2() )
-        {
-            CSOItem::MagicParamMap* pParams = pSlotItem->GetMagicParams();
-            const DWORD dwPrizeItemId = pParams->find(0)->second;
-            const DWORD dwPrizeCount  = pParams->find(1)->second;
-            SItemRecord* pPrize = g_GlobalDataManager.FindItemDataOnDemand(dwPrizeItemId)->GetRecord();
-            wchar_t szText[256];
-            swprintf_s(szText, 256, g_TextStringManager.GetText(L"UIIT_MSG_GACHA_EXCHANGE")->c_str(),
-                       g_TextStringManager.GetText(pPrize->strNameStrID)->c_str(), dwPrizeCount);
-            g_pCGInterface->ShowSystemMessageByType(0, szText);
-            pSlotItem->ClearMagicParams();
-        }
+        pMsg->SkipRemaining();
+        return;
     }
+
     if ( byMask & ITEM_CHANGE_REF_ID )
     {
         DWORD dwRefItemId = 0;
         *pMsg >> dwRefItemId;
+        if ( !g_GlobalDataManager.FindItemDataOnDemand(dwRefItemId) )
+        {
+            pMsg->SkipRemaining();
+            return;
+        }
+        const bool bGachaCoupon = bInventory &&
+            STypeID(pOldItem->GetRefObjData()->wTypeBits).IsTypeId_3_3_14_2();
+        if ( bGachaCoupon )
+        {
+            CSOItem::MagicParamMap* pParams = pOldItem->GetMagicParams();
+            CSOItem::MagicParamMap::const_iterator prize = pParams->find(0);
+            CSOItem::MagicParamMap::const_iterator count = pParams->find(1);
+            CItemData* pPrize = prize == pParams->end() ? NULL
+                : g_GlobalDataManager.FindItemDataOnDemand((DWORD)prize->second);
+            if ( pPrize && pPrize->GetRecord() && (DWORD)prize->second == dwRefItemId
+                 && count != pParams->end() )
+            {
+                wchar_t szText[256];
+                swprintf_s(szText, 256, g_TextStringManager.GetText(L"UIIT_MSG_GACHA_EXCHANGE")->c_str(),
+                           g_TextStringManager.GetText(pPrize->GetRecord()->strNameStrID)->c_str(),
+                           (DWORD)count->second);
+                g_pCGInterface->ShowSystemMessageByType(0, szText);
+            }
+        }
         if ( bInventory )
         {
             item = *pInventory->GetItemAt(nInventorySlot);
+            if ( bGachaCoupon )
+                item.ClearMagicParams();
             item.SetRefItemId(dwRefItemId);
             pInventory->RefreshSlot(nInventorySlot, &item);
             pInventory->FlashSlot2(nInventorySlot);
@@ -5724,7 +5742,7 @@ void CNetProcessIn::OnExchangeCompleted(CMsgStreamBuffer* /*pMsg*/)
     // The partner's items come into the inventory (a free slot each) with their letters.
     for ( int i = 0; i < EXCHANGE_SLOT_COUNT; ++i )
     {
-        CSOItem* pOffered = pExchange->GetItem(false, i);
+        CSOItem* pOffered = pExchange->GetItem(true, i);
         if ( !pOffered->m_bValid )
             continue;
         CSOItem item(*pOffered);
@@ -5737,7 +5755,7 @@ void CNetProcessIn::OnExchangeCompleted(CMsgStreamBuffer* /*pMsg*/)
     // slot; the shortcuts follow and the letters go.
     for ( int i = 0; i < EXCHANGE_SLOT_COUNT; ++i )
     {
-        CSOItem* pGiven = pExchange->GetItem(true, i);
+        CSOItem* pGiven = pExchange->GetItem(false, i);
         if ( !pGiven->m_bValid )
             continue;
         const int nSlot = (int)pGiven->GetSlot();

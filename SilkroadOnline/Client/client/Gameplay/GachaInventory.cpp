@@ -23,12 +23,18 @@ BOOL HasGachaCoinInInventory()
     for ( int nSlot = 0; nSlot < nCount; ++nSlot )
     {
         CSOItem* pItem = pInventory->GetItemAt(nSlot);
-        if ( !pItem->IsValid() )
+        if ( !pItem || !pItem->IsValid() || !pItem->GetRefObjData() )
             continue;
         const STypeID type(pItem->GetRefObjData()->wTypeBits);
         if ( !type.Bionic() && type.GetTID1() == GACHA_COIN_TID1 && type.GetTID2() == GACHA_COIN_TID2
              && type.GetTID3() == GACHA_COIN_TID3 && type.GetTID4() == GACHA_COIN_TID4 )
-            return TRUE;
+        {
+            SRentItemRecord* pRent = pItem->GetRentInfo();
+            pRent->UpdateState();
+            if ( pRent->dwState == SRentItemRecord::RENT_STATE_ACTIVE
+                 || pRent->dwState == SRentItemRecord::RENT_STATE_UNLIMITED )
+                return TRUE;
+        }
     }
     return FALSE;
 }
