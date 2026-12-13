@@ -1,3 +1,4 @@
+#include <memory>
 #include "SR_GameServer/GameTriggerCommon.h"
 #include "SR_GameServer/GameTriggerAction.h"
 #include "SR_GameServer/GameTriggerCondition_2.h"
@@ -139,8 +140,7 @@ int CGameTriggerCondition::Init(const RefTriggerCondition* pRef, CGameTrigger* p
 }
 
 // sub_6922E0: the range of the group in the multimap +0xC24 of the reference data (the end
-// first: upper_bound, then lower_bound). A duplicate ValueCodeName128 keeps the first entry
-// (the copy of the second leaks).
+// first: upper_bound, then lower_bound). A duplicate ValueCodeName128 keeps the first entry.
 BOOL CGameTriggerCondition::LoadParams(const std::string& strGroup)
 {
     CReferenceData::RefTriggerConditionParamMap& mmapParam = reinterpret_cast<CReferenceData*>(
@@ -150,14 +150,15 @@ BOOL CGameTriggerCondition::LoadParams(const std::string& strGroup)
          it != itEnd; ++it)
     {
         const RefTriggerConditionParam* pRow = it->second;
-        CGameTriggerParam* pParam = pRow ? new CGameTriggerParam(*pRow) : NULL;
-        if (!pParam)
+        std::auto_ptr<CGameTriggerParam> pParam(pRow ? new CGameTriggerParam(*pRow) : NULL);
+        if (!pParam.get())
         {
-            m_mapParam.clear();
+            CGameTriggerCondition::Clear();
             BSAssertFail();
             return FALSE;
         }
-        m_mapParam.insert(GameTriggerParamMap::value_type(pParam->m_strName, pParam));
+        if (m_mapParam.insert(GameTriggerParamMap::value_type(pParam->m_strName, pParam.get())).second)
+            pParam.release();
     }
     return TRUE;
 }
@@ -265,8 +266,13 @@ CGameTriggerCondition* CGameTriggerCondition::Create(const RefTriggerCondition* 
         BSAssertFail();
         return NULL;
     }
-    if (!pCondition || pCondition->Init(pRef, pTrigger) != 1)
+    if (!pCondition)
         return NULL;
+    if (pCondition->Init(pRef, pTrigger) != 1)
+    {
+        pCondition->Release();
+        return NULL;
+    }
     return pCondition;
 }
 
@@ -535,9 +541,6 @@ void CGameTriggerCondition_MONSTER_KILL::Clear()
 int CGameTriggerCondition_MONSTER_KILL::Init(const RefTriggerCondition* pRef,
                                              CGameTrigger* pTrigger)
 {
-    // BUG(GS-2712): the base's set-up runs twice; the parameter copies of the first
-    // LoadParams stay in the map or leak.
-    CGameTriggerCondition::Init(pRef, pTrigger);
     if (!CGameTriggerCondition::Init(pRef, pTrigger))
         return 0;
     CGameTriggerParam* pParam = m_mapParam[std::string("MONSTER_SELECT")];
@@ -734,9 +737,6 @@ int CGameTriggerCondition_MONSTER_HIVE_KILL::Init(const RefTriggerCondition* pRe
 int CGameTriggerCondition_MONSTER_RARITY_KILL::Init(const RefTriggerCondition* pRef,
                                                    CGameTrigger* pTrigger)
 {
-    // BUG(GS-3413): the base's set-up runs twice (the first result is ignored); the second
-    // LoadParams finds every name in the map already and leaks its parameter copies.
-    CGameTriggerCondition::Init(pRef, pTrigger);
     if (!CGameTriggerCondition::Init(pRef, pTrigger))
         return 0;
     CGameTriggerParam* pRarity = m_mapParam[std::string("NUM_INPUT", 9)];
@@ -755,8 +755,6 @@ int CGameTriggerCondition_MONSTER_RARITY_KILL::Init(const RefTriggerCondition* p
 int CGameTriggerCondition_MONSTER_LEVEL_KILL::Init(const RefTriggerCondition* pRef,
                                                   CGameTrigger* pTrigger)
 {
-    // BUG(GS-3413): as MONSTER_RARITY_KILL, the base's set-up runs twice.
-    CGameTriggerCondition::Init(pRef, pTrigger);
     if (!CGameTriggerCondition::Init(pRef, pTrigger))
         return 0;
     CGameTriggerParam* pSign = m_mapParam[std::string("SIGN_SELECT", 0xB)];

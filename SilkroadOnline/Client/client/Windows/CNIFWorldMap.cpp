@@ -3072,8 +3072,7 @@ void CNIFWorldMap::LoadGuildMarks()
         const DWORD dwX = pFortress->anValue1C[2];
         const DWORD dwY = pFortress->anValue1C[3];
         pGroup->SetRegionId(MAKEWORD((BYTE)dwRegionX, (BYTE)dwRegionZ));
-        // BUG(CL-2030): the world z takes the region z column instead of the position.
-        pGroup->SetWorldPosition((float)dwX, 0.0f, (float)dwRegionZ);
+        pGroup->SetWorldPosition((float)dwX, 0.0f, (float)dwY);
         POINT ptMap;
         ptMap.x = dwX + kRegionPixels * (dwRegionX - nRegionLeft);
         ptMap.y = dwY + kRegionPixels * (nRegionTop - dwRegionZ);

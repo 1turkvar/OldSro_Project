@@ -13,6 +13,8 @@ std::map<int, PERF_COUNTER*> g_mapPerfCounter;
 
 bool PerfCounter_OpenQuery()
 {
+    if (g_hPerfQuery)
+        return true;
     return PdhOpenQueryA(NULL, 1, &g_hPerfQuery) == ERROR_SUCCESS;
 }
 
@@ -20,8 +22,11 @@ void PerfCounter_CloseAll()
 {
     if (g_hPerfQuery)
     {
-        // BUG(MM-001): the address of the handle is passed, so the query is never closed.
-        PdhCloseQuery((PDH_HQUERY)&g_hPerfQuery);
+        if (PdhCloseQuery(g_hPerfQuery) != ERROR_SUCCESS)
+        {
+            OutputDebugStringA("MachineManager: PdhCloseQuery failed.\n");
+            return;
+        }
         g_hPerfQuery = NULL;
     }
     for (std::map<int, PERF_COUNTER*>::iterator it = g_mapPerfCounter.begin();

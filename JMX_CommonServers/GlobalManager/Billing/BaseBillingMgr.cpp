@@ -95,26 +95,26 @@ void CBillingPacket::Write(const void* pData, WORD wSize)
     *m_pwSize = (WORD)(m_wWritePos - 4);
 }
 
+static void Billing_WriteText(CBillingPacket* pPacket, const char* psz, size_t nLength)
+{
+    const size_t nCapacity = sizeof(pPacket->m_abData);
+    if (pPacket->m_wWritePos + sizeof(WORD) > nCapacity)
+        throw 0;
+    const size_t nAvailable = nCapacity - pPacket->m_wWritePos - sizeof(WORD);
+    const WORD wLength = (WORD)(nLength < nAvailable ? nLength : nAvailable);
+    pPacket->Write(&wLength, sizeof(wLength));
+    if (wLength)
+        pPacket->Write(psz, wLength);
+}
+
 void CBillingPacket::WriteString(const char* psz)
 {
-    DWORD dwLen = psz ? (WORD)lstrlenA(psz) : 0;
-    // BUG(GM-019): the cut does not count the length word, so a cut text never fits.
-    if ((WORD)dwLen + m_wWritePos >= 4096)
-        dwLen = (WORD)(4095 - m_wWritePos);
-    Write(&dwLen, 2);
-    if ((WORD)dwLen)
-        Write(psz, (WORD)dwLen);
+    Billing_WriteText(this, psz, psz ? lstrlenA(psz) : 0);
 }
 
 void CBillingPacket::WriteString(const std::string& str)
 {
-    DWORD dwLen = (WORD)str.size();
-    // BUG(GM-019): as above.
-    if ((WORD)dwLen + m_wWritePos >= 4096)
-        dwLen = (WORD)(4095 - m_wWritePos);
-    Write(&dwLen, 2);
-    if ((WORD)dwLen)
-        Write(str.c_str(), (WORD)dwLen);
+    Billing_WriteText(this, str.c_str(), str.size());
 }
 
 // ---------------------------------------------------------------------------------------------

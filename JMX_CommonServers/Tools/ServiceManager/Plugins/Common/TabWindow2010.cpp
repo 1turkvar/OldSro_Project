@@ -8,7 +8,7 @@ using namespace ServerFramework;
 
 // 0x1000E730
 CTabWindow::CTabWindow()
-    : m_strFontFace("Arial", 5)
+    : m_hMemDC(NULL), m_hMemBitmap(NULL), m_strFontFace("Arial", 5)
 {
     m_pSelected = NULL;
     m_clrSelected = RGB(255, 255, 0);
@@ -20,6 +20,41 @@ CTabWindow::CTabWindow()
 // 0x1000E810
 CTabWindow::~CTabWindow()
 {
+    DeleteTabs();
+    if (m_hMemDC)
+        DeleteDC(m_hMemDC);
+    if (m_hMemBitmap)
+        DeleteObject(m_hMemBitmap);
+}
+
+static bool ResizeTabBuffer(HWND hWnd, HDC hMemDC, HBITMAP& hBitmap, int nRows)
+{
+    RECT rc;
+    if (!GetClientRect(hWnd, &rc))
+        return false;
+    const int nWidth = rc.right > 0 ? rc.right : 1;
+    const int nHeight = nRows * SMC_TAB_STRIP_HEIGHT;
+    BITMAP bitmap;
+    if (hBitmap && GetObject(hBitmap, sizeof(bitmap), &bitmap) &&
+        bitmap.bmWidth == nWidth && bitmap.bmHeight == nHeight)
+        return true;
+
+    HDC hDC = GetDC(hWnd);
+    if (!hDC)
+        return false;
+    HBITMAP hNew = CreateCompatibleBitmap(hDC, nWidth, nHeight);
+    ReleaseDC(hWnd, hDC);
+    if (!hNew)
+        return false;
+    if (!SelectObject(hMemDC, hNew))
+    {
+        DeleteObject(hNew);
+        return false;
+    }
+    if (hBitmap)
+        DeleteObject(hBitmap);
+    hBitmap = hNew;
+    return true;
 }
 
 // 0x1000E8B0 (the console's code)
@@ -33,16 +68,19 @@ bool CTabWindow::Create(HWND hParent, HINSTANCE hInstance)
     if (!CreateWin32Window(0, "SMCTabWindow", "SMCTabWindow", WS_CHILD | WS_VISIBLE, hParent,
                            hInstance, rc, NULL))
         return false;
+    m_hMemDC = CreateCompatibleDC(NULL);
+    if (!m_hMemDC || !ResizeTabBuffer(m_hWnd, m_hMemDC, m_hMemBitmap, m_nRows))
+    {
+        if (m_hMemDC)
+            DeleteDC(m_hMemDC);
+        m_hMemDC = NULL;
+        ::DestroyWindow(m_hWnd);
+        return false;
+    }
     InsertMsgHandler(WM_PAINT, &CTabWindow::OnPaint);
     InsertMsgHandler(WM_SIZE, &CTabWindow::OnSize);
     InsertMsgHandler(WM_LBUTTONDOWN, &CTabWindow::OnLButtonDown);
     InsertMsgHandler(WM_ERASEBKGND, &CTabWindow::OnEraseBkgnd);
-    HDC hDC = GetDC(m_hWnd);
-    m_hMemDC = CreateCompatibleDC(hDC);
-    m_hMemBitmap = CreateCompatibleBitmap(hDC, GetSystemMetrics(SM_CXFULLSCREEN),
-                                          SMC_TAB_STRIP_HEIGHT);
-    SelectObject(m_hMemDC, m_hMemBitmap);
-    ReleaseDC(m_hWnd, hDC);
     return true;
 }
 
@@ -95,15 +133,9 @@ void CTabWindow::MeasureTabs()
 // 0x1000F210
 void CTabWindow::LayoutTabs()
 {
-    // Measured with the memory DC that is replaced next.
     MeasureTabs();
-    HDC hDC = GetDC(m_hWnd);
-    // BUG(SMCSH-001): the previous memory DC and bitmap are lost (a GDI leak per layout).
-    m_hMemDC = CreateCompatibleDC(hDC);
-    m_hMemBitmap = CreateCompatibleBitmap(hDC, GetSystemMetrics(SM_CXFULLSCREEN),
-                                          m_nRows * SMC_TAB_STRIP_HEIGHT);
-    SelectObject(m_hMemDC, m_hMemBitmap);
-    ReleaseDC(m_hWnd, hDC);
+    if (!ResizeTabBuffer(m_hWnd, m_hMemDC, m_hMemBitmap, m_nRows))
+        return;
 
     RECT rc;
     GetClientRect(&rc);

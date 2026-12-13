@@ -280,6 +280,11 @@ void CEFUpdater::AgeElementsLoop()
     {
         pElement->m_nFrame += m_pEffect->m_nFrameStep;
         int nLife = GetElementLife(pElement);
+        if (nLife <= 0)
+        {
+            pElement->QueueRetirement();
+            continue;
+        }
         if (pElement->m_nFrame >= nLife)
             pElement->m_nFrame %= nLife;
     }

@@ -164,7 +164,7 @@ public:
 
     // sub_451D20
     void Write(const void* pData, WORD wSize);
-    // sub_451D80: WORD length and text (cut at 4095 bytes of packet).
+    // sub_451D80: reserve the WORD length before fitting the text to the packet.
     void WriteString(const char* psz);
     // sub_451DF0
     void WriteString(const std::string& str);

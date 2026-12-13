@@ -81,14 +81,15 @@ void CSiegeFortressMgr::OnMsg_385F(CMsg* pMsg)
             *pMsg >> dw1;
             *pMsg >> w2;
             CMsg* pRelay = g_pBSNet->AllocMsg(FALSE);
+            if (!pRelay)
+                break;
             pRelay->SetOpcode(OP_SIEGE_FORTRESS);
             pRelay->WriteBytes(&byType, 1);
             pRelay->WriteBytes(&dw1, 4);
             pRelay->WriteBytes(&w2, 2);
             if (!g_pMainProcess)
                 BSAssertFail();
-            // BUG(SM-160): the received message is broadcast; the relay built above leaks.
-            CMainProcess::BroadcastToGameServers(pMsg, 0);
+            CMainProcess::BroadcastToGameServers(pRelay, 0);
         }
         break;
 
@@ -105,6 +106,8 @@ void CSiegeFortressMgr::OnMsg_385F(CMsg* pMsg)
             if (by2 == 2 && dwOldGuildID != dwNewGuildID)
                 CGuildManager::ResetSiegeAuthority(dwNewGuildID);
             CMsg* pRelay = g_pBSNet->AllocMsg(FALSE);
+            if (!pRelay)
+                break;
             pRelay->SetOpcode(OP_SIEGE_FORTRESS);
             pRelay->WriteBytes(&byType, 1);
             pRelay->WriteBytes(&dw1, 4);
@@ -125,6 +128,8 @@ void CSiegeFortressMgr::OnMsg_385F(CMsg* pMsg)
             *pMsg >> dw2;
             *pMsg >> by3;
             CMsg* pRelay = g_pBSNet->AllocMsg(FALSE);
+            if (!pRelay)
+                break;
             pRelay->SetOpcode(OP_SIEGE_FORTRESS);
             pRelay->WriteBytes(&byType, 1);
             pRelay->WriteBytes(&dw1, 4);
@@ -132,8 +137,7 @@ void CSiegeFortressMgr::OnMsg_385F(CMsg* pMsg)
             pRelay->WriteBytes(&by3, 1);
             if (!g_pMainProcess)
                 BSAssertFail();
-            // BUG(SM-160): as above.
-            CMainProcess::BroadcastToGameServers(pMsg, 0);
+            CMainProcess::BroadcastToGameServers(pRelay, 0);
         }
         break;
 

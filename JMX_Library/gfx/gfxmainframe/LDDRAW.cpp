@@ -31,18 +31,18 @@ BOOL CLDDRAW::Release()
     return ReleaseDirectDraw();
 }
 
-// 0xBAC140. BUG(CL-0930): m_pDD is cleared before its Release, so the DirectDraw object is never
-// released and the function always returns TRUE.
+// 0xBAC140
 BOOL CLDDRAW::ReleaseDirectDraw()
 {
     if (m_pDD)
         m_pDD->SetCooperativeLevel(m_hWnd, DDSCL_NORMAL);
+    LPDIRECTDRAW7 pDD = m_pDD;
     m_pDD = NULL;
     if (m_pPrimary)
         m_pPrimary->Release();
     m_pBackBuffer = NULL;
     m_pPrimary = NULL;
-    if (m_pDD && m_pDD->Release() > 0)
+    if (pDD && pDD->Release() > 0)
         return FALSE;
     return TRUE;
 }

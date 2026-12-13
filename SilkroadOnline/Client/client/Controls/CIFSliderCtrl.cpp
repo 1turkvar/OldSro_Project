@@ -194,6 +194,8 @@ void CIFSliderCtrl::Increment()
 // 0x659A90
 void CIFSliderCtrl::UpdateThumbDrag()
 {
+    if ( m_nStep <= 0 || m_nTrackLength <= 0 || m_nRange <= 0 )
+        return;
     int nMouseY = g_pControler->m_nMouseY;
     int nMouseX = g_pControler->m_nMouseX;
     RECT rcSlider;   // {x, y, cx, cy}
@@ -225,11 +227,10 @@ void CIFSliderCtrl::UpdateThumbDrag()
         rcThumb.top = nTarget;
     m_pThumb->MoveTo(rcThumb.left, rcThumb.top);
 
-    // BUG(CL-1302): the step count is rounded (+0.5) but never truncated before it is multiplied back
-    // by the step, so the value is not snapped to the step and comes out half a step high.
-    float fStep = (float)m_nStep;
-    float fSteps = (float)((double)m_nThumbOffset / (double)m_nTrackLength * (double)m_nRange / fStep + 0.5);
-    SetPos((int)(fStep * fSteps + (double)m_nMin), TRUE);
+    const double fValue = (double)m_nThumbOffset * m_nRange / m_nTrackLength;
+    const int nSteps = (int)(fValue / m_nStep + 0.5);
+    const __int64 nPos = (__int64)m_nMin + (__int64)nSteps * m_nStep;
+    SetPos(m_nThumbOffset == m_nTrackLength || nPos > m_nMax ? m_nMax : (int)nPos, TRUE);
 }
 
 // 0x659620

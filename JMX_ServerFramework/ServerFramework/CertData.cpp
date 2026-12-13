@@ -73,6 +73,8 @@ bool CertData_BuildPrivilegedIPMaps(CertDataGroupList* pGroups, CertDataSettingL
          it != g_pCertDataGroupList->end(); ++it)
     {
         CERT_DATA_GROUP* pGroup = *it;
+        if (g_hmapPrivIP.find(pGroup->byID) != g_hmapPrivIP.end())
+            continue;
         PrivIPSet* pSet = new PrivIPSet;
         for (CertDataGroupIPList::iterator itIP = pGroupIPs->begin(); itIP != pGroupIPs->end();
              ++itIP)
@@ -85,7 +87,6 @@ bool CertData_BuildPrivilegedIPMaps(CertDataGroupList* pGroups, CertDataSettingL
                 BSAssertFail();
             pSet->insert(dwIP);
         }
-        // BUG(FWDATA-003): a second group with the same ID is not inserted; its set leaks.
         g_hmapPrivIP.insert(std::make_pair(pGroup->byID, pSet));
     }
 

@@ -1,3 +1,4 @@
+#include <memory>
 #include "SR_GameServer/MakeStuff.h"
 
 #include <string>
@@ -116,21 +117,17 @@ inline MakeStuffStacks& GetRondoStacks(CGObjPC* pPC)
 }
 
 // sub_50C3B0 (vector in eax, value in edi): push_back of a new'd entry.
-inline void AddEntry(CGObjPC* pPC, PC_MAKESTUFF_ENTRY* pEntry)
+inline WORD AddEntry(CGObjPC* pPC, CGItem* pItem, BYTE bySlot)
 {
-    GetItems(pPC).push_back(pEntry);
-}
-
-inline PC_MAKESTUFF_ENTRY* NewEntry()
-{
-    PC_MAKESTUFF_ENTRY* pEntry = (PC_MAKESTUFF_ENTRY*)operator new(sizeof(PC_MAKESTUFF_ENTRY));
-    if (pEntry)
-    {
-        pEntry->dw4 = 0;
-        pEntry->dw8 = 0;
-        pEntry->dwSlot = 0xFF;
-    }
-    return pEntry;
+    std::auto_ptr<PC_MAKESTUFF_ENTRY> pEntry(new PC_MAKESTUFF_ENTRY);
+    if (!pEntry.get())
+        return MAKESTUFF_ERR_ITEM;
+    pEntry->dwSlot = bySlot;
+    pEntry->dw4 = (DWORD)pItem;
+    pEntry->dw8 = pItem->GetStockCount();
+    GetItems(pPC).push_back(pEntry.get());
+    pEntry.release();
+    return 1;
 }
 
 // BUG(GS-812): the make-stuff objects are freed without a destructor (j__free); the names of
@@ -311,16 +308,10 @@ WORD CMakeStuff_ResolveMaterial::AddItem(CGItem* pItem, BYTE bySlot)
 {
     if (!pItem)
         return MAKESTUFF_ERR_ITEM;
-    PC_MAKESTUFF_ENTRY* pEntry = NewEntry();
     WORD wTypeID;
-    // BUG(GS-810): the new entry leaks when the item is no 3-3-11-4.
     if (!RefTypeID_Is_3_3_11_4(((CGObj*)pItem)->GetTID(&wTypeID)))
         return MAKESTUFF_ERR_ITEM;
-    pEntry->dwSlot = bySlot;
-    pEntry->dw4 = (DWORD)pItem;
-    pEntry->dw8 = pItem->GetStockCount();
-    AddEntry(m_pPC, pEntry);
-    return 1;
+    return AddEntry(m_pPC, pItem, bySlot);
 }
 
 WORD CMakeStuff_ResolveMaterial::Prepare()
@@ -521,9 +512,7 @@ WORD CMakeStuff_Compound::AddItem(CGItem* pItem, BYTE bySlot)
     if (!pItem)
         return MAKESTUFF_ERR_ITEM;
     BOOL bRecipe = FALSE;
-    PC_MAKESTUFF_ENTRY* pEntry = NewEntry();
     WORD wTypeID;
-    // BUG(GS-810): the new entry leaks on every refusal.
     if (RefTID_Is_3_3_11_3(*((CGObj*)pItem)->GetTID(&wTypeID)))
     {
         if (GetItems(m_pPC).size())
@@ -539,11 +528,7 @@ WORD CMakeStuff_Compound::AddItem(CGItem* pItem, BYTE bySlot)
     {
         return MAKESTUFF_ERR_ITEM;
     }
-    pEntry->dwSlot = bySlot;
-    pEntry->dw4 = (DWORD)pItem;
-    pEntry->dw8 = pItem->GetStockCount();
-    AddEntry(m_pPC, pEntry);
-    return 1;
+    return AddEntry(m_pPC, pItem, bySlot);
 }
 
 // 0x506380 (ReturnConst_1_2, the Slot05 body of the enchant classes).

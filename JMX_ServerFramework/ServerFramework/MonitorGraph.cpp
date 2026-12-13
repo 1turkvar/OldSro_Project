@@ -67,7 +67,7 @@ static void MonitorGraph_DumpMsgPool(IBSNet* pNet)
 
 void MonitorGraph_StartUpdateThread()
 {
-    if (!g_pServerFrameWindow)
+    if (!g_pServerFrameWindow || s_hUpdateThread)
         return;
     g_pMonitorGraphView = ServerFrameWindow_GetMonitorView();
 #ifdef JMX_FRAMEWORK_2011
@@ -75,21 +75,30 @@ void MonitorGraph_StartUpdateThread()
     MonitorGraph_ReadMsgDumpConfig();
 #endif
     s_hStopEvent = CreateEventA(NULL, FALSE, FALSE, NULL);
+    if (!s_hStopEvent)
+        return;
     DWORD dwThreadID;
     s_hUpdateThread = CreateThread(NULL, 0, MonitorGraph_UpdateThreadProc, NULL, 0,
                                    &dwThreadID);
+    if (!s_hUpdateThread)
+    {
+        CloseHandle(s_hStopEvent);
+        s_hStopEvent = NULL;
+    }
 }
 
 void MonitorGraph_StopUpdateThreadAndFreeCounters()
 {
-    // BUG(FWUTIL-005): the thread handle is never closed and the event handle is kept after
-    // CloseHandle.
-    if (s_hStopEvent)
+    if (s_hUpdateThread)
     {
-        SetEvent(s_hStopEvent);
-        WaitForSingleObject(s_hUpdateThread, INFINITE);
+        if (!SetEvent(s_hStopEvent) || WaitForSingleObject(s_hUpdateThread, INFINITE) != WAIT_OBJECT_0)
+            return;
+        CloseHandle(s_hUpdateThread);
+        s_hUpdateThread = NULL;
         CloseHandle(s_hStopEvent);
+        s_hStopEvent = NULL;
     }
+    g_pMonitorGraphView = NULL;
     for (CounterMap::iterator it = s_mapCounter.begin(); it != s_mapCounter.end(); ++it)
         delete it->second;
     s_mapCounter.clear();

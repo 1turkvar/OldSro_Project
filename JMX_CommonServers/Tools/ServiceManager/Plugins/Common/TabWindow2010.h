@@ -23,18 +23,17 @@ class CTabWindow : public ServerFramework::CWindowBase
 public:
     // 0x1000E730
     CTabWindow();
-    // 0x1000E810 (deleting 0x1000E7F0): the tab items are not freed.
+    // 0x1000E810 (deleting 0x1000E7F0): releases tabs and drawing resources.
     virtual ~CTabWindow();
 
     // 0x1000E8B0: the window "SMCTabWindow" (child of hParent), its handlers and a memory DC of
-    // the screen width and one row.
+    // the client width and one row.
     bool Create(HWND hParent, HINSTANCE hInstance);
     // 0x1000EFF0: a tab for the window (which becomes a child of the tab window); no tab is
     // selected afterwards.
     bool AddTab(const char* pszName, HWND hWnd);
-    // 0x1000F210: measures the headers, makes a new memory DC of m_nRows rows, moves every page
+    // 0x1000F210: measures the headers, resizes the tab bitmap, moves every page
     // below the rows and shows only the selected one.
-    // BUG(SMCSH-001): the previous memory DC and bitmap are not deleted.
     void LayoutTabs();
     // 0x1000E9B0: the header rectangle of every tab (text width + 12, wrapping to a new row
     // when it does not fit in the client width) and the number of rows.

@@ -27,7 +27,7 @@ class CAIHive;
 struct AI_HIVE_SLOT;
 }
 
-// The parameters of a condition by ValueCodeName128 (the values are not deleted by Clear).
+// The parameters of a condition by ValueCodeName128 (owned by the condition).
 typedef std::map<std::string, CGameTriggerParam*> GameTriggerParamMap;
 
 // What a condition result leads to (OnTrue / OnFalse of the row).
@@ -47,7 +47,7 @@ public:
     // CGameTriggerCondition::dtor (0x67D580): Clear (directly), the map, the string, the base.
     virtual ~CGameTriggerCondition();                                       // 0
     // CGameTriggerCondition::vf01 (0x67D620): the base's Clear, the sequence, the results, the
-    // group name, the map nodes (BUG(GS-2314): the parameters are not deleted) and the
+    // group name, the parameter copies and the
     // trigger.
     virtual void Clear();                                                   // 1
     // Slot 3: the test of the condition for the event of the type (its three bytes TID1 ..
@@ -187,8 +187,7 @@ public:
     virtual DWORD Test(const DWORD* pdwType, CGameEventArg* pArg);          // 3
     // CGameTriggerCondition_MONSTER_KILL::vf04 (0x691A90): the release to the pool.
     virtual void Release();                                                 // 4
-    // CGameTriggerCondition_MONSTER_KILL::vf05 (0x690670): the base's set-up runs twice
-    // (BUG(GS-2712)), then the reference object of the code name MONSTER_SELECT
+    // CGameTriggerCondition_MONSTER_KILL::vf05 (0x690670): the base's set-up, then the reference object of the code name MONSTER_SELECT
     // (GameReferenceData_FindObjByCodeName) gives m_dwRefObjID. 0 (asserted for a missing
     // parameter or no STRING) on failure.
     virtual int Init(const RefTriggerCondition* pRef, CGameTrigger* pTrigger); // 5
@@ -268,8 +267,8 @@ public:
     virtual DWORD Test(const DWORD* pdwType, CGameEventArg* pArg);          // 3
     // CGameTriggerCondition_MONSTER_RARITY_KILL::vf04 (0x691B30): the release to the pool.
     virtual void Release();                                                 // 4
-    // CGameTriggerCondition_MONSTER_RARITY_KILL::vf05 (0x690CD0, chunk 111): the base's set-up
-    // twice (BUG(GS-3413)), then NUM_INPUT as the rarity (missing / not INT32: asserted, 0).
+    // CGameTriggerCondition_MONSTER_RARITY_KILL::vf05 (0x690CD0, chunk 111): the base's set-up,
+    // then NUM_INPUT as the rarity (missing / not INT32: asserted, 0).
     virtual int Init(const RefTriggerCondition* pRef, CGameTrigger* pTrigger); // 5
     void ResetForPool() { Clear(); }
 
@@ -305,8 +304,8 @@ public:
     virtual DWORD Test(const DWORD* pdwType, CGameEventArg* pArg);          // 3
     // CGameTriggerCondition_MONSTER_LEVEL_KILL::vf04 (0x691B80): the release to the pool.
     virtual void Release();                                                 // 4
-    // CGameTriggerCondition_MONSTER_LEVEL_KILL::vf05 (0x690F90, chunk 111): the base's set-up
-    // twice (BUG(GS-3413)), then SIGN_SELECT and NUM_INPUT.
+    // CGameTriggerCondition_MONSTER_LEVEL_KILL::vf05 (0x690F90, chunk 111): the base's set-up,
+    // then SIGN_SELECT and NUM_INPUT.
     virtual int Init(const RefTriggerCondition* pRef, CGameTrigger* pTrigger); // 5
     void ResetForPool() { Clear(); }
 

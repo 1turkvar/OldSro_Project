@@ -22,6 +22,7 @@ BYTE CClientNetBase<TData, TShared>::Start(DWORD dwStartMode, DWORD dwTaskParam,
                                            WORD wPort, const char* pszClientPath, DWORD,
                                            DWORD bUseMsgQueue)
 {
+    g_pClientNetData->m_bUseMsgQueue = bUseMsgQueue;
     g_pClientNetData->m_bConnecting = 1;
 
     if (!g_pBSNet)
@@ -120,7 +121,6 @@ BYTE CClientNetBase<TData, TShared>::Start(DWORD dwStartMode, DWORD dwTaskParam,
         g_ClientNetShared.byTotalPercent = 0;
         g_ClientNetShared.pCurrentFile = NULL;
         g_ClientNetShared.byFilePercent = 0;
-        g_pClientNetData->m_bUseMsgQueue = bUseMsgQueue;
         return CLIENTNET_START_OK;
     }
 
