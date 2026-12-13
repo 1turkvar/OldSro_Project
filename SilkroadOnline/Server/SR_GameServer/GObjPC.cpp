@@ -9741,9 +9741,9 @@ WORD CGObjPC::StartGoriExchange(WORD op, BYTE slot, DWORD source, DWORD target)
         return 5;
     RefObjItem* from = (RefObjItem*)rec->m_pRefObj;
     const bool coupon = op == Gori::Coupon;
-    if (!from || (!coupon && op != Gori::Equipment)) return 5;
+    if (!from || item->m_dwItemLock || (!coupon && op != Gori::Equipment)) return 5;
     if (coupon && (rec->Data < 1 || rec->Data > from->MaxStack ||
-        !(InstanceItem_IsTypeID(from->TypeID,3,9) || InstanceItem_IsTypeID(from->TypeID,3,3,16))))
+        !Gori::CouponSource(from->TypeID)))
         return 5;
     if (coupon && !target)
     {
@@ -9786,7 +9786,9 @@ WORD CGObjPC::StartGoriExchange(WORD op, BYTE slot, DWORD source, DWORD target)
     }
     else
     {
-        if (!InstanceItem_IsTypeID(from->TypeID, 1) || from->Rarity != to->Rarity ||
+        if (!Gori::EquipmentPair(from->TypeID,to->TypeID) || !item->CanTrade() ||
+            !item->CanRepair() || from->Country != to->Country ||
+            from->ReqGender != to->ReqGender || from->Rarity != to->Rarity ||
             from->ItemClass != to->ItemClass || !Gori::Fee(from->Price, fee)) return 5;
         std::string name;
         int i;

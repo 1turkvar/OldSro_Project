@@ -57,6 +57,7 @@
 #include "CIFTimeDrivenWnd.h"                    // the timed message box
 #include "CIFGameGuide.h"                       // the game guide (32): SetSidePanelState
 #include "CIFGuildNotifyWrite.h"                 // the notice editor (47)
+#include "CIFGori.h"
 #include "CIFQuestReward.h"                      // the quest reward window (38)
 #include "CIFDelayGaugeBoard.h"
 #include "CIFTargetWindow.h"                     // the target window (16)
@@ -3743,6 +3744,11 @@ void CGInterface::HandleEscape()
     if ( !GetNewItemMallWnd() && m_msgBoxManager.HasMessageBox(MSGBOX_TYPE_30) )
     {
         m_msgBoxManager.CloseMessageBox(MSGBOX_TYPE_30);
+        return;
+    }
+    if (CIFGori* gori = CIFGori::Active())
+    {
+        gori->CloseWindow();
         return;
     }
     const bool bEnchantOpen = CUIWindowSwitch::Instance().bOldEnchant

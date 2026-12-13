@@ -99,13 +99,13 @@ char CIFGori::OnCreate(int param)
     const char* button = "interface\\ifcommon\\com_button.ddj";
     if (!Child(&g_CIFNormalTileRuntimeClass,20,10,39,284,157,"interface\\ifcommon\\bg_tile\\com_bg_tile_b.ddj") ||
         !Child(&g_CIFFrameRuntimeClass,21,8,36,288,164,"interface\\option\\opt_inner_box_") ||
-        !Child(&g_CIFStaticRuntimeClass,22,22,51,48,48,"interface\\messagebox\\msgbox_itemwindow.ddj") ||
+        !Child(&g_CIFStaticRuntimeClass,22,22,55,48,48,"interface\\messagebox\\msgbox_itemwindow.ddj") ||
         !Child(&g_CIFStretchWndRuntimeClass,23,81,50,201,96,box) ||
         !Child(&g_CIFStretchWndRuntimeClass,24,129,161,120,22,box) ||
         !Child(&g_CIFStaticRuntimeClass,25,108,161,20,20,"interface\\ifcommon\\com_moneybutton.ddj"))
         return 0;
     CIFWnd* title = Child(&g_CIFBarWndRuntimeClass,26,85,54,177,22,"interface\\ifcommon\\com_bar01_");
-    slot = static_cast<CIFSlotWithHelp*>(Child(&g_CIFSlotWithHelpRuntimeClass,9,30,59,32,32,NULL));
+    slot = static_cast<CIFSlotWithHelp*>(Child(&g_CIFSlotWithHelpRuntimeClass,9,30,63,32,32,NULL));
     preview = static_cast<CIFSlotWithHelp*>(Child(&g_CIFSlotWithHelpRuntimeClass,15,255,78,1,1,NULL));
     list = static_cast<CIFListCtrl*>(Child(&g_CIFListCtrlRuntimeClass,10,91,78,163,63,NULL));
     scroll = static_cast<CIFVerticalScroll*>(Child(&g_CIFVerticalScrollRuntimeClass,11,263,94,15,15,NULL));
@@ -114,6 +114,8 @@ char CIFGori::OnCreate(int param)
     CIFButton* cancel = static_cast<CIFButton*>(Child(&g_CIFButtonRuntimeClass,13,157,209,110,22,button));
     if (!preview || !title || !slot || !list || !scroll || !cost || !exchange || !cancel) return 0;
     cost->SetLayoutValue2(1);
+    exchange->SetLayoutValue2(1);
+    cancel->SetLayoutValue2(1);
     title->SetText(Text(L"UIO_CTL_SELECT"));
     cancel->SetText(Text(L"UIIT_CTL_CANCEL"));
     exchange->SetText(Text(L"UIIT_STT_EXCHANGE"));
@@ -191,6 +193,7 @@ char CIFGori::CloseWindow()
 {
     Reset();
     SetVisible(0);
+    g_pCGInterface->OnWndToggled(this);
     return 1;
 }
 void CIFGori::OnCancel() { CloseWindow(); }
@@ -277,7 +280,7 @@ char CIFGori::DefaultReject(CGWnd* from,int,int)
     }
     if (coupon)
     {
-        if (!item->GetOverlapCount() || item->GetOverlapCount()>65535)
+        if (!Gori::CouponSource(rec->wTypeBits) || !item->GetOverlapCount() || item->GetOverlapCount()>65535)
         {
             g_pCGInterface->ShowSystemMessageByType(0,Text(L"UIIT_STT_ITEM_CHANGE_ERROR"));
             return 1;
@@ -287,6 +290,12 @@ char CIFGori::DefaultReject(CGWnd* from,int,int)
         slot->SetSlotObjectFromValue(item);
         pending = g_InterfaceNetSender.SendGori(Gori::Coupon,npcId,(BYTE)(i+13),sourceId,0);
         if (!pending) Reset();
+        return 1;
+    }
+    if (!Gori::EquipmentSource(rec->wTypeBits) || !rec->byCanTrade ||
+        !rec->byCanRepair || !item->IsRepairable())
+    {
+        g_pCGInterface->ShowSystemMessageByType(0,Text(L"UIIT_STT_CHARGE_GOLD_APPRAISAL_GEMSTONE_ERROR"));
         return 1;
     }
     std::string code(rec->strCodeName.begin(),rec->strCodeName.end());
@@ -300,7 +309,9 @@ char CIFGori::DefaultReject(CGWnd* from,int,int)
         DWORD id = g_GlobalDataManager.GetItemIdByWideName(name.c_str());
         CItemData* data = id ? g_GlobalDataManager.FindItemDataOnDemand(id) : NULL;
         SItemRecord* result = data ? data->GetRecord() : NULL;
-        if (!result || result->dwRarity != rec->dwRarity) continue;
+        if (!result || !Gori::EquipmentPair(rec->wTypeBits,result->wTypeBits) ||
+            result->byCountry != rec->byCountry || result->dwExt1C4 != rec->dwExt1C4 ||
+            result->byExt1D0 != rec->byExt1D0 || result->dwRarity != rec->dwRarity) continue;
         std::wstring text(label,label+strlen(label));
         list->AddItem(-1,LWString(text.c_str()),id,0);
         ++count;

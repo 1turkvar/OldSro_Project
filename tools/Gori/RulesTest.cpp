@@ -2,8 +2,34 @@
 #include <assert.h>
 #include <stdio.h>
 
+static unsigned short Item(int tid2, int tid3, int tid4)
+{
+    return (unsigned short)(12 | (tid2<<5) | (tid3<<7) | (tid4<<11));
+}
+
 int main()
 {
+    const unsigned short sword = Item(1,6,2), blade = Item(1,6,3);
+    const unsigned short heavy = Item(1,11,3), robe = Item(1,9,3);
+    assert(Gori::EquipmentPair(sword,blade));
+    assert(Gori::EquipmentPair(heavy,robe));
+    assert(!Gori::EquipmentPair(heavy,Item(1,9,2)));
+    assert(!Gori::EquipmentPair(heavy,Item(1,2,3)));
+    assert(!Gori::EquipmentPair(heavy,sword));
+    assert(!Gori::EquipmentPair(sword,sword));
+    assert(!Gori::EquipmentSource(Item(1,6,16)));
+    assert(!Gori::EquipmentSource(Item(1,4,2)));
+    assert(!Gori::EquipmentSource(Item(1,5,3)));
+    assert(!Gori::EquipmentSource(Item(1,12,2)));
+    assert(!Gori::EquipmentSource(Item(2,1,1)));
+    assert(Gori::CouponSource(Item(3,9,0)));
+    assert(Gori::CouponSource(Item(3,3,16)));
+    assert(!Gori::CouponSource(Item(3,14,2)));
+    assert(!Gori::CouponSource(Item(3,12,8)));
+    assert(!Gori::CouponSource(Item(3,9,1)));
+    for (unsigned int type=0;type<=65535;++type)
+        assert(!(Gori::CouponSource((unsigned short)type) && Gori::EquipmentSource((unsigned short)type)));
+    puts("PASS Gori type separation, TradeGift, local coupon, WIN/LOSE, slot, shield, fortress");
     unsigned long amount = 0;
     assert(Gori::Fee(5185000,amount));
     assert(amount == 51850 * Gori::EquipmentPricePercent);

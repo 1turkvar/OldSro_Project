@@ -33,6 +33,31 @@ namespace Gori
         value = (unsigned long)gold;
         return true;
     }
+    // Both local builds use the same packed 16-bit STypeID.
+    // Native TradeGift or local event coupon. SQL still has to enable the exact ID.
+    inline bool CouponSource(unsigned short type)
+    {
+        if ((type & 0x7E) != 0x6C) return false;
+        const int group = (type >> 7) & 15, kind = type >> 11;
+        return (group == 3 && kind == 16) || (group == 9 && kind == 0);
+    }
+
+    inline bool EquipmentSource(unsigned short type)
+    {
+        if ((type & 0x7E) != 0x2C) return false;
+        const int group = (type >> 7) & 15;
+        return (group == 6 && (type >> 11) != 16) ||
+               (group >= 1 && group <= 3) || (group >= 9 && group <= 11);
+    }
+
+    inline bool EquipmentPair(unsigned short from, unsigned short to)
+    {
+        if (!EquipmentSource(from) || !EquipmentSource(to)) return false;
+        const int a = (from >> 7) & 15, b = (to >> 7) & 15;
+        if (a == 6 || b == 6) return a == b && (from >> 11) != (to >> 11);
+        return a != b && (a <= 3) == (b <= 3) && (from >> 11) == (to >> 11);
+    }
+
     // Replace only a complete weapon/armour family. Keep race, sex, part, grade and rarity.
     inline const char* Choice(const std::string& code, int index, std::string& dest)
     {

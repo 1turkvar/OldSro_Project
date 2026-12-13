@@ -189,6 +189,488 @@ index 6adf781e267a883f92af9a4058c854ca2cfa297e..33aeb92260a32364424e267f1e1ad5f7
      void OnGachaPlayResult(CMsgStreamBuffer* pMsg);
      // 0x88D750 [0xB258]: result 1 the donated guild points (system message), 2 an error (16).
      void OnGuildPointsDonated(CMsgStreamBuffer* pMsg);
+diff --git a/SilkroadOnline/Client/client/Windows/CGInterface.cpp b/SilkroadOnline/Client/client/Windows/CGInterface.cpp
+index 55a9e437700563f5953ee4b5ea25a2ec132bb98c..021427e6aea8e92b10eddf0dcfe451fa14524146 100644
+--- a/SilkroadOnline/Client/client/Windows/CGInterface.cpp
++++ b/SilkroadOnline/Client/client/Windows/CGInterface.cpp
+@@ -57,6 +57,7 @@
+ #include "CIFTimeDrivenWnd.h"                    // the timed message box
+ #include "CIFGameGuide.h"                       // the game guide (32): SetSidePanelState
+ #include "CIFGuildNotifyWrite.h"                 // the notice editor (47)
++#include "CIFGori.h"
+ #include "CIFQuestReward.h"                      // the quest reward window (38)
+ #include "CIFDelayGaugeBoard.h"
+ #include "CIFTargetWindow.h"                     // the target window (16)
+@@ -3745,6 +3746,11 @@ void CGInterface::HandleEscape()
+         m_msgBoxManager.CloseMessageBox(MSGBOX_TYPE_30);
+         return;
+     }
++    if (CIFGori* gori = CIFGori::Active())
++    {
++        gori->CloseWindow();
++        return;
++    }
+     const bool bEnchantOpen = CUIWindowSwitch::Instance().bOldEnchant
+         ? (GetChildById(37) != NULL && GetChildById(37)->IsVisible())
+         : (g_NInterfaceResource.GetInterface(NIF_ENCHANT) != NULL);
+diff --git a/SilkroadOnline/Client/client/Windows/CIFGori.cpp b/SilkroadOnline/Client/client/Windows/CIFGori.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..5cf55f36b9255d4e8a05c74327cebfbf42d2ce77
+--- /dev/null
++++ b/SilkroadOnline/Client/client/Windows/CIFGori.cpp
+@@ -0,0 +1,405 @@
++#include "CIFGori.h"
++#include "CIFNormalTile.h"
++#include "CIFStretchWnd.h"
++#include "CIFBarWnd.h"
++#include "CIFHelperBubbleWindow.h"
++#include "../../../GoriExchange.h"
++#include "CIFListCtrl.h"
++#include "CIFVerticalScroll.h"
++#include "CIFButton.h"
++#include "CIFSlotWithHelp.h"
++#include "CIFMainPopup.h"
++#include "CIFInventory.h"
++#include "CGInterface.h"
++#include "CGFXMainFrame.h"
++#include "CSOItem.h"
++#include "CGlobalDataManager.h"
++#include "Data/CItemData.h"
++#include "CTextStringManager.h"
++#include "CInterfaceNetSender.h"
++#include "SGWndRuntimeClass.h"
++#include "EngineCommon/MemPoolManager.h"
++#include <new>
++
++SGWndRuntimeClass g_CIFGoriRuntimeClass("CIFGori", CIFGori::CreateObject, CIFGori::DestroyObject,
++    &g_CIFMainFrameRuntimeClass, sizeof(CIFGori), 0);
++BEGIN_MSGMAP(CIFGori, CIFMainFrame)
++    MSGMAP_ENTRY(2,0x806D,10,10,MSGSIG_V_MESSAGE_HWND,CIFGori::OnSelect)
++    MSGMAP_ENTRY(1,0,12,12,MSGSIG_V,CIFGori::OnExchange)
++    MSGMAP_ENTRY(1,0,13,13,MSGSIG_V,CIFGori::OnCancel)
++END_MSGMAP()
++
++namespace
++{
++    enum { GoriWnd = 1761 };
++    const wchar_t* Text(const wchar_t* key) { return g_TextStringManager.GetText(key)->c_str(); }
++    CIFInventory* Inventory()
++    {
++        CIFMainPopup* popup = g_pCGInterface->GetMainPopup();
++        return popup ? popup->GetInventory() : NULL;
++    }
++}
++
++CIFGori* CIFGori::CreateObject()
++{
++    void* mem = MemCacheAlloc(sizeof(CIFGori));
++    return mem ? new(mem) CIFGori() : NULL;
++}
++void CIFGori::DestroyObject(CIFGori* w)
++{
++    if (w) { w->~CIFGori(); MemCacheFree(w); }
++}
++void* CIFGori::GetClassMetadataAddress() { return &g_CIFGoriRuntimeClass; }
++int CIFGori::GetClassMetadataValue() { return (int)g_CIFGoriRuntimeClass.pParent; }
++void* CIFGori::GetSharedDispatchMetadata() { return &g_CIFGoriMessageMap; }
++
++CIFWnd* CIFGori::Child(SGWndRuntimeClass* type,int id,int x,int y,int w,int h,const char* tex)
++{
++    RECT rc = {x,y,w,h};
++    CIFWnd* child = static_cast<CIFWnd*>(CGWnd::CreateWnd(this,type,&rc,id,0));
++    if (child)
++    {
++        child->SetFontHandle(g_pMainFrame->GetFontHandle(0));
++        child->SetLayoutValue1(1);
++        child->SetLayoutValue2(0);
++        if (type == &g_CIFStretchWndRuntimeClass)
++        {
++            // The six-piece skin rotates the two side textures for top and bottom.
++            CIFStretchWnd* frame = static_cast<CIFStretchWnd*>(child);
++            frame->LoadFrameTextures(LString(tex));
++            frame->VirtualHook47(0);
++            frame->VirtualHook40();
++            frame->m_dwBackColor = 0xFF000000;
++        }
++        else if (tex)
++        {
++            child->SetPrimaryTextureName(LString(tex),0,0);
++            if (type == &g_CIFNormalTileRuntimeClass)
++            {
++                // NormalTile divides by the texture size when drawing the background.
++                CIFNormalTile* bg = static_cast<CIFNormalTile*>(child);
++                const SIZE& size = bg->m_aEdgeSize[CIFTileWnd::EDGE_LEFT];
++                if (!bg->m_apEdgeTex[CIFTileWnd::EDGE_LEFT] || size.cx <= 0 || size.cy <= 0)
++                {
++                    bg->SetVisible(0);
++                    return child;
++                }
++            }
++            child->RebuildGeometry();
++        }
++    }
++    return child;
++}
++
++char CIFGori::OnCreate(int param)
++{
++    if (!CIFMainFrame::OnCreate(param)) return 0;
++    SetPrimaryTextureName(LString("interface\\frame\\mframe_wnd_"),0,0);
++    const char* box = "interface\\ifcommon\\com_blacksquare_";
++    const char* button = "interface\\ifcommon\\com_button.ddj";
++    if (!Child(&g_CIFNormalTileRuntimeClass,20,10,39,284,157,"interface\\ifcommon\\bg_tile\\com_bg_tile_b.ddj") ||
++        !Child(&g_CIFFrameRuntimeClass,21,8,36,288,164,"interface\\option\\opt_inner_box_") ||
++        !Child(&g_CIFStaticRuntimeClass,22,22,55,48,48,"interface\\messagebox\\msgbox_itemwindow.ddj") ||
++        !Child(&g_CIFStretchWndRuntimeClass,23,81,50,201,96,box) ||
++        !Child(&g_CIFStretchWndRuntimeClass,24,129,161,120,22,box) ||
++        !Child(&g_CIFStaticRuntimeClass,25,108,161,20,20,"interface\\ifcommon\\com_moneybutton.ddj"))
++        return 0;
++    CIFWnd* title = Child(&g_CIFBarWndRuntimeClass,26,85,54,177,22,"interface\\ifcommon\\com_bar01_");
++    slot = static_cast<CIFSlotWithHelp*>(Child(&g_CIFSlotWithHelpRuntimeClass,9,30,63,32,32,NULL));
++    preview = static_cast<CIFSlotWithHelp*>(Child(&g_CIFSlotWithHelpRuntimeClass,15,255,78,1,1,NULL));
++    list = static_cast<CIFListCtrl*>(Child(&g_CIFListCtrlRuntimeClass,10,91,78,163,63,NULL));
++    scroll = static_cast<CIFVerticalScroll*>(Child(&g_CIFVerticalScrollRuntimeClass,11,263,94,15,15,NULL));
++    cost = static_cast<CIFStatic*>(Child(&g_CIFStaticRuntimeClass,14,132,163,114,18,NULL));
++    exchange = static_cast<CIFButton*>(Child(&g_CIFButtonRuntimeClass,12,36,209,110,22,button));
++    CIFButton* cancel = static_cast<CIFButton*>(Child(&g_CIFButtonRuntimeClass,13,157,209,110,22,button));
++    if (!preview || !title || !slot || !list || !scroll || !cost || !exchange || !cancel) return 0;
++    cost->SetLayoutValue2(1);
++    exchange->SetLayoutValue2(1);
++    cancel->SetLayoutValue2(1);
++    title->SetText(Text(L"UIO_CTL_SELECT"));
++    cancel->SetText(Text(L"UIIT_CTL_CANCEL"));
++    exchange->SetText(Text(L"UIIT_STT_EXCHANGE"));
++    preview->SetVisible(0);
++    preview->SetSlotKind(GoriWnd);
++    preview->SetFlag64(0);
++    previewRow = -1;
++    scroll->SetLinkedView(list);
++    slot->SetSlotKind(GoriWnd);
++    slot->SetHelpKind(0);
++    slot->SetFlag64(0);
++    list->m_nMaxVisibleRows = 3;
++    list->SetRowHeight(21);
++    list->SetTextWidthRect(0);
++    list->SetFullRowHeightRect(1);
++    list->SetFullRowHitTest(1);
++    list->SetTrackHover(1);
++    list->SetShowHoverRect(1);
++    list->SetHoverRectColor(0xAA397A40);
++    list->m_bShowSelectionRect = 1;
++    list->m_dwSelectionRectColor = 0xFF387D3B;
++    list->SetStateTextColors(0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF);
++    Reset();
++    return 1;
++}
++
++void CIFGori::Reset()
++{
++    HidePreview();
++    list->ClearHover();
++    pending = false;
++    hasGold = false;
++    sourceIndex = -1;
++    sourceId = fee = 0;
++    slot->SetSlotObject(NULL);
++    slot->SetPrimaryTextureName(LString(),0,0);
++    list->DeleteAllItems();
++    list->OnScrollPos(0);
++    scroll->SetRange(0,0,1);
++    cost->FontTexture().SetAllColorSlots(0xFFFFFFFF);
++    cost->SetNumberText(0,true);
++    exchange->SetEnabled(false);
++}
++
++CIFGori* CIFGori::Active()
++{
++    CGWnd* wnd = g_pCGInterface ? g_pCGInterface->GetChildById(GoriWnd) : NULL;
++    return wnd && wnd->IsVisible() && wnd->IsKindOf(&g_CIFGoriRuntimeClass) ?
++        static_cast<CIFGori*>(wnd) : NULL;
++}
++
++void CIFGori::Open(DWORD npc, bool item)
++{
++    g_pCGInterface->ShowInventoryPanel();
++    if (!Inventory()) return;
++    CGWnd* child = g_pCGInterface->GetChildById(GoriWnd);
++    if (!child)
++    {
++        RECT rc = {0,0,304,248};
++        child = CGWnd::CreateWnd(g_pCGInterface,&g_CIFGoriRuntimeClass,&rc,GoriWnd,0);
++        if (!child) return;
++        g_pCGInterface->CenterWndAndSavePosition(GoriWnd,NULL);
++    }
++    if (!child->IsKindOf(&g_CIFGoriRuntimeClass)) return;
++    CIFGori* w = static_cast<CIFGori*>(child);
++    w->Reset();
++    w->npcId = npc;
++    w->coupon = item;
++    w->SetText(Text(item ? L"UIIT_STT_ITEM_CHANGE_TITLE" : L"UIIT_STT_CHARGE_GOLD_TITLE"));
++    w->SetVisible(1);
++    g_pCGInterface->OnWndToggled(w);
++}
++
++char CIFGori::CloseWindow()
++{
++    Reset();
++    SetVisible(0);
++    g_pCGInterface->OnWndToggled(this);
++    return 1;
++}
++void CIFGori::OnCancel() { CloseWindow(); }
++void CIFGori::HidePreview()
++{
++    CIFHelperBubbleWindow* bubble = g_pCGInterface->GetHelperBubble();
++    if (bubble && bubble->m_pTargetWnd == preview)
++    {
++        bubble->m_pTargetWnd = NULL;
++        bubble->SetVisible(0);
++        if (g_pCGInterface->GetWindow103()) g_pCGInterface->GetWindow103()->SetVisible(0);
++    }
++    previewRow = -1;
++    preview->SetSlotObject(NULL);
++}
++
++void CIFGori::UpdateChildrenAndOrder()
++{
++    CIFMainFrame::UpdateChildrenAndOrder();
++    if (!list || !preview || !IsVisible()) return;
++    if (sourceIndex >= 0 && !pending)
++    {
++        CIFInventory* inv = Inventory();
++        CSOItem* current = inv ? inv->GetItemAt(sourceIndex) : NULL;
++        if (!current || !current->IsValid() || current->GetRefItemId() != sourceId)
++        {
++            Reset();
++            return;
++        }
++        const bool enough = inv->m_n64Gold >= fee;
++        if (enough != hasGold)
++        {
++            hasGold = enough;
++            cost->FontTexture().SetAllColorSlots(enough ? 0xFFFFFFFF : 0xFFFF4A4A);
++            OnSelect(0,0);
++        }
++    }
++    int row = list->m_nHoverRow;
++    if (row == previewRow) return;
++    HidePreview();
++    DWORD id = 0;
++    if (row < 0 || !list->GetItemData(row,&id) || !slot->GetSlotObject() ||
++        !g_pCGInterface->GetHelperBubble() || !g_pCGInterface->GetWindow103()) return;
++    CSOItem result;
++    result = *slot->GetSlotObject();
++    if (coupon || (Gori::ApplyRigidRules && Gori::RollBlue)) result.ClearMagicParams();
++    if (coupon || (Gori::ApplyRigidRules && Gori::RollWhite)) result.SetVariance(0);
++    if (coupon) { result.SetOptLevel(0); result.SetQuantity(1); }
++    result.SetRefItemId(id);
++    if (!result.GetRefObjData()) return;
++    result.ApplyAllStatRolls(result.GetRefObjData()->wTypeBits);
++    preview->SetSlotObjectFromValue(&result);
++    RECT rc;
++    list->GetRect(&rc);
++    preview->MoveTo(rc.left+rc.right,rc.top+(row-list->m_nFirstVisibleRow)*21);
++    previewRow = row;
++    preview->ShowTooltip();
++}
++
++void CIFGori::OnSelect(int,int)
++{
++    exchange->SetEnabled(!pending && sourceIndex >= 0 && list->GetSelectedRow() >= 0 &&
++        Inventory() && Inventory()->m_n64Gold >= fee);
++}
++
++char CIFGori::DefaultReject(CGWnd* from,int,int)
++{
++    if (!IsVisible() || pending || !from || !from->IsKindOf(&g_CIFSlotWithHelpRuntimeClass)) return 1;
++    CIFSlotWithHelp* src = static_cast<CIFSlotWithHelp*>(from);
++    if (src == slot) { Reset(); return 1; }
++    int i = src->GetSourceIndex();
++    CIFInventory* inv = Inventory();
++    if (!inv || src->GetSlotKind()!=70 || !src->ReadSlotState() || i<0 ||
++        i>=inv->GetItemListSize() || i>242) return 1;
++    CSOItem* item = inv->GetItemAt(i);
++    if (!item || item!=src->GetSlotObject() || !item->IsValid()) return 1;
++    SItemRecord* rec = item->GetRefObjData();
++    if (!rec) return 1;
++    Reset();
++    if (item->GetRentInfo()->GetFlags())
++    {
++        g_pCGInterface->ShowSystemMessageByType(0,Text(L"UIIT_STT_ITEM_CHANGE_ERROR"));
++        return 1;
++    }
++    if (coupon)
++    {
++        if (!Gori::CouponSource(rec->wTypeBits) || !item->GetOverlapCount() || item->GetOverlapCount()>65535)
++        {
++            g_pCGInterface->ShowSystemMessageByType(0,Text(L"UIIT_STT_ITEM_CHANGE_ERROR"));
++            return 1;
++        }
++        sourceId = item->GetRefItemId();
++        sourceIndex = i;
++        slot->SetSlotObjectFromValue(item);
++        pending = g_InterfaceNetSender.SendGori(Gori::Coupon,npcId,(BYTE)(i+13),sourceId,0);
++        if (!pending) Reset();
++        return 1;
++    }
++    if (!Gori::EquipmentSource(rec->wTypeBits) || !rec->byCanTrade ||
++        !rec->byCanRepair || !item->IsRepairable())
++    {
++        g_pCGInterface->ShowSystemMessageByType(0,Text(L"UIIT_STT_CHARGE_GOLD_APPRAISAL_GEMSTONE_ERROR"));
++        return 1;
++    }
++    std::string code(rec->strCodeName.begin(),rec->strCodeName.end());
++    int count = 0;
++    for (int n=0;n<Gori::MaxChoices;++n)
++    {
++        std::string target;
++        const char* label = Gori::Choice(code,n,target);
++        if (!label) break;
++        std::wstring name(target.begin(),target.end());
++        DWORD id = g_GlobalDataManager.GetItemIdByWideName(name.c_str());
++        CItemData* data = id ? g_GlobalDataManager.FindItemDataOnDemand(id) : NULL;
++        SItemRecord* result = data ? data->GetRecord() : NULL;
++        if (!result || !Gori::EquipmentPair(rec->wTypeBits,result->wTypeBits) ||
++            result->byCountry != rec->byCountry || result->dwExt1C4 != rec->dwExt1C4 ||
++            result->byExt1D0 != rec->byExt1D0 || result->dwRarity != rec->dwRarity) continue;
++        std::wstring text(label,label+strlen(label));
++        list->AddItem(-1,LWString(text.c_str()),id,0);
++        ++count;
++    }
++    if (!count || !Gori::Fee(rec->qwPrice,fee))
++    {
++        Reset();
++        g_pCGInterface->ShowSystemMessageByType(0,Text(L"UIIT_STT_CHARGE_GOLD_APPRAISAL_GEMSTONE_ERROR"));
++        return 1;
++    }
++    sourceId = item->GetRefItemId();
++    sourceIndex = i;
++    slot->SetSlotObjectFromValue(item);
++    scroll->SetRange(0,count>3 ? count-3 : 0,1);
++    cost->SetNumberText(fee,true);
++    bool enough = hasGold = inv->m_n64Gold >= fee;
++    cost->FontTexture().SetAllColorSlots(enough ? 0xFFFFFFFF : 0xFFFF4A4A);
++    if (Gori::ApplyRigidRules)
++    {
++        if (Gori::RollPlus && !item->GetOptLevel())
++            g_pCGInterface->ShowSystemMessageByType(0,L"Gori: +0 will roll between +0 and +5.");
++        if (Gori::RollWhite) g_pCGInterface->ShowSystemMessageByType(0,L"Gori: White stats will be rerolled.");
++        if (Gori::RollBlue) g_pCGInterface->ShowSystemMessageByType(0,L"Gori: Blue options will be replaced and may be lost.");
++    }
++    if (!enough) g_pCGInterface->ShowSystemMessageByType(0,Text(L"UIIT_MSG_STRGERR_NOT_ENOUGH_GOLD"));
++    list->SetSelectedRow(count==1 ? 0 : -1);
++    OnSelect(0,0);
++    return 1;
++}
++
++void CIFGori::OnExchange()
++{
++    DWORD target = 0;
++    CIFInventory* inv = Inventory();
++    if (!inv || pending || sourceIndex<0 || sourceIndex>=inv->GetItemListSize() ||
++        list->GetSelectedRow()<0 || !list->GetItemData(list->GetSelectedRow(),&target)) return;
++    CSOItem* item = inv->GetItemAt(sourceIndex);
++    if (!item || !item->IsValid() || item->GetRefItemId()!=sourceId || inv->m_n64Gold<fee)
++    {
++        Reset();
++        return;
++    }
++    if (coupon && item->GetOverlapCount()>1)
++    {
++        int n = 0;
++        for (; n<inv->GetItemListSize(); ++n)
++        {
++            CSOItem* other = inv->GetItemAt(n);
++            if (!other || !other->IsValid()) break;
++        }
++        if (n == inv->GetItemListSize())
++        {
++            g_pCGInterface->ShowSystemMessageByType(0,L"Gori: One empty inventory slot is required.");
++            return;
++        }
++    }
++    pending = g_InterfaceNetSender.SendGori(coupon ? Gori::Coupon : Gori::Equipment,
++        npcId,(BYTE)(sourceIndex+13),sourceId,target);
++    if (pending) exchange->SetEnabled(false);
++}
++
++void CIFGori::Choices(BYTE slotId, DWORD source, const DWORD* ids, BYTE count)
++{
++    CIFGori* w = Active();
++    if (!w || !w->coupon || !w->pending || w->sourceIndex+13 != slotId || source != w->sourceId) return;
++    w->pending = false;
++    int rows = 0;
++    for (int i=0;i<count;++i)
++    {
++        CItemData* data = g_GlobalDataManager.FindItemDataOnDemand(ids[i]);
++        SItemRecord* item = data ? data->GetRecord() : NULL;
++        if (!item) continue;
++        w->list->AddItem(-1,LWString(Text(item->strNameStrID.c_str())),ids[i],0);
++        ++rows;
++    }
++    if (!rows)
++    {
++        w->Reset();
++        g_pCGInterface->ShowSystemMessageByType(0,Text(L"UIIT_STT_ITEM_CHANGE_ERROR"));
++        return;
++    }
++    w->scroll->SetRange(0,rows>3 ? rows-3 : 0,1);
++    w->list->SetSelectedRow(rows==1 ? 0 : -1);
++    w->OnSelect(0,0);
++}
++
++void CIFGori::Answer()
++{
++    CIFGori* w = Active();
++    if (w && w->pending) w->Reset();
++}
+diff --git a/SilkroadOnline/Client/client/Windows/CIFGori.h b/SilkroadOnline/Client/client/Windows/CIFGori.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..5bd3375366d495dc583c20d5b0bfc9e8c17fa32f
+--- /dev/null
++++ b/SilkroadOnline/Client/client/Windows/CIFGori.h
+@@ -0,0 +1,41 @@
++#pragma once
++#include "CIFMainFrame.h"
++class CIFListCtrl;
++class CIFVerticalScroll;
++class CIFSlotWithHelp;
++class CIFButton;
++
++class CIFGori : public CIFMainFrame
++{
++public:
++    static CIFGori* CreateObject();
++    static void DestroyObject(CIFGori*);
++    static void Open(DWORD npc, bool coupon);
++    static CIFGori* Active();
++    static void Answer();
++    static void Choices(BYTE slot, DWORD source, const DWORD* ids, BYTE count);
++    virtual void* GetClassMetadataAddress();
++    virtual int GetClassMetadataValue();
++    virtual void* GetSharedDispatchMetadata();
++    virtual char OnCreate(int);
++    virtual char CloseWindow();
++    virtual char DefaultReject(CGWnd*,int,int);
++    void OnSelect(int,int);
++    virtual void UpdateChildrenAndOrder();
++    void OnExchange();
++    void OnCancel();
++private:
++    void Reset();
++    CIFWnd* Child(SGWndRuntimeClass*, int,int,int,int,int,const char*);
++    void HidePreview();
++    CIFSlotWithHelp* preview;
++    int previewRow;
++    CIFSlotWithHelp* slot;
++    CIFListCtrl* list;
++    CIFVerticalScroll* scroll;
++    CIFStatic* cost;
++    CIFButton* exchange;
++    DWORD npcId, sourceId, fee;
++    int sourceIndex;
++    bool coupon, pending, hasGold;
++};
 diff --git a/SilkroadOnline/Client/client/Windows/CIF_NPCTalk.cpp b/SilkroadOnline/Client/client/Windows/CIF_NPCTalk.cpp
 index 6aa67794723e730201763ae80b2ade43cd82f46a..4e9aaabf832d9493a17925fff463f8f3ea2548df 100644
 --- a/SilkroadOnline/Client/client/Windows/CIF_NPCTalk.cpp
@@ -251,6 +733,111 @@ index eebe1b3a4939ecc3ed17d4dcb5fe19d0bb6cde81..7c3c6ba95e74153e47c45545d1ab813c
      };
  
      // The server's NPC function ids (m_setNpcFunctions).
+diff --git a/SilkroadOnline/GoriExchange.h b/SilkroadOnline/GoriExchange.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf6278964eee867f663b20319e050aaf643602d1
+--- /dev/null
++++ b/SilkroadOnline/GoriExchange.h
+@@ -0,0 +1,99 @@
++#pragma once
++#include <string>
++
++namespace Gori
++{
++    // Local payload: NPC, inventory slot (+13), expected source and selected target.
++    enum { Equipment = 0x758B, Coupon = 0x7591, MaxChoices = 9,
++           EquipmentAck = 0xB58B, CouponAck = 0xB591 };
++
++    // The reply replaces the request direction bits (0x4000 -> 0x8000).
++    inline unsigned short ReplyOpcode(unsigned int request)
++    {
++        return request == Equipment ? EquipmentAck : request == Coupon ? CouponAck : 0;
++    }
++    // Shared build settings. 150 = 1.5 x Price, 15 = legacy, 0 = free.
++    const unsigned int EquipmentPricePercent = 150;
++    const bool ApplyRigidRules = true;
++    const bool RollPlus = true;
++    const bool RollWhite = true;
++    const bool RollBlue = true;
++
++    inline unsigned char PlusForRoll(unsigned char current, unsigned int roll)
++    {
++        if (current || !ApplyRigidRules || !RollPlus) return current;
++        return roll < 31 ? 0 : roll < 61 ? 1 : roll < 76 ? 2 : roll < 91 ? 3 : roll < 99 ? 4 : 5;
++    }
++    inline bool Fee(unsigned __int64 price, unsigned long& value)
++    {
++        value = 0;
++        if (price > 0xFFFFFFFFui64) return false;
++        unsigned __int64 gold = price * EquipmentPricePercent / 100;
++        if (gold > 0xFFFFFFFFui64) return false;
++        value = (unsigned long)gold;
++        return true;
++    }
++    // Both local builds use the same packed 16-bit STypeID.
++    // Native TradeGift or local event coupon. SQL still has to enable the exact ID.
++    inline bool CouponSource(unsigned short type)
++    {
++        if ((type & 0x7E) != 0x6C) return false;
++        const int group = (type >> 7) & 15, kind = type >> 11;
++        return (group == 3 && kind == 16) || (group == 9 && kind == 0);
++    }
++
++    inline bool EquipmentSource(unsigned short type)
++    {
++        if ((type & 0x7E) != 0x2C) return false;
++        const int group = (type >> 7) & 15;
++        return (group == 6 && (type >> 11) != 16) ||
++               (group >= 1 && group <= 3) || (group >= 9 && group <= 11);
++    }
++
++    inline bool EquipmentPair(unsigned short from, unsigned short to)
++    {
++        if (!EquipmentSource(from) || !EquipmentSource(to)) return false;
++        const int a = (from >> 7) & 15, b = (to >> 7) & 15;
++        if (a == 6 || b == 6) return a == b && (from >> 11) != (to >> 11);
++        return a != b && (a <= 3) == (b <= 3) && (from >> 11) == (to >> 11);
++    }
++
++    // Replace only a complete weapon/armour family. Keep race, sex, part, grade and rarity.
++    inline const char* Choice(const std::string& code, int index, std::string& dest)
++    {
++        static const char* const families[] = {
++            "SWORD","BLADE","SPEAR","TBLADE","BOW",
++            "SWORD","TSWORD","AXE","DARKSTAFF","TSTAFF","CROSSBOW","DAGGER","HARP","STAFF",
++            "CLOTHES","LIGHT","HEAVY" };
++        static const char* const labels[] = {
++            "Sword","Blade","Spear","Glaive","Bow",
++            "One-handed Sword","Two-handed Sword","Dual Axe","Warlock Rod","Staff","Crossbow",
++            "Dagger","Harp","Cleric Rod","Robe","Light Armor","Heavy Armor" };
++        size_t pos = code.compare(0,11,"ITEM_EVENT_")==0 ? 11 : 5;
++        if (code.compare(0,5,"ITEM_") || code.size() <= pos+3 || index < 0) return NULL;
++        const bool eu = !code.compare(pos,3,"EU_");
++        if (!eu && code.compare(pos,3,"CH_")) return NULL;
++        pos += 3;
++        bool armor = !code.compare(pos,2,"M_") || !code.compare(pos,2,"W_");
++        if (armor) pos += 2;
++        size_t end = code.find('_',pos);
++        if (end == std::string::npos || end+3 >= code.size() || code[end+3]!='_' ||
++            code[end+1]<'0' || code[end+1]>'9' || code[end+2]<'0' || code[end+2]>'9') return NULL;
++        int degree = (code[end+1]-'0')*10 + code[end+2]-'0';
++        if (degree < 1 || degree > 15) return NULL;
++        int first = armor ? 14 : eu ? 5 : 0;
++        int last = armor ? 17 : eu ? 14 : 5;
++        int src = first;
++        while (src < last && code.compare(pos,end-pos,families[src])) ++src;
++        if (src == last) return NULL;
++        for (int i=first;i<last;++i)
++        {
++            if (i==src || index-- != 0) continue;
++            dest = code;
++            dest.replace(pos,end-pos,families[i]);
++            if (armor && !eu) return i==14 ? "Garment" : i==15 ? "Protector" : "Armor";
++            return labels[i];
++        }
++        return NULL;
++    }
++}
 diff --git a/SilkroadOnline/Server/SR_GameServer/AsyncQuery_MutatedItem.cpp b/SilkroadOnline/Server/SR_GameServer/AsyncQuery_MutatedItem.cpp
 index 65f94e6ee086429518909790961aa36a9ccc7e9f..ac564b25dacf2c39392878a5b8ecc607f83fc232 100644
 --- a/SilkroadOnline/Server/SR_GameServer/AsyncQuery_MutatedItem.cpp
@@ -442,7 +1029,7 @@ index 88228d4d8bfd9556b1f8ff86ad72491a95238e3b..46bb0a54f46c798dd0a29c1277762ef1
  
  AQ_JOB_POOL_DECL(AQ_MutatedItem);
 diff --git a/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp b/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp
-index b817a5a968b02ee2431d625d4ef013d41bdf6e6a..d3d5657e8d33142a4a991d13985b997ecca6e62d 100644
+index b817a5a968b02ee2431d625d4ef013d41bdf6e6a..85dbcb3bb86c116279da37e33fa7302c2cecea92 100644
 --- a/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp
 +++ b/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp
 @@ -1,3 +1,4 @@
@@ -507,7 +1094,7 @@ index b817a5a968b02ee2431d625d4ef013d41bdf6e6a..d3d5657e8d33142a4a991d13985b997e
          GetSingleton_CLogBuilder()->LogItem(pPC, NULL, 0x71, pJob->m_bySlot, 0xFF,
                                              (DWORD)pReward->Data, pReward->RefItemID, NULL, NULL, 0);
          pJob->OnUnpost();
-@@ -9694,6 +9729,129 @@ BOOL CGObjPC::SaveMutatedItem(BYTE bySlot, BYTE byFlags, DWORD dw28, WORD w50, D
+@@ -9694,6 +9729,131 @@ BOOL CGObjPC::SaveMutatedItem(BYTE bySlot, BYTE byFlags, DWORD dw28, WORD w50, D
  // values of its entries are gathered (the magic parameters are cleared: with up to two only
  // they are zeroed). The record is saved (flags 0x27, 0x37 for equipment, 0x2F for expendables)
  // and logged (0x71). 0 when a save fails (the rest stays), else 1.
@@ -523,9 +1110,9 @@ index b817a5a968b02ee2431d625d4ef013d41bdf6e6a..d3d5657e8d33142a4a991d13985b997e
 +        return 5;
 +    RefObjItem* from = (RefObjItem*)rec->m_pRefObj;
 +    const bool coupon = op == Gori::Coupon;
-+    if (!from || (!coupon && op != Gori::Equipment)) return 5;
++    if (!from || item->m_dwItemLock || (!coupon && op != Gori::Equipment)) return 5;
 +    if (coupon && (rec->Data < 1 || rec->Data > from->MaxStack ||
-+        !(InstanceItem_IsTypeID(from->TypeID,3,9) || InstanceItem_IsTypeID(from->TypeID,3,3,16))))
++        !Gori::CouponSource(from->TypeID)))
 +        return 5;
 +    if (coupon && !target)
 +    {
@@ -568,7 +1155,9 @@ index b817a5a968b02ee2431d625d4ef013d41bdf6e6a..d3d5657e8d33142a4a991d13985b997e
 +    }
 +    else
 +    {
-+        if (!InstanceItem_IsTypeID(from->TypeID, 1) || from->Rarity != to->Rarity ||
++        if (!Gori::EquipmentPair(from->TypeID,to->TypeID) || !item->CanTrade() ||
++            !item->CanRepair() || from->Country != to->Country ||
++            from->ReqGender != to->ReqGender || from->Rarity != to->Rarity ||
 +            from->ItemClass != to->ItemClass || !Gori::Fee(from->Price, fee)) return 5;
 +        std::string name;
 +        int i;
@@ -720,533 +1309,6 @@ index 84c4dc4c849f34eebbd5831f4e52b5b9c73bd46b..f86dad6bfd38064d5dc0d76992854e18
      SilkroadOnline\Client\client\Windows\CIFGhachaSelectWnd.cpp
      SilkroadOnline\Client\client\Windows\CIFGuildWar.cpp
      SilkroadOnline\Client\client\Windows\CIFGuildMasterElection.cpp
-diff --git a/SilkroadOnline/GoriExchange.h b/SilkroadOnline/GoriExchange.h
-new file mode 100644
-index 0000000000000000000000000000000000000000..efea7a7d70c8dd8b1cbfbf2b24f55b334d929e0f
---- /dev/null
-+++ b/SilkroadOnline/GoriExchange.h
-@@ -0,0 +1,74 @@
-+#pragma once
-+#include <string>
-+
-+namespace Gori
-+{
-+    // Local payload: NPC, inventory slot (+13), expected source and selected target.
-+    enum { Equipment = 0x758B, Coupon = 0x7591, MaxChoices = 9,
-+           EquipmentAck = 0xB58B, CouponAck = 0xB591 };
-+
-+    // The reply replaces the request direction bits (0x4000 -> 0x8000).
-+    inline unsigned short ReplyOpcode(unsigned int request)
-+    {
-+        return request == Equipment ? EquipmentAck : request == Coupon ? CouponAck : 0;
-+    }
-+    // Shared build settings. 150 = 1.5 x Price, 15 = legacy, 0 = free.
-+    const unsigned int EquipmentPricePercent = 150;
-+    const bool ApplyRigidRules = true;
-+    const bool RollPlus = true;
-+    const bool RollWhite = true;
-+    const bool RollBlue = true;
-+
-+    inline unsigned char PlusForRoll(unsigned char current, unsigned int roll)
-+    {
-+        if (current || !ApplyRigidRules || !RollPlus) return current;
-+        return roll < 31 ? 0 : roll < 61 ? 1 : roll < 76 ? 2 : roll < 91 ? 3 : roll < 99 ? 4 : 5;
-+    }
-+    inline bool Fee(unsigned __int64 price, unsigned long& value)
-+    {
-+        value = 0;
-+        if (price > 0xFFFFFFFFui64) return false;
-+        unsigned __int64 gold = price * EquipmentPricePercent / 100;
-+        if (gold > 0xFFFFFFFFui64) return false;
-+        value = (unsigned long)gold;
-+        return true;
-+    }
-+    // Replace only a complete weapon/armour family. Keep race, sex, part, grade and rarity.
-+    inline const char* Choice(const std::string& code, int index, std::string& dest)
-+    {
-+        static const char* const families[] = {
-+            "SWORD","BLADE","SPEAR","TBLADE","BOW",
-+            "SWORD","TSWORD","AXE","DARKSTAFF","TSTAFF","CROSSBOW","DAGGER","HARP","STAFF",
-+            "CLOTHES","LIGHT","HEAVY" };
-+        static const char* const labels[] = {
-+            "Sword","Blade","Spear","Glaive","Bow",
-+            "One-handed Sword","Two-handed Sword","Dual Axe","Warlock Rod","Staff","Crossbow",
-+            "Dagger","Harp","Cleric Rod","Robe","Light Armor","Heavy Armor" };
-+        size_t pos = code.compare(0,11,"ITEM_EVENT_")==0 ? 11 : 5;
-+        if (code.compare(0,5,"ITEM_") || code.size() <= pos+3 || index < 0) return NULL;
-+        const bool eu = !code.compare(pos,3,"EU_");
-+        if (!eu && code.compare(pos,3,"CH_")) return NULL;
-+        pos += 3;
-+        bool armor = !code.compare(pos,2,"M_") || !code.compare(pos,2,"W_");
-+        if (armor) pos += 2;
-+        size_t end = code.find('_',pos);
-+        if (end == std::string::npos || end+3 >= code.size() || code[end+3]!='_' ||
-+            code[end+1]<'0' || code[end+1]>'9' || code[end+2]<'0' || code[end+2]>'9') return NULL;
-+        int degree = (code[end+1]-'0')*10 + code[end+2]-'0';
-+        if (degree < 1 || degree > 15) return NULL;
-+        int first = armor ? 14 : eu ? 5 : 0;
-+        int last = armor ? 17 : eu ? 14 : 5;
-+        int src = first;
-+        while (src < last && code.compare(pos,end-pos,families[src])) ++src;
-+        if (src == last) return NULL;
-+        for (int i=first;i<last;++i)
-+        {
-+            if (i==src || index-- != 0) continue;
-+            dest = code;
-+            dest.replace(pos,end-pos,families[i]);
-+            if (armor && !eu) return i==14 ? "Garment" : i==15 ? "Protector" : "Armor";
-+            return labels[i];
-+        }
-+        return NULL;
-+    }
-+}
-diff --git a/SilkroadOnline/Client/client/Windows/CIFGori.cpp b/SilkroadOnline/Client/client/Windows/CIFGori.cpp
-new file mode 100644
-index 0000000000000000000000000000000000000000..064e0a99fd98f7029a212b9b4e724ed97cc85029
---- /dev/null
-+++ b/SilkroadOnline/Client/client/Windows/CIFGori.cpp
-@@ -0,0 +1,394 @@
-+#include "CIFGori.h"
-+#include "CIFNormalTile.h"
-+#include "CIFStretchWnd.h"
-+#include "CIFBarWnd.h"
-+#include "CIFHelperBubbleWindow.h"
-+#include "../../../GoriExchange.h"
-+#include "CIFListCtrl.h"
-+#include "CIFVerticalScroll.h"
-+#include "CIFButton.h"
-+#include "CIFSlotWithHelp.h"
-+#include "CIFMainPopup.h"
-+#include "CIFInventory.h"
-+#include "CGInterface.h"
-+#include "CGFXMainFrame.h"
-+#include "CSOItem.h"
-+#include "CGlobalDataManager.h"
-+#include "Data/CItemData.h"
-+#include "CTextStringManager.h"
-+#include "CInterfaceNetSender.h"
-+#include "SGWndRuntimeClass.h"
-+#include "EngineCommon/MemPoolManager.h"
-+#include <new>
-+
-+SGWndRuntimeClass g_CIFGoriRuntimeClass("CIFGori", CIFGori::CreateObject, CIFGori::DestroyObject,
-+    &g_CIFMainFrameRuntimeClass, sizeof(CIFGori), 0);
-+BEGIN_MSGMAP(CIFGori, CIFMainFrame)
-+    MSGMAP_ENTRY(2,0x806D,10,10,MSGSIG_V_MESSAGE_HWND,CIFGori::OnSelect)
-+    MSGMAP_ENTRY(1,0,12,12,MSGSIG_V,CIFGori::OnExchange)
-+    MSGMAP_ENTRY(1,0,13,13,MSGSIG_V,CIFGori::OnCancel)
-+END_MSGMAP()
-+
-+namespace
-+{
-+    enum { GoriWnd = 1761 };
-+    const wchar_t* Text(const wchar_t* key) { return g_TextStringManager.GetText(key)->c_str(); }
-+    CIFInventory* Inventory()
-+    {
-+        CIFMainPopup* popup = g_pCGInterface->GetMainPopup();
-+        return popup ? popup->GetInventory() : NULL;
-+    }
-+}
-+
-+CIFGori* CIFGori::CreateObject()
-+{
-+    void* mem = MemCacheAlloc(sizeof(CIFGori));
-+    return mem ? new(mem) CIFGori() : NULL;
-+}
-+void CIFGori::DestroyObject(CIFGori* w)
-+{
-+    if (w) { w->~CIFGori(); MemCacheFree(w); }
-+}
-+void* CIFGori::GetClassMetadataAddress() { return &g_CIFGoriRuntimeClass; }
-+int CIFGori::GetClassMetadataValue() { return (int)g_CIFGoriRuntimeClass.pParent; }
-+void* CIFGori::GetSharedDispatchMetadata() { return &g_CIFGoriMessageMap; }
-+
-+CIFWnd* CIFGori::Child(SGWndRuntimeClass* type,int id,int x,int y,int w,int h,const char* tex)
-+{
-+    RECT rc = {x,y,w,h};
-+    CIFWnd* child = static_cast<CIFWnd*>(CGWnd::CreateWnd(this,type,&rc,id,0));
-+    if (child)
-+    {
-+        child->SetFontHandle(g_pMainFrame->GetFontHandle(0));
-+        child->SetLayoutValue1(1);
-+        child->SetLayoutValue2(0);
-+        if (type == &g_CIFStretchWndRuntimeClass)
-+        {
-+            // The six-piece skin rotates the two side textures for top and bottom.
-+            CIFStretchWnd* frame = static_cast<CIFStretchWnd*>(child);
-+            frame->LoadFrameTextures(LString(tex));
-+            frame->VirtualHook47(0);
-+            frame->VirtualHook40();
-+            frame->m_dwBackColor = 0xFF000000;
-+        }
-+        else if (tex)
-+        {
-+            child->SetPrimaryTextureName(LString(tex),0,0);
-+            if (type == &g_CIFNormalTileRuntimeClass)
-+            {
-+                // NormalTile divides by the texture size when drawing the background.
-+                CIFNormalTile* bg = static_cast<CIFNormalTile*>(child);
-+                const SIZE& size = bg->m_aEdgeSize[CIFTileWnd::EDGE_LEFT];
-+                if (!bg->m_apEdgeTex[CIFTileWnd::EDGE_LEFT] || size.cx <= 0 || size.cy <= 0)
-+                {
-+                    bg->SetVisible(0);
-+                    return child;
-+                }
-+            }
-+            child->RebuildGeometry();
-+        }
-+    }
-+    return child;
-+}
-+
-+char CIFGori::OnCreate(int param)
-+{
-+    if (!CIFMainFrame::OnCreate(param)) return 0;
-+    SetPrimaryTextureName(LString("interface\\frame\\mframe_wnd_"),0,0);
-+    const char* box = "interface\\ifcommon\\com_blacksquare_";
-+    const char* button = "interface\\ifcommon\\com_button.ddj";
-+    if (!Child(&g_CIFNormalTileRuntimeClass,20,10,39,284,157,"interface\\ifcommon\\bg_tile\\com_bg_tile_b.ddj") ||
-+        !Child(&g_CIFFrameRuntimeClass,21,8,36,288,164,"interface\\option\\opt_inner_box_") ||
-+        !Child(&g_CIFStaticRuntimeClass,22,22,51,48,48,"interface\\messagebox\\msgbox_itemwindow.ddj") ||
-+        !Child(&g_CIFStretchWndRuntimeClass,23,81,50,201,96,box) ||
-+        !Child(&g_CIFStretchWndRuntimeClass,24,129,161,120,22,box) ||
-+        !Child(&g_CIFStaticRuntimeClass,25,108,161,20,20,"interface\\ifcommon\\com_moneybutton.ddj"))
-+        return 0;
-+    CIFWnd* title = Child(&g_CIFBarWndRuntimeClass,26,85,54,177,22,"interface\\ifcommon\\com_bar01_");
-+    slot = static_cast<CIFSlotWithHelp*>(Child(&g_CIFSlotWithHelpRuntimeClass,9,30,59,32,32,NULL));
-+    preview = static_cast<CIFSlotWithHelp*>(Child(&g_CIFSlotWithHelpRuntimeClass,15,255,78,1,1,NULL));
-+    list = static_cast<CIFListCtrl*>(Child(&g_CIFListCtrlRuntimeClass,10,91,78,163,63,NULL));
-+    scroll = static_cast<CIFVerticalScroll*>(Child(&g_CIFVerticalScrollRuntimeClass,11,263,94,15,15,NULL));
-+    cost = static_cast<CIFStatic*>(Child(&g_CIFStaticRuntimeClass,14,132,163,114,18,NULL));
-+    exchange = static_cast<CIFButton*>(Child(&g_CIFButtonRuntimeClass,12,36,209,110,22,button));
-+    CIFButton* cancel = static_cast<CIFButton*>(Child(&g_CIFButtonRuntimeClass,13,157,209,110,22,button));
-+    if (!preview || !title || !slot || !list || !scroll || !cost || !exchange || !cancel) return 0;
-+    cost->SetLayoutValue2(1);
-+    title->SetText(Text(L"UIO_CTL_SELECT"));
-+    cancel->SetText(Text(L"UIIT_CTL_CANCEL"));
-+    exchange->SetText(Text(L"UIIT_STT_EXCHANGE"));
-+    preview->SetVisible(0);
-+    preview->SetSlotKind(GoriWnd);
-+    preview->SetFlag64(0);
-+    previewRow = -1;
-+    scroll->SetLinkedView(list);
-+    slot->SetSlotKind(GoriWnd);
-+    slot->SetHelpKind(0);
-+    slot->SetFlag64(0);
-+    list->m_nMaxVisibleRows = 3;
-+    list->SetRowHeight(21);
-+    list->SetTextWidthRect(0);
-+    list->SetFullRowHeightRect(1);
-+    list->SetFullRowHitTest(1);
-+    list->SetTrackHover(1);
-+    list->SetShowHoverRect(1);
-+    list->SetHoverRectColor(0xAA397A40);
-+    list->m_bShowSelectionRect = 1;
-+    list->m_dwSelectionRectColor = 0xFF387D3B;
-+    list->SetStateTextColors(0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF);
-+    Reset();
-+    return 1;
-+}
-+
-+void CIFGori::Reset()
-+{
-+    HidePreview();
-+    list->ClearHover();
-+    pending = false;
-+    hasGold = false;
-+    sourceIndex = -1;
-+    sourceId = fee = 0;
-+    slot->SetSlotObject(NULL);
-+    slot->SetPrimaryTextureName(LString(),0,0);
-+    list->DeleteAllItems();
-+    list->OnScrollPos(0);
-+    scroll->SetRange(0,0,1);
-+    cost->FontTexture().SetAllColorSlots(0xFFFFFFFF);
-+    cost->SetNumberText(0,true);
-+    exchange->SetEnabled(false);
-+}
-+
-+CIFGori* CIFGori::Active()
-+{
-+    CGWnd* wnd = g_pCGInterface ? g_pCGInterface->GetChildById(GoriWnd) : NULL;
-+    return wnd && wnd->IsVisible() && wnd->IsKindOf(&g_CIFGoriRuntimeClass) ?
-+        static_cast<CIFGori*>(wnd) : NULL;
-+}
-+
-+void CIFGori::Open(DWORD npc, bool item)
-+{
-+    g_pCGInterface->ShowInventoryPanel();
-+    if (!Inventory()) return;
-+    CGWnd* child = g_pCGInterface->GetChildById(GoriWnd);
-+    if (!child)
-+    {
-+        RECT rc = {0,0,304,248};
-+        child = CGWnd::CreateWnd(g_pCGInterface,&g_CIFGoriRuntimeClass,&rc,GoriWnd,0);
-+        if (!child) return;
-+        g_pCGInterface->CenterWndAndSavePosition(GoriWnd,NULL);
-+    }
-+    if (!child->IsKindOf(&g_CIFGoriRuntimeClass)) return;
-+    CIFGori* w = static_cast<CIFGori*>(child);
-+    w->Reset();
-+    w->npcId = npc;
-+    w->coupon = item;
-+    w->SetText(Text(item ? L"UIIT_STT_ITEM_CHANGE_TITLE" : L"UIIT_STT_CHARGE_GOLD_TITLE"));
-+    w->SetVisible(1);
-+    g_pCGInterface->OnWndToggled(w);
-+}
-+
-+char CIFGori::CloseWindow()
-+{
-+    Reset();
-+    SetVisible(0);
-+    return 1;
-+}
-+void CIFGori::OnCancel() { CloseWindow(); }
-+void CIFGori::HidePreview()
-+{
-+    CIFHelperBubbleWindow* bubble = g_pCGInterface->GetHelperBubble();
-+    if (bubble && bubble->m_pTargetWnd == preview)
-+    {
-+        bubble->m_pTargetWnd = NULL;
-+        bubble->SetVisible(0);
-+        if (g_pCGInterface->GetWindow103()) g_pCGInterface->GetWindow103()->SetVisible(0);
-+    }
-+    previewRow = -1;
-+    preview->SetSlotObject(NULL);
-+}
-+
-+void CIFGori::UpdateChildrenAndOrder()
-+{
-+    CIFMainFrame::UpdateChildrenAndOrder();
-+    if (!list || !preview || !IsVisible()) return;
-+    if (sourceIndex >= 0 && !pending)
-+    {
-+        CIFInventory* inv = Inventory();
-+        CSOItem* current = inv ? inv->GetItemAt(sourceIndex) : NULL;
-+        if (!current || !current->IsValid() || current->GetRefItemId() != sourceId)
-+        {
-+            Reset();
-+            return;
-+        }
-+        const bool enough = inv->m_n64Gold >= fee;
-+        if (enough != hasGold)
-+        {
-+            hasGold = enough;
-+            cost->FontTexture().SetAllColorSlots(enough ? 0xFFFFFFFF : 0xFFFF4A4A);
-+            OnSelect(0,0);
-+        }
-+    }
-+    int row = list->m_nHoverRow;
-+    if (row == previewRow) return;
-+    HidePreview();
-+    DWORD id = 0;
-+    if (row < 0 || !list->GetItemData(row,&id) || !slot->GetSlotObject() ||
-+        !g_pCGInterface->GetHelperBubble() || !g_pCGInterface->GetWindow103()) return;
-+    CSOItem result;
-+    result = *slot->GetSlotObject();
-+    if (coupon || (Gori::ApplyRigidRules && Gori::RollBlue)) result.ClearMagicParams();
-+    if (coupon || (Gori::ApplyRigidRules && Gori::RollWhite)) result.SetVariance(0);
-+    if (coupon) { result.SetOptLevel(0); result.SetQuantity(1); }
-+    result.SetRefItemId(id);
-+    if (!result.GetRefObjData()) return;
-+    result.ApplyAllStatRolls(result.GetRefObjData()->wTypeBits);
-+    preview->SetSlotObjectFromValue(&result);
-+    RECT rc;
-+    list->GetRect(&rc);
-+    preview->MoveTo(rc.left+rc.right,rc.top+(row-list->m_nFirstVisibleRow)*21);
-+    previewRow = row;
-+    preview->ShowTooltip();
-+}
-+
-+void CIFGori::OnSelect(int,int)
-+{
-+    exchange->SetEnabled(!pending && sourceIndex >= 0 && list->GetSelectedRow() >= 0 &&
-+        Inventory() && Inventory()->m_n64Gold >= fee);
-+}
-+
-+char CIFGori::DefaultReject(CGWnd* from,int,int)
-+{
-+    if (!IsVisible() || pending || !from || !from->IsKindOf(&g_CIFSlotWithHelpRuntimeClass)) return 1;
-+    CIFSlotWithHelp* src = static_cast<CIFSlotWithHelp*>(from);
-+    if (src == slot) { Reset(); return 1; }
-+    int i = src->GetSourceIndex();
-+    CIFInventory* inv = Inventory();
-+    if (!inv || src->GetSlotKind()!=70 || !src->ReadSlotState() || i<0 ||
-+        i>=inv->GetItemListSize() || i>242) return 1;
-+    CSOItem* item = inv->GetItemAt(i);
-+    if (!item || item!=src->GetSlotObject() || !item->IsValid()) return 1;
-+    SItemRecord* rec = item->GetRefObjData();
-+    if (!rec) return 1;
-+    Reset();
-+    if (item->GetRentInfo()->GetFlags())
-+    {
-+        g_pCGInterface->ShowSystemMessageByType(0,Text(L"UIIT_STT_ITEM_CHANGE_ERROR"));
-+        return 1;
-+    }
-+    if (coupon)
-+    {
-+        if (!item->GetOverlapCount() || item->GetOverlapCount()>65535)
-+        {
-+            g_pCGInterface->ShowSystemMessageByType(0,Text(L"UIIT_STT_ITEM_CHANGE_ERROR"));
-+            return 1;
-+        }
-+        sourceId = item->GetRefItemId();
-+        sourceIndex = i;
-+        slot->SetSlotObjectFromValue(item);
-+        pending = g_InterfaceNetSender.SendGori(Gori::Coupon,npcId,(BYTE)(i+13),sourceId,0);
-+        if (!pending) Reset();
-+        return 1;
-+    }
-+    std::string code(rec->strCodeName.begin(),rec->strCodeName.end());
-+    int count = 0;
-+    for (int n=0;n<Gori::MaxChoices;++n)
-+    {
-+        std::string target;
-+        const char* label = Gori::Choice(code,n,target);
-+        if (!label) break;
-+        std::wstring name(target.begin(),target.end());
-+        DWORD id = g_GlobalDataManager.GetItemIdByWideName(name.c_str());
-+        CItemData* data = id ? g_GlobalDataManager.FindItemDataOnDemand(id) : NULL;
-+        SItemRecord* result = data ? data->GetRecord() : NULL;
-+        if (!result || result->dwRarity != rec->dwRarity) continue;
-+        std::wstring text(label,label+strlen(label));
-+        list->AddItem(-1,LWString(text.c_str()),id,0);
-+        ++count;
-+    }
-+    if (!count || !Gori::Fee(rec->qwPrice,fee))
-+    {
-+        Reset();
-+        g_pCGInterface->ShowSystemMessageByType(0,Text(L"UIIT_STT_CHARGE_GOLD_APPRAISAL_GEMSTONE_ERROR"));
-+        return 1;
-+    }
-+    sourceId = item->GetRefItemId();
-+    sourceIndex = i;
-+    slot->SetSlotObjectFromValue(item);
-+    scroll->SetRange(0,count>3 ? count-3 : 0,1);
-+    cost->SetNumberText(fee,true);
-+    bool enough = hasGold = inv->m_n64Gold >= fee;
-+    cost->FontTexture().SetAllColorSlots(enough ? 0xFFFFFFFF : 0xFFFF4A4A);
-+    if (Gori::ApplyRigidRules)
-+    {
-+        if (Gori::RollPlus && !item->GetOptLevel())
-+            g_pCGInterface->ShowSystemMessageByType(0,L"Gori: +0 will roll between +0 and +5.");
-+        if (Gori::RollWhite) g_pCGInterface->ShowSystemMessageByType(0,L"Gori: White stats will be rerolled.");
-+        if (Gori::RollBlue) g_pCGInterface->ShowSystemMessageByType(0,L"Gori: Blue options will be replaced and may be lost.");
-+    }
-+    if (!enough) g_pCGInterface->ShowSystemMessageByType(0,Text(L"UIIT_MSG_STRGERR_NOT_ENOUGH_GOLD"));
-+    list->SetSelectedRow(count==1 ? 0 : -1);
-+    OnSelect(0,0);
-+    return 1;
-+}
-+
-+void CIFGori::OnExchange()
-+{
-+    DWORD target = 0;
-+    CIFInventory* inv = Inventory();
-+    if (!inv || pending || sourceIndex<0 || sourceIndex>=inv->GetItemListSize() ||
-+        list->GetSelectedRow()<0 || !list->GetItemData(list->GetSelectedRow(),&target)) return;
-+    CSOItem* item = inv->GetItemAt(sourceIndex);
-+    if (!item || !item->IsValid() || item->GetRefItemId()!=sourceId || inv->m_n64Gold<fee)
-+    {
-+        Reset();
-+        return;
-+    }
-+    if (coupon && item->GetOverlapCount()>1)
-+    {
-+        int n = 0;
-+        for (; n<inv->GetItemListSize(); ++n)
-+        {
-+            CSOItem* other = inv->GetItemAt(n);
-+            if (!other || !other->IsValid()) break;
-+        }
-+        if (n == inv->GetItemListSize())
-+        {
-+            g_pCGInterface->ShowSystemMessageByType(0,L"Gori: One empty inventory slot is required.");
-+            return;
-+        }
-+    }
-+    pending = g_InterfaceNetSender.SendGori(coupon ? Gori::Coupon : Gori::Equipment,
-+        npcId,(BYTE)(sourceIndex+13),sourceId,target);
-+    if (pending) exchange->SetEnabled(false);
-+}
-+
-+void CIFGori::Choices(BYTE slotId, DWORD source, const DWORD* ids, BYTE count)
-+{
-+    CIFGori* w = Active();
-+    if (!w || !w->coupon || !w->pending || w->sourceIndex+13 != slotId || source != w->sourceId) return;
-+    w->pending = false;
-+    int rows = 0;
-+    for (int i=0;i<count;++i)
-+    {
-+        CItemData* data = g_GlobalDataManager.FindItemDataOnDemand(ids[i]);
-+        SItemRecord* item = data ? data->GetRecord() : NULL;
-+        if (!item) continue;
-+        w->list->AddItem(-1,LWString(Text(item->strNameStrID.c_str())),ids[i],0);
-+        ++rows;
-+    }
-+    if (!rows)
-+    {
-+        w->Reset();
-+        g_pCGInterface->ShowSystemMessageByType(0,Text(L"UIIT_STT_ITEM_CHANGE_ERROR"));
-+        return;
-+    }
-+    w->scroll->SetRange(0,rows>3 ? rows-3 : 0,1);
-+    w->list->SetSelectedRow(rows==1 ? 0 : -1);
-+    w->OnSelect(0,0);
-+}
-+
-+void CIFGori::Answer()
-+{
-+    CIFGori* w = Active();
-+    if (w && w->pending) w->Reset();
-+}
-diff --git a/SilkroadOnline/Client/client/Windows/CIFGori.h b/SilkroadOnline/Client/client/Windows/CIFGori.h
-new file mode 100644
-index 0000000000000000000000000000000000000000..5bd3375366d495dc583c20d5b0bfc9e8c17fa32f
---- /dev/null
-+++ b/SilkroadOnline/Client/client/Windows/CIFGori.h
-@@ -0,0 +1,41 @@
-+#pragma once
-+#include "CIFMainFrame.h"
-+class CIFListCtrl;
-+class CIFVerticalScroll;
-+class CIFSlotWithHelp;
-+class CIFButton;
-+
-+class CIFGori : public CIFMainFrame
-+{
-+public:
-+    static CIFGori* CreateObject();
-+    static void DestroyObject(CIFGori*);
-+    static void Open(DWORD npc, bool coupon);
-+    static CIFGori* Active();
-+    static void Answer();
-+    static void Choices(BYTE slot, DWORD source, const DWORD* ids, BYTE count);
-+    virtual void* GetClassMetadataAddress();
-+    virtual int GetClassMetadataValue();
-+    virtual void* GetSharedDispatchMetadata();
-+    virtual char OnCreate(int);
-+    virtual char CloseWindow();
-+    virtual char DefaultReject(CGWnd*,int,int);
-+    void OnSelect(int,int);
-+    virtual void UpdateChildrenAndOrder();
-+    void OnExchange();
-+    void OnCancel();
-+private:
-+    void Reset();
-+    CIFWnd* Child(SGWndRuntimeClass*, int,int,int,int,int,const char*);
-+    void HidePreview();
-+    CIFSlotWithHelp* preview;
-+    int previewRow;
-+    CIFSlotWithHelp* slot;
-+    CIFListCtrl* list;
-+    CIFVerticalScroll* scroll;
-+    CIFStatic* cost;
-+    CIFButton* exchange;
-+    DWORD npcId, sourceId, fee;
-+    int sourceIndex;
-+    bool coupon, pending, hasGold;
-+};
 diff --git a/tools/Gori/DeployTest.sql b/tools/Gori/DeployTest.sql
 new file mode 100644
 index 0000000000000000000000000000000000000000..83ca19212f22404573853e067d3fb051cbb027cc
@@ -1516,16 +1578,42 @@ index 0000000000000000000000000000000000000000..a59e3eadd0e0bcd49b934e8572a308e2
 +[StackTest.sql](StackTest.sql) geçici eşya üreticisiyle eski adet, dolu slot ve üretim hatasını sınar. Depo kökünde sqlcmd -S . -E -C -b -d tempdb -i tools/Gori/StackTest.sql ile çalıştırılır.
 diff --git a/tools/Gori/RulesTest.cpp b/tools/Gori/RulesTest.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..577151f65e9a6c3bec78e2720f6cc2917d3a444a
+index 0000000000000000000000000000000000000000..456bcf59489f03c8d596319cdf5846a9af130ecc
 --- /dev/null
 +++ b/tools/Gori/RulesTest.cpp
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,55 @@
 +#include "../../SilkroadOnline/GoriExchange.h"
 +#include <assert.h>
 +#include <stdio.h>
 +
++static unsigned short Item(int tid2, int tid3, int tid4)
++{
++    return (unsigned short)(12 | (tid2<<5) | (tid3<<7) | (tid4<<11));
++}
++
 +int main()
 +{
++    const unsigned short sword = Item(1,6,2), blade = Item(1,6,3);
++    const unsigned short heavy = Item(1,11,3), robe = Item(1,9,3);
++    assert(Gori::EquipmentPair(sword,blade));
++    assert(Gori::EquipmentPair(heavy,robe));
++    assert(!Gori::EquipmentPair(heavy,Item(1,9,2)));
++    assert(!Gori::EquipmentPair(heavy,Item(1,2,3)));
++    assert(!Gori::EquipmentPair(heavy,sword));
++    assert(!Gori::EquipmentPair(sword,sword));
++    assert(!Gori::EquipmentSource(Item(1,6,16)));
++    assert(!Gori::EquipmentSource(Item(1,4,2)));
++    assert(!Gori::EquipmentSource(Item(1,5,3)));
++    assert(!Gori::EquipmentSource(Item(1,12,2)));
++    assert(!Gori::EquipmentSource(Item(2,1,1)));
++    assert(Gori::CouponSource(Item(3,9,0)));
++    assert(Gori::CouponSource(Item(3,3,16)));
++    assert(!Gori::CouponSource(Item(3,14,2)));
++    assert(!Gori::CouponSource(Item(3,12,8)));
++    assert(!Gori::CouponSource(Item(3,9,1)));
++    for (unsigned int type=0;type<=65535;++type)
++        assert(!(Gori::CouponSource((unsigned short)type) && Gori::EquipmentSource((unsigned short)type)));
++    puts("PASS Gori type separation, TradeGift, local coupon, WIN/LOSE, slot, shield, fortress");
 +    unsigned long amount = 0;
 +    assert(Gori::Fee(5185000,amount));
 +    assert(amount == 51850 * Gori::EquipmentPricePercent);

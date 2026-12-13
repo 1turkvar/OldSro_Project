@@ -2,9 +2,9 @@
 
 13 Aralık 2026 · OldSro_Project · x86 VC++ 2005 SP1 · SQL Server
 
-[Canlı test raporu](Canli-Test.md) · [Yama](Gori.patch) · [Tam dosyalar](Kaynak/) · [SQL kurulumu](SQL/Kurulum.sql) · [Salt okunur kontrol](SQL/Dogrula.sql)
+[Eşya kabul kuralları](Esya-Kurallari.md) · [Canlı test raporu](Canli-Test.md) · [Yama](Gori.patch) · [Tam dosyalar](Kaynak/) · [SQL kurulumu](SQL/Kurulum.sql) · [Salt okunur kontrol](SQL/Dogrula.sql)
 
-Mevcut çalışma alanında sistem kurulu. Bu paketi başka bir OldSro_Project kurulumuna taşırken aşağıdaki adımları kullan. Paket Gori için değişen 25 dosyanın tamamını içerir. Ana projenin derleyicisi, varlıkları ve mevcut sunucu altyapısı ayrıca gerekir.
+Mevcut çalışma alanında sistem kurulu. Bu paketi başka bir OldSro_Project kurulumuna taşırken aşağıdaki adımları kullan. Paket Gori için değişen 26 dosyanın tamamını içerir. Ana projenin derleyicisi, varlıkları ve mevcut sunucu altyapısı ayrıca gerekir.
 
 ## 1. Kaynağı ekleme
 
@@ -53,6 +53,7 @@ Yollar [SilkroadOnline](Kaynak/SilkroadOnline/) altındadır. Yama başlık dosy
 | [GoriExchange.h](Kaynak/SilkroadOnline/GoriExchange.h) | Ücret, kurallar, ekipman ailesi, opcode ve yanıt kodu |
 | [targets.py](Kaynak/targets.py) | CIFGori.cpp derleme girdisi |
 | [CIF_NPCTalk](Kaynak/SilkroadOnline/Client/client/Windows/CIF_NPCTalk.cpp) | BuildNpcMenu, AddMenuOption ve OnSelectOption üzerinden Gacha operatörünün iki seçeneği |
+| [CGInterface](Kaynak/SilkroadOnline/Client/client/Windows/CGInterface.cpp) | HandleEscape ile açık Gori penceresini kapatır |
 | [CIFGori](Kaynak/SilkroadOnline/Client/client/Windows/CIFGori.cpp) ve [CIFSlotWithHelp](Kaynak/SilkroadOnline/Client/client/Controls/CIFSlotWithHelp.cpp) | Pencere, envanterden bırakma, önizleme, Choices, OnExchange, iptal ve temizleme |
 | [InterfaceNetSender](Kaynak/SilkroadOnline/Client/client/Core/InterfaceNetSender.cpp) ve [CNetProcessSecond](Kaynak/SilkroadOnline/Client/client/Network/CNetProcessSecond.cpp) | SendGori, yanıt kaydı ve OnGoriResult |
 | [GObjPC_MsgHandler](Kaynak/SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp) | OnGoriReq ile boyut, adet ve NPC etkileşimi |
