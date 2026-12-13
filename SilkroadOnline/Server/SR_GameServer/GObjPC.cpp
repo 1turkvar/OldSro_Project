@@ -8489,6 +8489,11 @@ void CGObjPC::OnCmd(CMsg* pMsg)
     case 0x7158:
         OnClientConfigRequest(pMsg);
         break;
+    case 0x70EA:
+        // The login guide can arrive while the preceding market query holds the player.
+        if (m_pLifeState[4] == 1)
+            OnEventGuideReq(pMsg);
+        break;
     }
 }
 

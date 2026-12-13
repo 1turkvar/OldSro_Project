@@ -5714,6 +5714,11 @@ void CGObjPC::OnQuestReq5167D0(CMsg* pMsg)
 void CGObjPC::OnEventGuideReq(CMsg* pMsg)
 {
     unsigned __int64 nBits;
+    if (pMsg->GetUnreadSize() != sizeof(nBits))
+    {
+        pMsg->SkipRemaining();
+        return;
+    }
     *pMsg >> nBits;
     CMsg* pAck = AllocMsgForPeer(0xB0EA);
     const BYTE* pQuest = GetSingleton_CQuestManager()->FindQuestByName("QEVENT_GUIDE");

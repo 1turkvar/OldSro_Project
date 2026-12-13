@@ -243,8 +243,7 @@ void CNetProcessIn::OnObjectMove(CMsgStreamBuffer* pMsg)
     CICharactor* pDisplay = pCharactor->GetDisplayCharacter();
     if ( bHasSource == 1 )
     {
-        // The place the move starts from (the server's position of the object): in a dungeon region
-        // of the local player the coordinates are DWORDs, else WORDs (x / z in 1/10 units).
+        // The source region determines the width of the coordinates sent by the server.
         WORD wRegionId = 0;
         *pMsg >> wRegionId;
         if ( pDisplay->IsKindOf(&g_CICPlayerRuntimeClass) == true )
@@ -255,7 +254,7 @@ void CNetProcessIn::OnObjectMove(CMsgStreamBuffer* pMsg)
         int   nX = 0;
         float fY = 0.0f;
         int   nZ = 0;
-        if ( g_pLocalPlayer->m_wRegionId & REGION_DUNGEON_BIT )
+        if ( wRegionId & REGION_DUNGEON_BIT )
         {
             *pMsg >> nX;
             *pMsg >> fY;

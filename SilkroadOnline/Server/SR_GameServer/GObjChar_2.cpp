@@ -15,7 +15,6 @@
 #include "SR_GameServer/FleaMarket.h"
 #include "SR_GameServer/GameExtern.h"
 #include "EngineCommon/EngineMath.h"
-#include "NavMesh_new/RegionID.h"
 #include "SR_GameServer/GObjRelationMgr.h"
 #include "SR_GameServer/GameServerExtern.h"
 #include "SR_GameServer/GameWorldExtern.h"
@@ -195,43 +194,26 @@ int CGObjChar::OnMoveRequest(CMsg* pMsg)
     CMsg* pAnswer = GameMsg_Alloc(0xB021);
     pAnswer->WriteBytes(&m_dwGameID, 4);
     MoveInfo_Write(&m_Move, pAnswer, FALSE);
-    BYTE bySource = 1;
-    if (m_Move.byType != GOBJ_MOVE_BY_CMD)
-    {
-        Vector3 vDest;
-        vDest.x = (float)m_Move.x;
-        vDest.y = (float)m_Move.y;
-        vDest.z = (float)m_Move.z;
-        const GOBJ_PLACE& place = GetPlace();
-        Vector3 offset;
-        RegionID::GetOffset(&offset, &vDest, &place.pos, &place.wRegionID, &m_Move.wRegionID);
-        float length = offset.Length();
-        float dot = m_vDir.y * offset.y + m_vDir.x * offset.x + m_vDir.z * offset.z;
-        if (length == 0.0f || dot >= length * cos(EngineAngle::QuarterPi))
-            bySource = 0;
-    }
+    // GS-514: reconcile against the authoritative source for both movement kinds.
+    const BYTE bySource = 1;
     pAnswer->WriteBytes(&bySource, 1);
-    if (bySource)
+    const GOBJ_PLACE& place = GetPlace();
+    pAnswer->WriteBytes(&place.wRegionID, 2);
+    if (place.wRegionID & 0x8000)
     {
-        // The source position (x10; WORDs in a field region).
-        const GOBJ_PLACE& place = GetPlace();
-        pAnswer->WriteBytes(&place.wRegionID, 2);
-        if (place.wRegionID & 0x8000)
-        {
-            int nZ = (int)(place.z * 10.0);
-            int nX = (int)(place.x * 10.0);
-            pAnswer->WriteBytes(&nX, 4);
-            pAnswer->WriteBytes(&place.y, 4);
-            pAnswer->WriteBytes(&nZ, 4);
-        }
-        else
-        {
-            DWORD dwZ = (WORD)(int)(place.z * 10.0);
-            DWORD dwX = (WORD)(int)(place.x * 10.0);
-            pAnswer->WriteBytes(&dwX, 2);
-            pAnswer->WriteBytes(&place.y, 4);
-            pAnswer->WriteBytes(&dwZ, 2);
-        }
+        const int nX = (int)(place.x * 10.0);
+        const int nZ = (int)(place.z * 10.0);
+        pAnswer->WriteBytes(&nX, 4);
+        pAnswer->WriteBytes(&place.y, 4);
+        pAnswer->WriteBytes(&nZ, 4);
+    }
+    else
+    {
+        const WORD wX = (WORD)(int)(place.x * 10.0);
+        const WORD wZ = (WORD)(int)(place.z * 10.0);
+        pAnswer->WriteBytes(&wX, 2);
+        pAnswer->WriteBytes(&place.y, 4);
+        pAnswer->WriteBytes(&wZ, 2);
     }
     SendToRegion(this, pAnswer);
     SaveLastPlace();

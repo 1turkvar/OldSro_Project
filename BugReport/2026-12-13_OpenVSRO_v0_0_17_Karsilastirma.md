@@ -1,0 +1,32 @@
+# OpenVSRO v0.0.17 ve OldSro karşılaştırması
+
+**Tarih** 13 Aralık 2026, Türkiye saati. **OldSro** `dc37fcd` ve mevcut çalışma ağacı. **Upstream** `v0.0.13` (`2a0c19ed`) → `v0.0.17` (`2ed28e3af9fc2d8b575fd1a8e79948103ec1c6f6`).
+
+Son resmî sürüm `v0.0.17`. GitHub API yayın zamanını 13 Aralık 17:49:40 olarak bildiriyor. Git’in uzak referans sorgusunda `master` ve etiket aynı commit’te. Karşılaştırma için etiketler mevcut kaynak kopyasına indirildi. İnceleme anında OldSro’da `v0.0.13` uyarlaması `58ef40c` ile kayıtlıydı. [Son sürüm](https://github.com/OpenVSRO/OpenVSRO/releases/tag/v0.0.17) · [Etiket farkı](https://github.com/OpenVSRO/OpenVSRO/compare/v0.0.13...v0.0.17).
+
+## Yayınlar ve yerel karşılıkları
+
+| Sürüm | Önceki etikete göre | OldSro durumu |
+| --- | --- | --- |
+| [v0.0.14](https://github.com/OpenVSRO/OpenVSRO/releases/tag/v0.0.14) | 8 commit, 20 dosya. WAV ve ses ayarları, kamera çarpışması, harita etiketleri, ad/başlangıç işareti seçenekleri, Battle Arena ve giriş rehberi. | İstemci işlevlerinin büyük bölümü `724c4b9` ile, Arena `Slot30` ise `577ceaa` ile mevcut. GameServer giriş rehberinin bekleme yolu hâlâ eksik. |
+| [v0.0.15](https://github.com/OpenVSRO/OpenVSRO/releases/tag/v0.0.15) | 9 commit, 8 dosya. Siege `vf31`/`vf45`, compound türü, binek modeli, çıraklık mesajı, karakter sıralaması ve PML scrollbar. | Siege, compound ve üç arayüz düzeltmesinin karşılığı mevcut. Binek modeli seçiminde upstream ve OldSro farklı nesnelerin LOD kaydına bakıyor. |
+| [v0.0.16](https://github.com/OpenVSRO/OpenVSRO/releases/tag/v0.0.16) | 4 commit, 59 dosya. C++ CertificationServer, Replace.Certification SQL şeması, kaynak DLL’si ve Rust dağıtımının kaldırılması. | C++ sunucu, kaynak DLL’si ve iki SQL şemasını destekleyen yerel kod mevcut. Rust kaynakları ve CI işi OldSro’da duruyor. |
+| [v0.0.17](https://github.com/OpenVSRO/OpenVSRO/releases/tag/v0.0.17) | 2 commit, 3 dosya. `GS-514` hareket başlangıç konumu. | Kaynak farkı doğrulandı. OldSro bazı hedefe hareket yanıtlarında başlangıç konumunu göndermiyor. |
+
+Toplam **23 commit ve 89 dosya**. 21 yol eklendi, 23 yol silindi, 45 yol değişti. 6.723 satır siliminin 6.314’ü Rust CertificationServer ağacından geliyor. [Toplu Git farkı](https://github.com/OpenVSRO/OpenVSRO/compare/v0.0.13...v0.0.17).
+
+## OldSro’da açık veya farklı davranışlar
+
+1. **GS-514, hareket senkronizasyonu.** Upstream `CGObjChar::OnMoveRequest` her `0xB021` yanıtında kaynak konumu gönderiyor. OldSro aynı işlevin hedefe hareket dalında açı ve mesafe karşılaştırmasıyla `bySource=0` yazabiliyor. İstemcide `OnObjectMove`, kaynak alanı varsa sunucu konumuyla uzlaştırma yapıyor. Yerelde `577ceaa` hedefe varınca durma bildirimini düzeltmişti. Yeni düzeltme hareket başlangıcını kapsıyor. Uyarlamada alan/zindan koordinat boyutları, bölge sınırı geçişi, yön tuşları ve hedefe tıklamayla hareket birlikte doğrulanmalı. İstemci konum alanı boyutunu yerel karakterin bölgesinden seçtiği için bu durumlar özellikle önemli. [GameServer](../SilkroadOnline/Server/SR_GameServer/GObjChar_2.cpp#L194) · [İstemci alıcısı](../SilkroadOnline/Client/client/Network/NetProcessInNavAndSkill.cpp#L225) · [Upstream `2ed28e3a`](https://github.com/OpenVSRO/OpenVSRO/commit/2ed28e3a).
+2. **Giriş rehberi ve F1.** Normal `0x70EA` işleyicisi OldSro’da kayıtlı. Yerel `CGObjPC::OnCmd` yolunda aynı istek yok. Upstream, veritabanı işi karakteri tutarken rehber isteğini `m_pLifeState[4] == 1` koşuluyla işler. Yerel istemcide rehber yanıtı için tekrar deneme yolu var. Sunucu farkını doğrulamak için yeni karakter girişinde Open Market sorgusu sürerken rehber bitinin kaydedilmesi ve yeniden girişte korunması sınanmalı. [Normal işleyici](../SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp#L2583) · [Bekleme yolu](../SilkroadOnline/Server/SR_GameServer/GObjPC.cpp#L8423) · [Upstream `a0847171`](https://github.com/OpenVSRO/OpenVSRO/commit/a0847171).
+3. **Binek görüntü nesnesi.** `GetDisplayCharacter` yerelde bineğin `m_pLodData->pRideModelFile` alanını kontrol ediyor ve LOD yokluğunu güvenli karşılıyor. Upstream sürücü karakterin `m_pLodData` alanına bakıyor. Bu seçim hareket yanıtını alan görüntü nesnesini de etkiliyor. Binekli/bineksiz hareket ve model verisi eksikliği canlıda doğrulanmadan hangi uygulamanın OldSro için doğru olduğu belirsiz. [Yerel CICharactor](../SilkroadOnline/Client/client/Entity/CICharactor.cpp#L2504) · [Upstream `169d3fd0`](https://github.com/OpenVSRO/OpenVSRO/commit/169d3fd0).
+4. **Certification dağıtımı.** OldSro `22b9294` ile C++ modülü ve kaynak DLL’sini eklemiş. Yerel yükleyici hem `nID`/`Service` tabanlı hem `ID`/`ChildID`/`ParentID` tabanlı yapıyı tanıyor. Upstream `v0.0.16`’dan itibaren C++ EXE’yi `Servers` paketine koyuyor ve Rust işini kaldırıyor. OldSro CI ve `BinOut/Server_Bin/CertificationCpp` eşitleme yolu ayrı duruyor. Paket yaklaştırması işlev portundan bağımsız yürütülebilir. [Yerel SQL sorguları](../JMX_CommonServers/CertificationServer/CertDB.cpp#L39) · [Yerel CI](../.github/workflows/build.yml) · [Upstream `5ea90ebf`](https://github.com/OpenVSRO/OpenVSRO/commit/5ea90ebf).
+
+## Mevcut düzeltmeler ve yerel kapsam
+
+- OldSro’da geçersiz compound türü için basit nesne oluşturma, eşit anahtarlı karakterleri çoklu haritada saklama, çıraklık bağlantı iletisine üye adı verme ve PML scrollbar bağlantısı kaynakta mevcut. [ResourceMgr](../SilkroadOnline/Client/client/Resources/ResourceMgr.cpp#L382) · [Karakter sıralaması](../SilkroadOnline/Client/client/Scenes/CPSCharacterSelect.cpp#L1264) · [Çıraklık](../SilkroadOnline/Client/client/Windows/CIFApprenticeShip.cpp#L397) · [PML](../SilkroadOnline/Client/client/Windows/CIFPML.cpp#L172).
+- Etiket farkında Old Exchange, Macro ve Greenbook’a doğrudan bir yama görünmüyor. OldSro `5ed903d` ile Old Exchange teklif eklemeyi canlıda doğrulamış. Tam takas sonrası SQL sahipliği ayrı açık kontrol olarak duruyor. `CNIFWorldMap.cpp` yerel çalışma ağacında da değişmiş. Harita aktarımında önce yerel farkla işlev bazında karşılaştırılmalı. [Exchange denemesi](../FixReport/2026-12-13_Old_Exchange_Esya_Ekleme.md) · [TodoList](../ToDoList.md) · [Etiket farkı](https://github.com/OpenVSRO/OpenVSRO/compare/v0.0.13...v0.0.17).
+
+**Öncelik** Önce `GS-514`, sonra giriş rehberi bekleme yolu. Binek LOD farkı için hedefli oyun doğrulaması, Certification için ayrı paketleme kontrolü gerekir.
+
+**Doğrulama kapsamı** GitHub sürüm bilgisi, Git etiketi ve ilgili yerel kod yolları karşılaştırıldı. Derleme ve canlı test bu incelemenin kapsamı dışındaydı. OldSro kaynak kodu ve `BinOut` güncellenmedi.
