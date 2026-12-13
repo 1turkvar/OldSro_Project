@@ -5717,10 +5717,12 @@ int CIFSlotWithHelp::StubReturnZero30(int nFlags, int x, int y)
 
 char CIFSlotWithHelp::RejectMessageArgument(const MSG* pMsg)
 {
-    if ( pMsg->message == WM_LBUTTONUP && s_dwOldExchangePressSlot == GetWindowId() )
+    if ( pMsg->message == WM_LBUTTONUP && CUIWindowSwitch::Instance().bOldExchange &&
+         GetSlotKind() == AREA_INVENTORY && g_pCGInterface->m_by508 )
     {
+        const bool bStartedOnPress = s_dwOldExchangePressSlot == GetWindowId();
         s_dwOldExchangePressSlot = 0;
-        if ( HitTestPoint(pMsg->pt.x, pMsg->pt.y) )
+        if ( bStartedOnPress && HitTestPoint(pMsg->pt.x, pMsg->pt.y) )
             return 1;
 
         CGWnd* pTarget = static_cast<CGWnd*>(g_pMainFrame->m_pProcess->FindTopWindowAtPoint(pMsg->pt.x, pMsg->pt.y));
@@ -5734,8 +5736,11 @@ char CIFSlotWithHelp::RejectMessageArgument(const MSG* pMsg)
                 return 1;
             }
         }
-        SetDragWindow(NULL);
-        return 1;
+        if ( bStartedOnPress )
+        {
+            SetDragWindow(NULL);
+            return 1;
+        }
     }
     return CIFWnd::RejectMessageArgument(pMsg);
 }

@@ -951,7 +951,9 @@ WORD CTradeMgr::AddTradeItem(CGObjPC* pPC, BYTE bySlot, BYTE* pbyIndex)
     if (!pItem || !pItem->GetRecord() || !pItem->GetRecord()->m_pRefObj ||
         !GObj_Cast(pItem)->GetID64())
         return 0x1809;
-    if (pItem->m_dwItemLock || pTrade->HasItem(dwID, GObj_Cast(pItem)->GetID64()))
+    // SetTradeID protects the entire inventory from penalty drops. Only the offer list
+    // tells whether this item is already in the trade.
+    if (pTrade->HasItem(dwID, GObj_Cast(pItem)->GetID64()))
         return 0x182D;
     if (bySlot < 13)
         return 0x1806;

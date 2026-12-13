@@ -1,4 +1,5 @@
 #include "CIFExchange.h"
+#include "SItemOperation.h"
 #include "Data/CItemData.h"                     // SItemRecord
 #include "CIFMainPopup.h"
 #include "CIFInventory.h"
@@ -252,7 +253,8 @@ char CIFExchange::DefaultReject(CGWnd* pSource, int /*arg2*/, int /*nDepth*/)
     if ( CUIWindowSwitch::Instance().bOldExchange )
     {
         // Storage operation 4 offers the whole inventory slot. The old window needs no store dialog.
-        g_pCGInterface->SendItemMovePacket(SLOT_KIND_INVENTORY, nIndex, GetControlId(), -1, 1, 0);
+        g_pCGInterface->SendItemMovePacket(SItemOperation::AREA_INVENTORY, nIndex,
+                                         SItemOperation::AREA_EXCHANGE, -1, 1, 0);
     }
     else
         InventoryWnd()->OpenExchangeDialog(pSlot, nIndex);

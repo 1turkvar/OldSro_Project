@@ -37,6 +37,7 @@
 #include "CMessageBoxManager.h"
 #include "CGFXMainFrame.h"              // g_pMainFrame
 #include "CGame.h"                      // GetCurrentDisplayConfig, g_dwAutoMobItemRefObjId
+#include "ClientLog.h"
 #include "SDisplayConfig.h"
 #include "CPSMission.h"                 // g_pGameProcess
 #include "gfx/gfxmainframe/FrameTime.h" // g_dwFrameTime
@@ -1493,6 +1494,7 @@ namespace
     const BYTE  ITEM_OP_STORAGE_TO_INV      = 0x03;
     const BYTE  ITEM_OP_STORAGE_GOLD_OUT    = 0x0B;
     const BYTE  ITEM_OP_STORAGE_GOLD_IN     = 0x0C;
+    const BYTE  ITEM_OP_EXCHANGE_ADD        = 0x04;
     const BYTE  ITEM_OP_EXCHANGE_GOLD       = 0x0D;
     const BYTE  ITEM_OP_COS_TO_INV          = 0x1A;
     const BYTE  ITEM_OP_INV_TO_COS          = 0x1B;
@@ -2062,6 +2064,21 @@ void CNetProcessIn::ApplyItemMove(CMsgStreamBuffer* pMsg, SItemOperation* pOp, B
         case SItemOperation::AREA_EXCHANGE:
             if ( op.byOperation == ITEM_OP_EXCHANGE_GOLD )
                 pExchange->SetPartnerGold(op.payment.allPrice[GOLD_DEVICE]);
+            else if ( op.byOperation == ITEM_OP_EXCHANGE_ADD && CUIWindowSwitch::Instance().bOldExchange &&
+                      pExchange && pExchange->IsVisible() && op.bySlotTo < CIFExchange::SLOT_COUNT )
+            {
+                const int nSource = (int)op.bySlotFrom - EQUIPMENT_SLOT_COUNT;
+                CSOItem* pItem = pInventory->GetItemAt(nSource);
+                if ( pItem && pItem->IsValid() && pItem->GetRefObjData() )
+                {
+                    CSOItem item(*pItem);
+                    item.SetSlot(nSource);
+                    pExchange->SetSlotItem(false, op.bySlotTo, &item);
+                    pInventory->SetSlotEnabled(nSource, 0);
+                    ClientLog_Write(CLOG_NET, "EXCHANGE", "Offer accepted: inventory=%u offer=%u",
+                                    (unsigned int)op.bySlotFrom, (unsigned int)op.bySlotTo);
+                }
+            }
             return;
         case SItemOperation::AREA_INVENTORY:
         {
@@ -2529,6 +2546,8 @@ void CNetProcessIn::ApplyItemMove(CMsgStreamBuffer* pMsg, SItemOperation* pOp, B
 // 0x87F370 [0xB034] (stdcall in the original)
 void CNetProcessIn::OnItemMoveResult(CMsgStreamBuffer* pMsg)
 {
+    const bool bTraceExchange = CUIWindowSwitch::Instance().bOldExchange && g_pCGInterface->m_by508;
+    const int nPayloadSize = pMsg->m_nWritten - pMsg->m_nRead;
     BYTE byResult = 0;
     *pMsg >> byResult;
     g_pCGInterface->SetItemMovePending(0);
@@ -2537,6 +2556,11 @@ void CNetProcessIn::OnItemMoveResult(CMsgStreamBuffer* pMsg)
     {
         SItemOperation op;
         op.Read(pMsg, 0);
+        if ( bTraceExchange )
+            ClientLog_Write(CLOG_NET, "EXCHANGE",
+                            "RX 0xB034 result=1 op=0x%02X source=%u destination=%u payload=%d remaining=%d",
+                            (unsigned int)op.byOperation, (unsigned int)op.bySlotFrom,
+                            (unsigned int)op.bySlotTo, nPayloadSize, pMsg->m_nWritten - pMsg->m_nRead);
         if ( op.byOperation == ITEM_OP_COS_PICK_UP )
             g_DropItemManager.HandlePickupResult(op.dwCosId, 1, 0);
         else if ( op.byOperation == ITEM_OP_PET_PICK_UP )
@@ -2622,6 +2646,9 @@ void CNetProcessIn::OnItemMoveResult(CMsgStreamBuffer* pMsg)
     {
         WORD wError = 0;
         *pMsg >> wError;
+        if ( bTraceExchange )
+            ClientLog_Write(CLOG_NET, "EXCHANGE", "RX 0xB034 result=2 error=0x%04X payload=%d",
+                            (unsigned int)wError, nPayloadSize);
         g_pCGInterface->ShowSystemMessage(1, wError, kSystemMessageColor, 0, 1);
         if ( CUIWindowSwitch::Instance().bOldItemMall )
         {
@@ -2635,6 +2662,11 @@ void CNetProcessIn::OnItemMoveResult(CMsgStreamBuffer* pMsg)
         if ( CIFWnd* pDeal = g_pCGInterface->m_windows.FindValueByKey(CONTROL_SPECIALTY_DEAL, true) )   // inline 0x7998B0
             static_cast<CIFSpecialtyDeal*>(pDeal)->CloseDeal();
         BSDebugOutput(kItemBuyFailed);
+    }
+    else if ( bTraceExchange )
+    {
+        ClientLog_Write(CLOG_NET, "EXCHANGE", "RX 0xB034 result=%u payload=%d",
+                        (unsigned int)byResult, nPayloadSize);
     }
 }
 

@@ -8,7 +8,7 @@
 
 | Öncelik | Bileşen | Hata ve beklenen düzeltme | Durum |
 | --- | --- | --- | --- |
-| Yüksek | İstemci · Old Exchange | Takas edilebilir çanta eşyası alt teklif yuvasına bırakılamıyor. İki canlı denemede SQL’de eşya ekleme olayı `54` oluşmadı. Fare bırakma olayını teklif işleyicisinden sunucu yanıtına kadar izle ve eşya transferini 1TurkVar ile Vatan_TR arasında SQL’de doğrula. [Deneme kaydı](FixReport/2026-12-13_Old_Exchange_Esya_Ekleme.md) | Açık |
+| Yüksek | Old Exchange | Eşyanın teklif yuvasına eklenmesi canlı oyunda doğrulandı. Tam takas sonrası eşya sahipliğinin SQL’de doğrulanması bekliyor. [Deneme kaydı](FixReport/2026-12-13_Old_Exchange_Esya_Ekleme.md) | SQL doğrulaması açık |
 | Yüksek | BSNet | `BSNET-002` — Kısa mesaj okuması bazı işleyicilerde süreç kapanmasına yol açabiliyor. Alanlar okunmadan önce sınır denetimi yapılmalı. [Kaynak](JMX_Library/BSNet/Msg.h#L119) | Açık |
 | Yüksek | AgentServer | `AS-001`, `AS-006` — Bazı alım ve yönlendirme dallarında mesaj başvurusu iki kez bırakılabiliyor. Başarı ve ret yollarında başvuru sahipliği belirlenmeli. [Kaynak](JMX_CommonServers/AgentServer/AgentMainProcess.cpp#L311) | Açık |
 | Orta | ShardManager · Karakter lobisi | Karakter işlemlerinde istek biçimi tam doğrulanmıyor. Geçersiz eylem normal protokol reddine yönlendirilmeli. [Kaynak](SilkroadOnline/Server/SR_ShardManager/MainProcessUser.cpp#L428) | Açık |

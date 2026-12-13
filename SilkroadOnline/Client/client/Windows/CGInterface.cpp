@@ -28,6 +28,7 @@
 #include "CIFEquipment.h"
 #include "CIFInventory.h"
 #include "CGInterface.h"
+#include "ClientLog.h"
 #include "PickObjectAtScreenPosition.h"
 #include "CIFJobRank.h"
 #include "CGuildManager.h"                   // g_guildManager (0x00EEEF70)
@@ -4885,9 +4886,10 @@ void CGInterface::SendItemMovePacket(int nSrcArea, int nSrcSlot, int nDstArea, i
             return;
         }
     }
+    const CNIFWnd* pOpenMarket = g_NInterfaceResource.GetInterface(NIF_OPEN_MARKET_WND);
     if ( (nSrcArea == nDstArea && nSrcSlot == nDstSlot)
          || CIFSlotWithHelp::IsItemOperationLocked()
-         || g_NInterfaceResource.GetInterface(NIF_OPEN_MARKET_WND)->IsVisible() )
+         || (pOpenMarket && pOpenMarket->IsVisible()) )
     {
         CIFSlotWithHelp::ResetAllSlotAlpha();
         return;
@@ -5220,13 +5222,17 @@ void CGInterface::SendItemMovePacket(int nSrcArea, int nSrcSlot, int nDstArea, i
 
     if ( !bSend )
         return;
-    if ( bPending )
-        SetItemMovePending(1);
     if ( BeginNetRequest(kOpItemOperation, FALSE) )
     {
+        if ( bPending )
+            SetItemMovePending(1);
         CMsgStreamBuffer msg(kOpItemOperation);
         msg.BeginWrite();
         op.Serialize(&msg, 0);
+        if ( op.byOperation == 4 && CUIWindowSwitch::Instance().bOldExchange )
+            ClientLog_Write(CLOG_NET, "EXCHANGE",
+                            "TX 0x7034 op=0x04 inventory=%u payload=%d",
+                            (unsigned int)op.bySlotFrom, msg.m_nWritten);
         msg.BeginRead();
         SendNetMessage(&msg);
     }

@@ -2404,6 +2404,10 @@ void CNetProcessIn::OnExchangeItems(CMsgStreamBuffer* pMsg)
     *pMsg >> byCount;
     CIFExchange* pExchange = GetExchangeWnd();
     CIFInventory* pInventory = g_pCGInterface->GetMainPopup()->GetInventory();
+    const bool bTraceExchange = CUIWindowSwitch::Instance().bOldExchange && g_pCGInterface->m_by508;
+    if ( bTraceExchange )
+        ClientLog_Write(CLOG_NET, "EXCHANGE", "RX 0x308C own=%u count=%u",
+                        (unsigned int)(dwGID == g_dwLocalPlayerGID), (unsigned int)byCount);
     // The own character's list carries the inventory slot of each item (the slots are locked).
     bool bOwnList;
     if ( dwGID == g_dwLocalPlayerGID )
@@ -2433,6 +2437,10 @@ void CNetProcessIn::OnExchangeItems(CMsgStreamBuffer* pMsg)
         CSOItem item;
         item.Read(pMsg, 1);
         item.SetSlot(nInventorySlot);
+        if ( bTraceExchange )
+            ClientLog_Write(CLOG_NET, "EXCHANGE", "List entry own=%u offer=%u inventoryIndex=%d ref=%lu valid=%u",
+                            (unsigned int)bOwnList, (unsigned int)byIndex, bOwnList ? nInventorySlot : -1,
+                            item.GetRefItemId(), (unsigned int)item.IsValid());
         if ( !bOwnList || (nInventorySlot >= 0 && nInventorySlot < pInventory->GetItemListSize()) )
             pExchange->SetSlotItem(!bOwnList, byIndex, &item);
     }
