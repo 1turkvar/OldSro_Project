@@ -110,7 +110,6 @@ void CIFItemMallPremium::SelectTab(BYTE byTab)
 // slot 54 (0x7CBBA0)
 void CIFItemMallPremium::RefreshPage()
 {
-    const int nFirstSlot = GOODS_PER_PAGE * m_vecPages.at(m_bySelectedTab).nCurrentPage;
     ShopItemMap::iterator itTab = m_mapShopItems.find(m_bySelectedTab);
     if ( itTab == m_mapShopItems.end() )
     {
@@ -119,7 +118,7 @@ void CIFItemMallPremium::RefreshPage()
         return;
     }
     SlotItemMap& slots = itTab->second;
-    SlotItemMap::iterator itSlot = slots.find(nFirstSlot);
+    SlotItemMap::iterator itSlot = FirstVisibleItem(slots);
     for ( int i = 0; i < SLOT_COUNT; ++i )
     {
         if ( itSlot == slots.end() )

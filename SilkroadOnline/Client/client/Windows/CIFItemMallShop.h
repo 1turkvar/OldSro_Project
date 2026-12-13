@@ -124,6 +124,7 @@ public:
     void ClearShopItems();
     // 0x7CD1D0: the record of slot bySlot of tab byTab; NULL when there is none.
     CMallItemData* FindShopItem(BYTE byTab, BYTE bySlot);
+    SlotItemMap::iterator FirstVisibleItem(SlotItemMap& slots) const;
 
     // 0x7BD090 / 0x7C66E0 / 0x7C66F0 / 0x7C8080 / 0x7C80E0 = 0x7CE410 (inline getters), 0x7CBDF0.
     DWORD   GetShopGroupId() const          { return m_dwShopGroupId; }

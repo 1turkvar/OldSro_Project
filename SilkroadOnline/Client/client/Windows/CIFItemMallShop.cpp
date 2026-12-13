@@ -345,6 +345,19 @@ void CIFItemMallShop::CreateSilkInquiryContent()
     m_pSilkInquiryContent = m_resource.FindValueByKey(CONTROL_SILK_INQUIRY_CONTENT, true);
 }
 
+// Page offsets count products, while the map keys must match the server's sparse SlotIndex.
+CIFItemMallShop::SlotItemMap::iterator CIFItemMallShop::FirstVisibleItem(SlotItemMap& slots) const
+{
+    SlotItemMap::iterator it = slots.begin();
+    int skip = GOODS_PER_PAGE * m_vecPages.at(m_bySelectedTab).nCurrentPage;
+    while ( skip > 0 && it != slots.end() )
+    {
+        ++it;
+        --skip;
+    }
+    return it;
+}
+
 // 0x7CD1D0
 CMallItemData* CIFItemMallShop::FindShopItem(BYTE byTab, BYTE bySlot)
 {
@@ -404,7 +417,7 @@ void CIFItemMallShop::LoadShopItems()
         SlotItemMap slots;
         int nSlot = 0;
         LVector<CSOPackageItem*>::Type& goods = pTab->m_Data.vecGoods;   // 0x9849B0 (inline)
-        for ( LVector<CSOPackageItem*>::Type::iterator itGoods = goods.begin(); itGoods != goods.end(); ++itGoods )
+        for ( LVector<CSOPackageItem*>::Type::iterator itGoods = goods.begin(); itGoods != goods.end(); ++itGoods, ++nSlot )
         {
             CSOPackageItem* pGoods = *itGoods;
             if ( !pGoods )
@@ -413,7 +426,6 @@ void CIFItemMallShop::LoadShopItems()
             CMallItemData* pItem = new CMallItemData();
             pItem->SetMallValues(m_dwShopGroupId, pShopGroup->GetData()->wGroupID, (BYTE)nTab, (BYTE)nSlot, pGoods, 0);
             slots.insert(SlotItemMap::value_type(nSlot, pItem));
-            ++nSlot;
             g_pCGInterface->UpdateQueuedAction(pItem->GetPackageItem()->GetPackage()->GetData()->nID, (int)pItem);
             if ( pPackage->GetData()->wSaleTag )
                 g_pCGInterface->AddPendingAction(pItem->GetPackageItem()->GetPackage()->GetData()->nID, (int)pItem);
@@ -423,17 +435,18 @@ void CIFItemMallShop::LoadShopItems()
             pGoods->GetItems()->at(0)->m_bValid = 1;
         }
 
-        m_ppTabs[nTab]->SetVisible(nSlot ? 1 : 0);
+        const int nShown = (int)slots.size();
+        m_ppTabs[nTab]->SetVisible(nShown ? 1 : 0);
         m_mapShopItems.insert(ShopItemMap::value_type(nTab, slots));
-        if ( m_byFirstTabWithItems == NO_TAB )
+        if ( nShown && m_byFirstTabWithItems == NO_TAB )
             m_byFirstTabWithItems = (BYTE)nTab;
         SPageState page;
         page.nCurrentPage = 0;
-        page.nPageCount = nSlot / GOODS_PER_PAGE + ((nSlot % GOODS_PER_PAGE) ? 1 : 0);
+        page.nPageCount = (nShown + GOODS_PER_PAGE - 1) / GOODS_PER_PAGE;
         m_vecPages.push_back(page);
     }
 
-    if ( m_pPageManager )
+    if ( m_pPageManager && m_byFirstTabWithItems != NO_TAB )
     {
         m_pPageManager->ConfigurePageButtons(m_vecPages.at(m_byFirstTabWithItems).nPageCount,
                                              kPageButtons, kPageButtonStep);
