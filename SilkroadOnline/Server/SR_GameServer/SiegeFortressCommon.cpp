@@ -241,17 +241,15 @@ void CSiegeFortress::WriteGuildInfo(CMsgStream* pStream, DWORD dwGuildID, DWORD*
         dwOwnerID = (DWORD)AssertedRecord(m_pRecord)->TempGuildID;
     else
         dwOwnerID = (DWORD)AssertedRecord(m_pRecord)->GuildID;
-    CGuild* pGuild = NULL;
-    if (dwOwnerID)
-    {
-        pGuild = GetSingleton_CGuildManager()->FindGuild(dwOwnerID);
-        // BUG(GS-2810): the guild is not checked; an owner ID without a loaded guild crashes.
+    // Keep the fortress owner ID even when its guild details are not loaded yet.
+    CGuild* pGuild = dwOwnerID ? GetSingleton_CGuildManager()->FindGuild(dwOwnerID) : NULL;
+    const bool bHasGuildRecord = pGuild && pGuild->m_pRecord;
+    if (bHasGuildRecord)
         pGuild->GetName(strGuildName);                                  // sub_5D0E60
-    }
     pStream->Write<DWORD>((DWORD)AssertedRecord(m_pRecord)->FortressID);
     pStream->WriteString(strGuildName.c_str());
     pStream->Write<DWORD>(dwOwnerID);
-    if (pGuild)
+    if (bHasGuildRecord)
     {
         std::string strMaster;
         if (pGuild->m_pMasterRecord)
@@ -262,7 +260,7 @@ void CSiegeFortress::WriteGuildInfo(CMsgStream* pStream, DWORD dwGuildID, DWORD*
         pStream->Write<DWORD>((DWORD)pGuild->m_pRecord->CurCrestRev);
         CAlliance* pAlliance = GetSingleton_CGuildManager()->FindAlliance(
             pGuild->GetAllianceIDChecked());
-        if (pAlliance)
+        if (pAlliance && pAlliance->m_pRecord)
         {
             DWORD dwCrestRev = (DWORD)pAlliance->GetCurCrestRevChecked();
             pStream->Write<DWORD>(pGuild->GetAllianceIDChecked());

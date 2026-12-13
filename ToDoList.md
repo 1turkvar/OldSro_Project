@@ -15,12 +15,12 @@
 | Orta | GameServer · Mastery | `GS-1390` — SP maliyeti ile uygulanan seviye artışı uyuşmuyor. Puan kesintisi ve seviye değişimi birlikte doğrulanmalı. [Kaynak](SilkroadOnline/Server/SR_GameServer/ZoeZoeRnd.cpp#L7860) | Açık |
 | Orta | İstemci · Mastery | Seviye artışı ve iadesi yanıtları eksik yerel mastery kaydına yazabiliyor. Kayıt yoksa güvenli çıkış sağlanmalı. [Artış](SilkroadOnline/Client/client/Network/NetProcessInInterface.cpp#L4327) · [İade](SilkroadOnline/Client/client/Network/NetProcessInInterface.cpp#L4387) | Açık |
 | Orta | GameServer · Magic Stone | `GS-771`, `GS-772` — Asimilasyon yanlış sihirli parametreyi seçebiliyor. Seçim indeksi güncel eşya sınırlarına göre doğrulanmalı. [Kaynak](SilkroadOnline/Server/SR_GameServer/Enchant_EnchantAvatarItem.cpp#L506) | Açık |
-| Orta | GameServer · Kale | `GS-2810` — Kale sahibinin lonca kaydı yüklenmemişse nesne erişiminde null kontrolü eksik. Eksik kayıtta güvenli hata veya yeniden yükleme yolu kullanılmalı. [Kaynak](SilkroadOnline/Server/SR_GameServer/SiegeFortressCommon.cpp#L253) | Açık |
 
 ## Çözülen hatalar
 
 | Bileşen | Hata | Durum ve çözüm tarihi | Doğrulama |
 | --- | --- | --- | --- |
+| GameServer · Kale | Astra `A03` (`GS-2810`) — Kale sahibi lonca kaydı eksikken bildirim yazımında çökme | **Çözüldü · 2026-12-13** | GameServer derlendi. 48 çevrimdışı senaryoda 96 kale satırı doğrulandı. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_A03_GS2810_Kale_Lonca_Kaydi.md) |
 | GameServer · Rastgele drop | Astra `A01` kapasite aşımı, `A02` (`GS-3130`) aday tükenmesi ve süresiz seçim, `A05` büyük grup indeks çakışması | **Çözüldü · 2026-12-13** | GameServer derlendi. 26 çevrimdışı C++ senaryosu ve 768 indeks kontrolü geçti. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Drop_A01_A02_A05.md) |
 | GameServer · Open Market | `GS-330`–`GS-333` — Eksik istek sahibi ve kayıt, erken kayıt devri, yarım kalan ilan verme, geri çekme ve tahsilat | **Çözüldü · 2026-12-12** | GameServer derlendi. 12 çevrimdışı C++ ve 12 yerel SQL Server senaryosu geçti. Canlı test bekliyor. [FixReport](FixReport/2026-12-12_Open_Market_GS330_GS333_Duzeltmesi.md) |
 | GameServer · Exchange | `GS-371`, `GS-373` — Bellek içi kısmi aktarım, SQL’de kısmi eşya/altın kaydı ve taraf dışı kapatma isteğinde takas kaydının silinmesi | **Çözüldü · 2026-12-12** | GameServer derlendi. 18 çevrimdışı C++ ve 9 yerel SQL Server senaryosu geçti. Canlı takas ve yeniden giriş doğrulaması bekliyor. [FixReport](FixReport/2026-12-12_Exchange_GS371_GS373_Duzeltmesi.md) |
