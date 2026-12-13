@@ -14,7 +14,7 @@ public:
     Result Approach(const CICMonster& target, const NavPlace& center, float radius);
     void NoteAttack(const CICMonster& target);
     bool HasDirectApproach(const CICMonster& target) const;
-    bool Patrol(const NavPlace& center, float radius);
+    bool Patrol(const NavPlace& center, float radius, bool compact);
     bool IsPatrolling() const { return m_patrolling && m_sent; }
     void CancelPatrol();
     void CancelPursuit();

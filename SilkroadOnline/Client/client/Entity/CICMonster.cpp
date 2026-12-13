@@ -208,9 +208,22 @@ bool CICMonster::IsHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float
     return vOffset.x*vOffset.x+vOffset.z*vOffset.z <= fRange*fRange;
 }
 
+// Negative excludes the monster. Lower nonnegative tiers win before distance.
+int CICMonster::HuntPriority(int filter) const
+{
+    switch (filter)
+    {
+    case NORMAL_ONLY:    return m_byRarity == 0 ? 0 : -1;
+    case NO_GIANTS:      return m_byRarity == RARITY_GIANT ? -1 : 0;
+    case CHAMPION_FIRST: return m_byRarity == RARITY_CHAMPION ? 0 : 1;
+    case GIANT_FIRST:    return m_byRarity == RARITY_GIANT ? 0 : 1;
+    default:             return 0;
+    }
+}
+
 unsigned CICMonster::FindHuntingTargets(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange,
                                         const DWORD* skippedTargets, unsigned skippedCount,
-                                        CICMonster** candidates)
+                                        CICMonster** candidates, int filter)
 {
     if (!g_pLocalPlayer)
         return 0;
@@ -224,6 +237,9 @@ unsigned CICMonster::FindHuntingTargets(WORD wRegion, const D3DXVECTOR3& vCenter
         CICMonster* pMonster = FromLink(pLink);
         if (!pMonster->m_dwGID || !pMonster->IsHuntingTarget(wRegion, vCenter, fRange))
             continue;
+        const int priority = pMonster->HuntPriority(filter);
+        if (priority < 0)
+            continue;
         unsigned skipped = 0;
         while (skipped < skippedCount && skippedTargets[skipped] != pMonster->m_dwGID)
             ++skipped;
@@ -232,9 +248,14 @@ unsigned CICMonster::FindHuntingTargets(WORD wRegion, const D3DXVECTOR3& vCenter
         const D3DXVECTOR3 vOffset = pMonster->m_vWorldPos - vPlayer;
         const float fDistance = vOffset.x*vOffset.x+vOffset.z*vOffset.z;
         unsigned slot = 0;
-        while (slot < count && (distances[slot] < fDistance ||
-               (distances[slot] == fDistance && candidates[slot]->m_dwGID < pMonster->m_dwGID)))
+        while (slot < count)
+        {
+            const int other = candidates[slot]->HuntPriority(filter);
+            if (priority < other || (priority == other && (fDistance < distances[slot] ||
+                (fDistance == distances[slot] && pMonster->m_dwGID < candidates[slot]->m_dwGID))))
+                break;
             ++slot;
+        }
         if (slot == HUNT_CANDIDATE_COUNT)
             continue;
         if (count < HUNT_CANDIDATE_COUNT)

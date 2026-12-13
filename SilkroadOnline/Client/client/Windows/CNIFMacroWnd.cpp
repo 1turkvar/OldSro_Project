@@ -80,7 +80,7 @@ namespace
         STATE_DEAD = 2,
         HUNT_OPTION = 400,
         HUNT_LABEL = 420,
-        HUNT_MODE = 430
+        HUNT_MODE = 430, FILTER_LABEL = 434, FILTER_LIST, SEARCH_LABEL, SEARCH_LIST
     };
 
     enum { MENU_POTION = 110, MENU_SKILL, MENU_HUNT, MENU_HUNT_SWITCH,
@@ -825,7 +825,7 @@ END_MSGMAP()
 CNIFMacroWnd::CNIFMacroWnd()
     : m_pThresholdTitle(NULL), m_pDescription(NULL), m_pStatus(NULL),
       m_pApply(NULL), m_pSkillTitle(NULL), m_pRangeTitle(NULL),
-      m_pRange(NULL), m_pStart(NULL), m_pStop(NULL), m_nPage(PAGE_POTION),
+      m_pRange(NULL), m_filter(NULL), m_search(NULL), m_pStart(NULL), m_pStop(NULL), m_nPage(PAGE_POTION),
       m_buffEnabled(false), m_huntEnabled(false), m_dwOwner(0), m_wHuntingRegion(0),
       m_vHuntingCenter(0.0f, 0.0f, 0.0f), m_huntSelection(0), m_fHuntingRange(0.0f), m_bReady(false),
       m_hasLayout(false), m_showMenu(false)
@@ -845,6 +845,9 @@ CNIFMacroWnd::CNIFMacroWnd()
     ZeroMemory(&m_savedHunt,sizeof(m_savedHunt));
     ZeroMemory(&m_activeHunt,sizeof(m_activeHunt));
     m_savedHunt.range=DEFAULT_RANGE_TENS;
+    m_preferences.filter=CICMonster::ALL_MOBS;
+    m_preferences.search=SWEEP;
+    m_pendingPreferences=m_activePreferences=m_preferences;
     m_huntOwner=0;
     m_huntStartTime=0;
     m_huntSwitchTime=GetTickCount()-3000U;
@@ -1248,8 +1251,33 @@ char CNIFMacroWnd::OnCreate(int nParam)
                 if (!heading)
                     return 0;
                 heading->SetLayoutValue1(0);
-                const RECT rangeTitle={x,y+12,204,22};
-                const RECT rangeBox={x+210,y+12,128,22};
+                const int width=huntArea.right-32;
+                const int split=140+(width-140)/2;
+                const RECT rangeTitle={x,y+12,58,22};
+                const RECT rangeBox={x+60,y+12,70,22};
+                m_pRangeTitle->SetText(MacroText(L"UIIT_OLDSRO_MACRO_RADIUS",L"Yar\u0131\u00e7ap"));
+                const RECT filterBox={x+186,y+12,split-196,22};
+                const RECT searchBox={x+split+48,y+12,width-split-48,22};
+                CNIFStatic* filterTitle=CreateLabel(this,FILTER_LABEL,x+140,y+14,46,
+                    MacroText(L"UIIT_OLDSRO_MACRO_TARGET",L"Hedef"));
+                CNIFStatic* searchTitle=CreateLabel(this,SEARCH_LABEL,x+split,y+14,48,
+                    MacroText(L"UIIT_OLDSRO_MACRO_SEARCH",L"Arama"));
+                m_filter=CreateHuntCombo(this,FILTER_LIST,filterBox);
+                m_search=CreateHuntCombo(this,SEARCH_LIST,searchBox);
+                if (!filterTitle || !searchTitle || !m_filter || !m_search)
+                    return 0;
+                filterTitle->SetLayoutValue1(0);
+                searchTitle->SetLayoutValue1(0);
+                m_filter->AppendItem(MacroText(L"UIIT_OLDSRO_MACRO_ALL",L"T\u00fcm\u00fc"));
+                m_filter->AppendItem(MacroText(L"UIIT_OLDSRO_MACRO_NORMAL",L"Sadece normal"));
+                m_filter->AppendItem(MacroText(L"UIIT_OLDSRO_MACRO_NO_GIANT",L"Dev hari\u00e7"));
+                m_filter->AppendItem(MacroText(L"UIIT_OLDSRO_MACRO_CHAMP_FIRST",L"\u00d6nce \u015fampiyon"));
+                m_filter->AppendItem(MacroText(L"UIIT_OLDSRO_MACRO_GIANT_FIRST",L"\u00d6nce dev"));
+                m_search->AppendItem(MacroText(L"UIIT_OLDSRO_MACRO_SWEEP",L"Devriye"));
+                m_search->AppendItem(MacroText(L"UIIT_OLDSRO_MACRO_COMPACT",L"Dar devriye"));
+                m_search->AppendItem(MacroText(L"UIIT_OLDSRO_MACRO_WAIT",L"Yerinde bekle"));
+                m_filter->SetSelection(CICMonster::ALL_MOBS);
+                m_search->SetSelection(SWEEP);
                 PlaceControl(m_pRangeTitle,rangeTitle,origin);
                 PlaceControl(m_pRange,rangeBox,origin);
                 // Resizing the combo reloads the default arrow textures.
@@ -1552,7 +1580,16 @@ void CNIFMacroWnd::ApplyReply(CMsgStreamBuffer& msg)
     else if (op==Save && left==0)
     {
         m_pending=-1;
+        if (feature==Hunt)
+            m_preferences=m_pendingPreferences;
         ApplySection(feature,m_pendingProfile);
+        if (feature==Hunt)
+        {
+            SetMacroStatus(PAGE_HUNTING,SavePreferences() ?
+                L"Av ayarlar\u0131 kaydedildi. Hedef ve arama bu bilgisayarda saklan\u0131r." :
+                L"Hedef ve arama diske yaz\u0131lamad\u0131. Bu oturumda ge\u00e7erli.",true);
+            return;
+        }
         SetMacroStatus(PAGE_POTION+feature,L"Ayarlar GameServer'a kaydedildi.",true);
     }
     else if (op==Sync && left==1+sizeof(Profile))
@@ -1782,6 +1819,8 @@ void CNIFMacroWnd::OnMenuAction()
 void CNIFMacroWnd::CloseHuntLists()
 {
     CloseComboList(m_pRange);
+    CloseComboList(m_filter);
+    CloseComboList(m_search);
     for (int i=0;i<MODE_COUNT;++i)
         CloseComboList(m_huntModes[i]);
 }
@@ -1804,6 +1843,8 @@ CNIFMacroWnd::SHuntSettings CNIFMacroWnd::ReadHuntControls() const
 void CNIFMacroWnd::ApplyHuntSettings()
 {
     m_pRange->SetSelection(m_savedHunt.range-1);
+    if (m_filter) m_filter->SetSelection(m_preferences.filter);
+    if (m_search) m_search->SetSelection(m_preferences.search);
     for (int i=0;i<MODE_COUNT;++i)
         if (m_huntModes[i])
             m_huntModes[i]->SetSelection(m_savedHunt.option[i]);
@@ -1824,6 +1865,16 @@ void CNIFMacroWnd::LoadHuntSettings()
     ZeroMemory(&m_savedHunt,sizeof(m_savedHunt));
     m_savedHunt.range=DEFAULT_RANGE_TENS;
     wchar_t path[MAX_PATH], value[(OPTION_COUNT+1)*9+1];
+    // Local movement preferences are separate from the fixed v1 server profile.
+    m_preferences.filter=CICMonster::ALL_MOBS;
+    m_preferences.search=SWEEP;
+    if (!name.empty() && MacroProfilePath(path,_countof(path),false,L"MacroHunt.ini"))
+    {
+        const UINT filter=GetPrivateProfileIntW(L"Target v1",name.c_str(),0,path);
+        const UINT search=GetPrivateProfileIntW(L"Search v1",name.c_str(),0,path);
+        if (filter<CICMonster::FILTER_COUNT) m_preferences.filter=filter;
+        if (search<SEARCH_COUNT) m_preferences.search=search;
+    }
     DWORD fields[OPTION_COUNT+1];
     if (!name.empty() && MacroProfilePath(path,_countof(path),false,L"MacroHunt.ini") &&
         GetPrivateProfileStringW(L"Auto Hunt v1",name.c_str(),L"",value,_countof(value),path) &&
@@ -1840,6 +1891,17 @@ void CNIFMacroWnd::LoadHuntSettings()
     ApplyHuntSettings();
 }
 
+bool CNIFMacroWnd::SavePreferences() const
+{
+    wchar_t path[MAX_PATH], filter[12], search[12];
+    if (m_huntOwnerName.empty() || !MacroProfilePath(path,_countof(path),true,L"MacroHunt.ini"))
+        return false;
+    swprintf_s(filter,_countof(filter),L"%d",m_preferences.filter);
+    swprintf_s(search,_countof(search),L"%d",m_preferences.search);
+    return WritePrivateProfileStringW(L"Target v1",m_huntOwnerName.c_str(),filter,path) &&
+           WritePrivateProfileStringW(L"Search v1",m_huntOwnerName.c_str(),search,path);
+}
+
 void CNIFMacroWnd::OnSavePage()
 {
     if (m_nPage==PAGE_POTION)
@@ -1854,7 +1916,11 @@ void CNIFMacroWnd::OnSavePage()
     if (m_nPage==PAGE_HUNTING)
     {
         SHuntSettings draft=ReadHuntControls();
-        SendMacro(SroMacro::Save,SroMacro::Hunt,&draft,sizeof(draft));
+        HuntPreferences pending=m_preferences;
+        if (m_filter && m_filter->GetSelection()>=0) pending.filter=m_filter->GetSelection();
+        if (m_search && m_search->GetSelection()>=0) pending.search=m_search->GetSelection();
+        if (SendMacro(SroMacro::Save,SroMacro::Hunt,&draft,sizeof(draft)))
+            m_pendingPreferences=pending;
     }
 }
 
@@ -2067,6 +2133,17 @@ void CNIFMacroWnd::RefreshActionControls()
     RefreshMenuIcons();
     RefreshSkillGrid();
     const bool editHunt = !m_showMenu && m_nPage == PAGE_HUNTING;
+    if (m_filter && m_search)
+    {
+        GetChildById(FILTER_LABEL)->SetVisible(editHunt);
+        GetChildById(SEARCH_LABEL)->SetVisible(editHunt);
+        m_filter->SetVisible(editHunt);
+        m_search->SetVisible(editHunt);
+        m_filter->m_pArrowButton->SetEnabled(!m_huntEnabled);
+        m_search->m_pArrowButton->SetEnabled(!m_huntEnabled);
+        if (!editHunt || m_huntEnabled)
+            CloseHuntLists();
+    }
     for (int i=0;i<MODE_COUNT;++i)
     {
         if (!m_huntModes[i])
@@ -2382,6 +2459,7 @@ void CNIFMacroWnd::StartMacro(int page)
     {
         LoadHuntSettings();
         m_activeHunt=m_savedHunt;
+        m_activePreferences=m_preferences;
         m_huntStartTime=GetTickCount();
         m_huntSwitchTime=m_huntStartTime;
         m_lastPickup = m_pickupTime = m_deathTime = m_repairTime = 0;
@@ -2671,12 +2749,15 @@ bool CNIFMacroWnd::SelectHuntTarget(const DWORD* skipped, unsigned skippedCount)
 {
     CICMonster* candidates[CICMonster::HUNT_CANDIDATE_COUNT];
     const unsigned count = CICMonster::FindHuntingTargets(m_wHuntingRegion, m_vHuntingCenter,
-                                                         m_fHuntingRange, skipped, skippedCount, candidates);
+                                                         m_fHuntingRange, skipped, skippedCount, candidates, m_activePreferences.filter);
     if (!count)
         return false;
     DWORD next = candidates[0]->m_dwGID;
     for (unsigned i=0; count>1 && i<count; ++i)
     {
+        if (candidates[i]->HuntPriority(m_activePreferences.filter) !=
+            candidates[0]->HuntPriority(m_activePreferences.filter))
+            break;
         if (m_huntNavigation.HasDirectApproach(*candidates[i]))
         {
             next = candidates[i]->m_dwGID;
@@ -2765,7 +2846,8 @@ void CNIFMacroWnd::OnTimer(DWORD dwTimerId)
             pMonster = NULL;
     if (g_pLocalPlayer->m_byHwanCount < 5)
         m_berserkSent = false;
-    if (!pMonster || !pMonster->IsHuntingTarget(m_wHuntingRegion, m_vHuntingCenter, m_fHuntingRange))
+    if (!pMonster || pMonster->HuntPriority(m_activePreferences.filter)<0 ||
+        !pMonster->IsHuntingTarget(m_wHuntingRegion, m_vHuntingCenter, m_fHuntingRange))
     {
         m_huntNavigation.CancelPursuit();
         if (!m_huntNavigation.IsPatrolling() && ProcessPickup())
@@ -2775,7 +2857,9 @@ void CNIFMacroWnd::OnTimer(DWORD dwTimerId)
         }
         if (SelectHuntTarget(skipped, skippedCount))
             return;
-        if (m_huntNavigation.Patrol(m_huntCenterPlace, m_fHuntingRange))
+        if (m_activePreferences.search==WAIT_HERE)
+            SetMacroStatus(PAGE_HUNTING, MacroText(L"UIIT_OLDSRO_MACRO_WAIT_TARGET", L"Uygun hedef bekleniyor."));
+        else if (m_huntNavigation.Patrol(m_huntCenterPlace, m_fHuntingRange, m_activePreferences.search==COMPACT))
             SetMacroStatus(PAGE_HUNTING, MacroText(L"UIIT_OLDSRO_MACRO_HUNT_PATROL", L"Av alan\u0131nda canavar aran\u0131yor."));
         else
             SetMacroStatus(PAGE_HUNTING, skippedCount ?

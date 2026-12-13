@@ -352,7 +352,7 @@ bool CHuntNavigation::HasDirectApproach(const CICMonster& target) const
     return CheckApproach(g_pLocalPlayer->GetCurrentPlace(), target.GetCurrentPlace(), clearance) == CLEAR;
 }
 
-bool CHuntNavigation::Patrol(const NavPlace& center, float radius)
+bool CHuntNavigation::Patrol(const NavPlace& center, float radius, bool compact)
 {
     const DWORD now = GetTickCount();
     NavPlace player = g_pLocalPlayer->GetCurrentPlace();
@@ -402,11 +402,12 @@ bool CHuntNavigation::Patrol(const NavPlace& center, float radius)
                          player.wRegionID != center.wRegionID))
         return false;
 
+    const float sweep = radius * (compact ? 0.35f : PATROL_RADIUS_SHARE);
     for (unsigned i=0; i<pointCount; ++i)
     {
         NavPlace goal = center;
-        goal.x += directions[m_patrolStep][0] * radius * PATROL_RADIUS_SHARE;
-        goal.z += directions[m_patrolStep][1] * radius * PATROL_RADIUS_SHARE;
+        goal.x += directions[m_patrolStep][0] * sweep;
+        goal.z += directions[m_patrolStep][1] * sweep;
         const float distance = DistanceXZ(player, goal);
         const float firstLeg = distance < MAX_WAYPOINT_DISTANCE ? distance : MAX_WAYPOINT_DISTANCE;
         // Validate the next command, even when the far end of this direction is blocked.

@@ -155,6 +155,12 @@ private:
     CNIFSpinButtonCtrl* m_apAttackSlot[ATTACK_SLOT_COUNT];
     CNIFStatic* m_pRangeTitle;
     CNIFComboBox* m_pRange;
+    enum { SWEEP, COMPACT, WAIT_HERE, SEARCH_COUNT };
+    struct HuntPreferences { int filter, search; };
+    CNIFComboBox* m_filter;
+    CNIFComboBox* m_search;
+    HuntPreferences m_preferences, m_pendingPreferences, m_activePreferences;
+    bool SavePreferences() const;
     CNIFButton* m_pStart;
     CNIFButton* m_pStop;
     int m_nPage;

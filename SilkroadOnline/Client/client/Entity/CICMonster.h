@@ -82,9 +82,11 @@ public:
     // of the local character, or 0.
     static DWORD FindNearestMonsterGID();
     enum { HUNT_CANDIDATE_COUNT = 4 };
+    enum HuntFilter { ALL_MOBS, NORMAL_ONLY, NO_GIANTS, CHAMPION_FIRST, GIANT_FIRST, FILTER_COUNT };
+    int HuntPriority(int filter) const;
     static unsigned FindHuntingTargets(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange,
                                        const DWORD* skippedTargets, unsigned skippedCount,
-                                       CICMonster** candidates);
+                                       CICMonster** candidates, int filter);
     bool IsHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange);
 
     // 0x9D3470: dress a trader-job monster (thief / hunter record type) as a random Chinese or European
