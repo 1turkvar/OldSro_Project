@@ -1,0 +1,201 @@
+diff --git a/SilkroadOnline/Server/SR_GameServer/EventArg.cpp b/SilkroadOnline/Server/SR_GameServer/EventArg.cpp
+index 4d5e104..34c0c45 100644
+--- a/SilkroadOnline/Server/SR_GameServer/EventArg.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/EventArg.cpp
+@@ -35,6 +35,9 @@
+ #include "SR_GameServer/Region.h"
+ #include "SR_GameServer/WorldMap.h"
+ #include "SR_GameServer/EventArg.h"
++#include "SR_GameServer/FortressWorld.h"
++#include "SR_GameServer/GameLog.h"
++#include "ServerCommon/RefRecords.h"
+ #include "SR_GameServer/MainProcess.h"
+ #include "ServerCommon/PoolObject.h"
+ #include "SR_GameServer/GameTriggerAction.h"   // CGameTrigger, CGameTriggerVariable
+@@ -1656,6 +1659,65 @@ BOOL IsArenaOfThisServer(const char* pszAreaName)
+ 
+ } // namespace
+ 
++// Optional siege bindings are checked by key, never by the number of map entries.
++CGameWorld* FortressWorldForGuild(CGameWorldMgr* manager, WORD id, CSiegeFortress* fortress)
++{
++    if (!manager || !fortress || !id || id == 0xFFFF)
++        return NULL;
++    CGameWorldMgr::WorldMap& worlds = manager->GetWorlds();
++    CGameWorldMgr::WorldMap::iterator it = worlds.find(id);
++    if (it == worlds.end() || !it->second || it->second->Slot31() != 1)
++        return NULL;
++    CGameWorld_Siege* siege = static_cast<CGameWorld_Siege*>(it->second);
++    return siege->GetFortress() == fortress ? siege : NULL;
++}
++
++static const char* FortressBindingError(bool siege, DWORD world, const std::string& code,
++                                        DWORD id, const std::string& area, int server,
++                                        const CSiegeFortress* fortress)
++{
++    if (!siege) return "not_siege_world";
++    if (!world || world >= 0xFFFF) return "invalid_world_id";
++    if (code.empty()) return "missing_fortress_config";
++    if (!id) return "unknown_fortress_code";
++    if (area.empty()) return "missing_area_config";
++    if (!server) return "area_not_bound";
++    if (!fortress) return "missing_fortress_instance";
++    return NULL;
++}
++
++static void AuditFortressWorlds(CGameWorldMgr* manager, CReferenceData* data)
++{
++    if (!g_pSiegeFortressMgr)
++        return;
++    CSiegeFortressMgr::FortressMap& forts = g_pSiegeFortressMgr->GetFortresses();
++    for (CSiegeFortressMgr::FortressMap::iterator it = forts.begin(); it != forts.end(); ++it)
++    {
++        CSiegeFortress* fortress = it->second;
++        WORD world = fortress ? fortress->GetWord10() : 0;
++        if (FortressWorldForGuild(manager, world, fortress))
++            continue;
++        const RefSiegeFortress* ref = NULL;
++        for (size_t i = 0; i < data->m_vecSiegeFortress.size(); ++i)
++        {
++            const RefSiegeFortress* row = data->m_vecSiegeFortress[i];
++            if (row && (DWORD)row->FortressID == it->first)
++            {
++                ref = row;
++                break;
++            }
++        }
++        const char* reason = !fortress ? "null_instance" : !ref ? "missing_reference" :
++            !world ? "unbound" : world == 0xFFFF ? "invalid_world_id" : "world_link_mismatch";
++        GameLog_Write(GLOG_WARN, "FortressWorld",
++            "event=unmatched reason=%s FortressID=%lu CodeName128=%s Name=%s Service=%d "
++            "WorldID=%u GameServer=%u fallback=zero_timers",
++            reason, it->first, ref ? ref->CodeName128.c_str() : "<none>",
++            ref ? ref->Name.c_str() : "<none>", ref ? (int)ref->Service : -1,
++            (unsigned)world, (unsigned)g_wGameServerIndex);
++    }
++}
++
+ // sub_5F5B60 (__stdcall manager): one game world and one world context controller per
+ // _RefGame_World row, by its code name. INS_DEFAULT a CGameWorld_Default, the fortresses a
+ // CGameWorld_Siege, the Qin-Shi floors 5 / 6, the flag event, the Roc worlds and the arenas
+@@ -1663,7 +1725,7 @@ BOOL IsArenaOfThisServer(const char* pszAreaName)
+ // a CGameWorld_Normalize_A for GAME_WORLD_NORMALIZE_TYPE "GAME_WORLD_NORMALIZE_TYPE_A" (its
+ // slot 55 and the controller's slot 2 run here), a plain CGameWorld without the parameter.
+ // A world with REF_SIEGE_FORTRESS and REF_REGION_BIND_ASSOC_SERVER gets its fortress (slot 59;
+-// asserted without one). Then slot 1, the map +0x04 (an ID there already asserts, 0) and the
++// logged without one). Then slot 1, the map +0x04 (an ID there already asserts, 0) and the
+ // code name map +0x10. 1 when the box office's slot 1 says so (else asserted, 0).
+ BYTE CGameWorldMgr::Initialize()
+ {
+@@ -1804,22 +1866,29 @@ BYTE CGameWorldMgr::Initialize()
+             nAssocServer = ((CReferenceData*)g_pGameReferenceData)
+                                ->FindAssocServerByAreaName(strAssoc);         // sub_5FBA80
+         }
+-        if (dwFortressID && nAssocServer)
++        const bool siegeWorld = pWorld->Slot31() == 1;
++        if (siegeWorld || !strFortress.empty())
+         {
+-            if (!g_pSiegeFortressMgr)
+-                BSAssertFail();
+-            CSiegeFortress* pFortress = g_pSiegeFortressMgr->FindFortress(dwFortressID);
+-            if (pFortress)
++            CSiegeFortress* fortress = dwFortressID && g_pSiegeFortressMgr ?
++                g_pSiegeFortressMgr->FindFortress(dwFortressID) : NULL;
++            const char* reason = FortressBindingError(siegeWorld, (DWORD)pRef->ID,
++                strFortress, dwFortressID, strAssoc, nAssocServer, fortress);
++            if (reason)
+             {
+-                // Slot 59 is only in the vftable of CGameWorld_Siege.
+-                CGameWorld_Siege* pSiege = static_cast<CGameWorld_Siege*>(pWorld);
+-                pSiege->SetFortress(pFortress);
+-                pFortress->SetWorldAndServer((WORD)pRef->ID, (DWORD)nAssocServer);
+-                pSiege->ResetTimers();
++                GameLog_Write(GLOG_WARN, "FortressWorld",
++                    "event=binding_failed reason=%s FortressID=%lu WorldID=%lu WorldCode=%s "
++                    "ConfigGroup=%s REF_SIEGE_FORTRESS=%s REF_REGION_BIND_ASSOC_SERVER=%s "
++                    "AssocServer=%d GameServer=%u",
++                    reason, dwFortressID, (DWORD)pRef->ID, pszCodeName,
++                    pRef->ConfigGroupCodeName128.c_str(), strFortress.empty() ? "<none>" : strFortress.c_str(),
++                    strAssoc.empty() ? "<none>" : strAssoc.c_str(), nAssocServer, (unsigned)g_wGameServerIndex);
+             }
+             else
+             {
+-                BSAssertFail();
++                CGameWorld_Siege* pSiege = static_cast<CGameWorld_Siege*>(pWorld);
++                pSiege->SetFortress(fortress);
++                fortress->SetWorldAndServer((WORD)pRef->ID, (DWORD)nAssocServer);
++                pSiege->ResetTimers();
+             }
+         }
+         pWorld->Init(pRef);
+@@ -1831,6 +1900,7 @@ BYTE CGameWorldMgr::Initialize()
+         m_mapWorld.insert(WorldMap::value_type((DWORD)pRef->ID, pWorld));      // sub_5F9C40
+         m_hashWorldByCodeName.insert(WorldByCodeNameMap::value_type(strCodeName, pWorld));
+     }
++    AuditFortressWorlds(this, pRefData);
+     if (m_BoxOffice.Slot01())
+         return 1;
+     BSAssertFail();
+diff --git a/SilkroadOnline/Server/SR_GameServer/SiegeFortressCommon.cpp b/SilkroadOnline/Server/SR_GameServer/SiegeFortressCommon.cpp
+index 3562211..c6bda6b 100644
+--- a/SilkroadOnline/Server/SR_GameServer/SiegeFortressCommon.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/SiegeFortressCommon.cpp
+@@ -1,4 +1,6 @@
+ #include "SR_GameServer/SiegeFortressCommon.h"
++#include "SR_GameServer/FortressWorld.h"
++#include "SR_GameServer/GameWorld.h"
+ #include "EngineCommon/EngineMath.h"
+ 
+ #include "ServerFramework/ServerBody.h"           // g_pSelfBody
+@@ -281,29 +283,23 @@ void CSiegeFortress::WriteGuildInfo(CMsgStream* pStream, DWORD dwGuildID, DWORD*
+         pStream->Write<DWORD>(0);
+     }
+ 
+-    WORD wWorldID = m_w10;
+-    if (wWorldID == 0xFFFF)
+-        BSAssertFail();
+-    DWORD dwWorldLayer = MAKELONG(wWorldID, 1);
+-    if (GetSingleton_CGameWorldMgr()->GetSiegeWorldSlot41(dwWorldLayer))
+-    {
++    // Preserve both wire fields even for inactive/unbound fortress records.
++    CGameWorld* world = FortressWorldForGuild(g_pGameWorldMgr, m_w10, this);
++    if (world && world->Slot41())
+         pStream->Write<BYTE>(0);
+-    }
+     else
+     {
+-        DWORD dwValue = GetSingleton_CGameWorldMgr()->GetSiegeWorldSlot42(dwWorldLayer);
++        DWORD value = world ? (DWORD)world->Slot42() : 0;
+         pStream->Write<BYTE>(1);
+-        pStream->Write<DWORD>(dwValue);
++        pStream->Write<DWORD>(value);
+     }
+-    if (GetSingleton_CGameWorldMgr()->Sub5F89E0(dwWorldLayer))
+-    {
++    if (world && world->Slot44())
+         pStream->Write<BYTE>(0);
+-    }
+     else
+     {
+-        DWORD dwValue = GetSingleton_CGameWorldMgr()->GetSiegeWorldSlot45(dwWorldLayer);
++        DWORD value = world ? world->Slot45() : 0;
+         pStream->Write<BYTE>(1);
+-        pStream->Write<DWORD>(dwValue);
++        pStream->Write<DWORD>(value);
+     }
+ 
+     if (!dwGuildID)
+diff --git a/SilkroadOnline/Server/SR_GameServer/FortressWorld.h b/SilkroadOnline/Server/SR_GameServer/FortressWorld.h
+new file mode 100644
+--- /dev/null
++++ b/SilkroadOnline/Server/SR_GameServer/FortressWorld.h
+@@ -0,0 +1,9 @@
++#pragma once
++#include <windows.h>
++
++class CGameWorld;
++class CGameWorldMgr;
++class CSiegeFortress;
++
++// Borrowed for the duration of guild-info serialization. No ownership transfer.
++CGameWorld* FortressWorldForGuild(CGameWorldMgr* manager, WORD id, CSiegeFortress* fortress);

@@ -1,4 +1,6 @@
 #include "SR_GameServer/SiegeFortressCommon.h"
+#include "SR_GameServer/FortressWorld.h"
+#include "SR_GameServer/GameWorld.h"
 #include "EngineCommon/EngineMath.h"
 
 #include "ServerFramework/ServerBody.h"           // g_pSelfBody
@@ -281,29 +283,23 @@ void CSiegeFortress::WriteGuildInfo(CMsgStream* pStream, DWORD dwGuildID, DWORD*
         pStream->Write<DWORD>(0);
     }
 
-    WORD wWorldID = m_w10;
-    if (wWorldID == 0xFFFF)
-        BSAssertFail();
-    DWORD dwWorldLayer = MAKELONG(wWorldID, 1);
-    if (GetSingleton_CGameWorldMgr()->GetSiegeWorldSlot41(dwWorldLayer))
-    {
+    // Preserve both wire fields even for inactive/unbound fortress records.
+    CGameWorld* world = FortressWorldForGuild(g_pGameWorldMgr, m_w10, this);
+    if (world && world->Slot41())
         pStream->Write<BYTE>(0);
-    }
     else
     {
-        DWORD dwValue = GetSingleton_CGameWorldMgr()->GetSiegeWorldSlot42(dwWorldLayer);
+        DWORD value = world ? (DWORD)world->Slot42() : 0;
         pStream->Write<BYTE>(1);
-        pStream->Write<DWORD>(dwValue);
+        pStream->Write<DWORD>(value);
     }
-    if (GetSingleton_CGameWorldMgr()->Sub5F89E0(dwWorldLayer))
-    {
+    if (world && world->Slot44())
         pStream->Write<BYTE>(0);
-    }
     else
     {
-        DWORD dwValue = GetSingleton_CGameWorldMgr()->GetSiegeWorldSlot45(dwWorldLayer);
+        DWORD value = world ? world->Slot45() : 0;
         pStream->Write<BYTE>(1);
-        pStream->Write<DWORD>(dwValue);
+        pStream->Write<DWORD>(value);
     }
 
     if (!dwGuildID)
