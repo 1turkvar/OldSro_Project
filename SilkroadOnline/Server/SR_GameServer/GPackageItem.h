@@ -281,6 +281,7 @@ public:
     // stock quantity less the count (the group's stock to the player; without an NPC the
     // 0x3167 notice to the shard manager); 1.
     WORD PayAndUpdateStock(STORAGE_UPDATE* pUpdate, CGObjPC* pPC, CGPackageItem* pPackageItem); // 0x6186D0
+    static void FinishSilkStock(STORAGE_UPDATE* update, CGObjPC* player, DWORD result);
     // sub_618930 (price in eax; player, update, reason pushed): every currency of the price is
     // paid (gold through slot 91 with the reason, tokens, silk) and recorded in the update's
     // price list (STORAGE_UPDATE_LIST, the RefPrice layout). eax: leftovers (void here).

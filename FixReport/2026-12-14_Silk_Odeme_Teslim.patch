@@ -1,0 +1,251 @@
+diff --git a/SilkroadOnline/Server/SR_GameServer/AsyncQuery_Storage.cpp b/SilkroadOnline/Server/SR_GameServer/AsyncQuery_Storage.cpp
+index 2e34604..e0b550d 100644
+--- a/SilkroadOnline/Server/SR_GameServer/AsyncQuery_Storage.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/AsyncQuery_Storage.cpp
+@@ -17,6 +17,8 @@
+ #include "SR_GameServer/GameWorldExtern.h"
+ 
+ #include <strsafe.h>
++#include <rpc.h>
++#pragma comment(lib, "Rpcrt4.lib")
+ 
+ #include "SR_GameServer/AsyncQuery_LogWriter.h"
+ #include "SR_GameServer/AsyncQuery_OpenMarket.h"
+@@ -40,6 +42,7 @@
+ #include "SR_GameServer/OpenMarketMgr.h"
+ #include "SR_GameServer/TradeMgr.h"
+ #include "SR_GameServer/GItemStorage.h"
++#include "SR_GameServer/GPackageItem.h"
+ #include "SR_GameServer/Guild.h"
+ 
+ using ServerFramework::CClassTrigger;
+@@ -49,6 +52,21 @@ namespace
+ 
+ enum { STORAGE_SQL_SIZE = 0xC00 };
+ 
++// Generated once when building the job. ODBC retries reuse the same statement.
++bool NewSilkRequest(char (&key)[37])
++{
++    UUID id;
++    RPC_STATUS status = UuidCreate(&id);
++    if (status != RPC_S_OK && status != RPC_S_UUID_LOCAL_ONLY)
++        return false;
++    RPC_CSTR text = NULL;
++    if (UuidToStringA(&id, &text) != RPC_S_OK)
++        return false;
++    HRESULT hr = StringCchCopyA(key, 37, (const char*)text);
++    RpcStringFreeA(&text);
++    return SUCCEEDED(hr);
++}
++
+ const char* const SLOT_INIT_FAILED = "AQ_SlotUpdater::Init() Failed! - Line: %d";
+ 
+ const char* const PACKAGE_INIT_FAILED =
+@@ -1305,6 +1323,9 @@ BOOL AQ_StorageUpdater::BuildRestoreSoldItemMagic(CGItem* pItem, DWORD dwCharID,
+ BOOL AQ_StorageUpdater::BuildBuyCashItem(CGObjPC* pPC)
+ {
+     char szSql[STORAGE_SQL_SIZE];
++    char key[37];
++    if (!NewSilkRequest(key))
++        return FALSE;
+ 
+     CGItem* pItem = (pPC->GetStorage(GOBJ_STORAGE_INVENTORY))->GetItem(m_Update.m_bySlot);
+     if (!pItem)
+@@ -1334,8 +1355,8 @@ BOOL AQ_StorageUpdater::BuildBuyCashItem(CGObjPC* pPC)
+         DWORD dwCharID = pPC->GetCharID();
+         DWORD dwJID = GObj_Cast(pPC)->GetJID();
+         if (StringCchPrintfA(szSql, STORAGE_SQL_SIZE,
+-                             "{CALL _STRG_BUY_CASHITEM_EXP (?, ?, %d,%d,%d, %d,%d, ?,?,?)}", dwJID,
+-                             dwCharID, m_Update.m_bySlot, dwRefID, nData))
++                             "{CALL _STRG_BUY_CASHITEM_EXP (?, ?, %d,%d,%d, %d,%d, ?,?,?,'%s')}", dwJID,
++                             dwCharID, m_Update.m_bySlot, dwRefID, nData, key))
+         {
+             BSAssertFail();
+             return FALSE;
+@@ -1355,9 +1376,9 @@ BOOL AQ_StorageUpdater::BuildBuyCashItem(CGObjPC* pPC)
+         DWORD dwJID = GObj_Cast(pPC)->GetJID();
+         if (StringCchPrintfA(szSql, STORAGE_SQL_SIZE,
+                              "{CALL _STRG_BUY_CASHITEM_EQUIP_NORMAL (?, ?, %d,%d,%d, "
+-                             "%d,%d,%I64d, %d, ?,?,?)}",
++                             "%d,%d,%I64d, %d, ?,?,?,'%s')}",
+                              dwJID, dwCharID, m_Update.m_bySlot, dwRefID, pRecord->OptLevel,
+-                             pRecord->Variance, pRecord->Data))
++                             pRecord->Variance, pRecord->Data, key))
+         {
+             BSAssertFail();
+             return FALSE;
+@@ -1387,11 +1408,9 @@ bool AQ_StorageUpdater::DoWorkBuyCashItem()
+     params.push_back(param);
+     param.nValue = (int)m_Update.m_adwParam[3];
+     params.push_back(param);
+-    if (m_listQuery.size() != 1)
+-        BSAssertFail();
++    if (m_listQuery.size() != 1 || !g_pShardDB)
++        return false;
+     const std::string& strQuery = m_listQuery.front();
+-    if (!g_pShardDB)
+-        BSAssertFail();
+     int nResult = CDatabase::ExecDirectWithParams(g_pShardDB->GetSession(), 0, strQuery.c_str(),
+                                                   &params);
+     if (nResult & ~1)
+@@ -2071,9 +2090,48 @@ BOOL AQ_StorageUpdaterForPacakageItem::Init(STORAGE_UPDATE* pUpdate)
+         m_dwCharID = pPC->GetCharID();
+         m_dwOwnerID = GObj_GetObjectID(pOwner);
+         const BYTE* pOrder = (const BYTE*)(DWORD_PTR)m_Update.m_dwPackageOrder;
+-        if (!pOrder)
+-            BSAssertFail();
++        if (!pOrder || !*(const BYTE* const*)(pOrder + 4))
++            return FALSE;
+         const RefPrice& price = StorageUpdate_GetPrice(m_Update);
++        if (byOperation == 24)
++        {
++            // CGShop already split the charge across own, gift and point balances.
++            // Each pair is one byte of slot and four bytes of reference ID, big endian.
++            char key[37], slots[2551], shop[16] = "NULL";
++            if (pOwner != pPC || !m_dwJID || m_Update.m_vec64.empty() ||
++                m_Update.m_vec64.size() > 255 || !NewSilkRequest(key) ||
++                !price.dwMask || (price.dwMask & ~0x16UL))
++                return FALSE;
++            for (int j = 1; j <= 4; j *= 2)
++                if (price.aCost[j] < 0 || price.aCost[j] > 0x7fffffff ||
++                    (price.aCost[j] && !(price.dwMask & (1UL << j))))
++                    return FALSE;
++            if (*(const DWORD*)(pOrder + 0x18))
++            {
++                WORD group = PackageOrder_GetStockQuantity(pOrder);
++                if (!group || StringCchPrintfA(shop, 16, "%u", (unsigned)group))
++                    return FALSE;
++            }
++            bool used[256] = { false };
++            for (size_t i = 0; i < m_Update.m_vec64.size(); ++i)
++            {
++                BYTE slot = m_Update.m_vec64[i];
++                CGItem* item = pOwner->m_Inventory.GetItem(slot);
++                if (used[slot] || !item || !item->GetRecord() || item->GetID64() ||
++                    item->GetSerial() || StringCchPrintfA(slots + i * 10, 11, "%02X%08X",
++                    (unsigned)slot, (unsigned)item->GetRefObjID()))
++                    return FALSE;
++                used[slot] = true;
++            }
++            if (StringCchPrintfA(szSql, STORAGE_SQL_SIZE,
++                "EXEC dbo._SilkPurchase %u,%u,%u,%d,%s,%d,%d,%d,'%s','%s'",
++                (unsigned)m_dwJID, (unsigned)m_dwCharID, (unsigned)PackageOrder_GetValue(pOrder),
++                (short)m_Update.m_wCount, shop, (int)price.aCost[1], (int)price.aCost[2],
++                (int)price.aCost[4], key, slots))
++                return FALSE;
++            m_strQuery = szSql;
++            return TRUE;
++        }
+         __int64 nSilk = price.GetSilkCost();
+         __int64 nGold = pPC->GetRecord()->RemainGold;
+         if (nGold < 0 || price.aCost[1] < 0 || price.aCost[2] < 0 || nSilk < 0 ||
+@@ -2204,7 +2262,9 @@ int AQ_StorageUpdaterForPacakageItem::CollectPurchasedItems(CGObjPC* pOwner,
+     for (RowVector::const_iterator it = m_vecItems.begin(); it != m_vecItems.end(); ++it)
+     {
+         const PACKAGE_ITEM_ROW* pRow = *it;
+-        if (!pRow || pRow->dwSlot >= 256 || !expected[pRow->dwSlot])
++        if (!pRow || pRow->dwSlot >= 256 || !expected[pRow->dwSlot] ||
++            (IsCashItemOperation() && (pRow->byOperation != 24 || pRow->nValue <= 0 ||
++                                        !*(const __int64*)pRow->ab05)))
+             return 7312;
+         expected[pRow->dwSlot] = false;
+         CGItem* pItem = pOwner->m_Inventory.GetItem((int)pRow->dwSlot);
+@@ -2244,7 +2304,10 @@ bool AQ_StorageUpdaterForPacakageItem::Execute()
+     if (IsPurchaseRejected() || IsCashItemOperation() != 1)
+         return true;
+ 
+-    CGObjPC* pOwner = m_Update.m_pPC2;
++    CGObjPC* pOwner = CGame::FindPCByJID(m_dwJID);
++    if (!pOwner || pOwner != m_Update.m_pPC2 || pOwner->GetCharID() != m_dwCharID ||
++        GObj_GetObjectID(pOwner) != m_dwOwnerID)
++        return false;
+     CGItem* items[256];
+     int nLine = CollectPurchasedItems(pOwner, items);
+     if (nLine)
+@@ -2305,6 +2368,13 @@ bool AQ_StorageUpdaterForPacakageItem::OnComplete()
+ {
+     CGObjPC* pPC = CGame::FindPCByJID(m_dwJID);
+     CGObjChar* pOwner = CGame::FindObjectByID(m_dwOwnerID);
++    if (IsCashItemOperation())
++    {
++        bool same = pPC && pPC == pOwner && pPC == m_Update.m_pPC && pPC->GetCharID() == m_dwCharID;
++        CGShop::FinishSilkStock(&m_Update, same ? pPC : NULL, (DWORD)m_n68);
++        if (!same)
++            return true;
++    }
+     m_Update.m_pPC = pPC;
+     m_Update.m_pPC2 = (CGObjPC*)pOwner;
+     if (pPC)
+@@ -2332,6 +2402,9 @@ bool AQ_StorageUpdaterForPacakageItem::OnComplete()
+ bool AQ_StorageUpdaterForPacakageItem::OnFail()
+ {
+     CGObjPC* pPC = CGame::FindPCByJID(m_dwJID);
++    if (IsCashItemOperation() && (!pPC || pPC != m_Update.m_pPC ||
++        pPC->GetCharID() != m_dwCharID || GObj_GetObjectID(pPC) != m_dwOwnerID))
++        return true;
+     if (pPC)
+         pPC->OnAsyncQueryResult((DWORD)this, FALSE);
+     return true;
+diff --git a/SilkroadOnline/Server/SR_GameServer/GPackageItem.cpp b/SilkroadOnline/Server/SR_GameServer/GPackageItem.cpp
+index d8748f3..a4e0ba5 100644
+--- a/SilkroadOnline/Server/SR_GameServer/GPackageItem.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/GPackageItem.cpp
+@@ -1069,6 +1069,9 @@ WORD CGShop::PayAndUpdateStock(STORAGE_UPDATE* pUpdate, CGObjPC* pPC, CGPackageI
+     pUpdate->m_dwGuildID = pPC->GetGuildID();
+     if (!pStock)
+         return 1;
++    // The mall stock and its shard notification follow the committed SQL result.
++    if (pUpdate->m_byOperation == 24)
++        return 1;
+     ShopStock_SetQuantity((short)((WORD)pStock->StockQuantity - byCount), pPackageItem);
+     static_cast<CGShopAppGroup*>(GetGroup())->SendStockInfo(pPC);
+     if (!GetNPC())
+@@ -1088,6 +1091,36 @@ WORD CGShop::PayAndUpdateStock(STORAGE_UPDATE* pUpdate, CGObjPC* pPC, CGPackageI
+     return 1;
+ }
+ 
++void CGShop::FinishSilkStock(STORAGE_UPDATE* update, CGObjPC* player, DWORD result)
++{
++    if (!g_pShopFactory || !update || update->m_byOperation != 24)
++        return;
++    CGShop* shop = static_cast<CGShop*>(g_pShopFactory->FindShopApp(update->m_w12, update->m_by14));
++    if (!shop || !shop->GetGroup() || !shop->GetGroup()->m_pRef)
++        return;
++    CGPackageItem* package = shop->GetPackageItem(update->m_by02, update->m_bySrcSlot);
++    if (!package || (DWORD_PTR)package != update->m_dwPackageOrder || !package->m_pRef)
++        return;
++    CInstanceShopItemStockQuantity* stock = Shop_GetStock(package);
++    if (!stock || (result && result != 0x80010002UL))
++        return;
++    BYTE count = ShopGoods_ClampBuyCount((short)update->m_wCount, package);
++    WORD available = (WORD)stock->StockQuantity;
++    ShopStock_SetQuantity((short)(!result && available > count ? available - count : 0), package);
++    if (player)
++        static_cast<CGShopAppGroup*>(shop->GetGroup())->SendStockInfo(player);
++    if (result || shop->GetNPC())
++        return;
++    CMsg* msg = g_pBSNet->AllocMsg(FALSE);
++    *msg->m_pOpcode = 0x3167;
++    DWORD groupID = shop->GetGroup()->m_pRef->ID;
++    DWORD packageID = package->m_pRef->ID;
++    msg->WriteBytes(&groupID, 2);
++    msg->WriteBytes(&packageID, 4);
++    msg->WriteBytes(&count, 1);
++    CMainProcess::SendToShardManager(msg);
++}
++
+ // sub_618930. A failed range check asserts once and skips the remaining checks.
+ void CGShop::PayPrice(const RefPrice* pPrice, CGObjPC* pPC, STORAGE_UPDATE* pUpdate,
+                       int nReason)
+diff --git a/SilkroadOnline/Server/SR_GameServer/GPackageItem.h b/SilkroadOnline/Server/SR_GameServer/GPackageItem.h
+index c38c1b4..c208297 100644
+--- a/SilkroadOnline/Server/SR_GameServer/GPackageItem.h
++++ b/SilkroadOnline/Server/SR_GameServer/GPackageItem.h
+@@ -281,6 +281,7 @@ public:
+     // stock quantity less the count (the group's stock to the player; without an NPC the
+     // 0x3167 notice to the shard manager); 1.
+     WORD PayAndUpdateStock(STORAGE_UPDATE* pUpdate, CGObjPC* pPC, CGPackageItem* pPackageItem); // 0x6186D0
++    static void FinishSilkStock(STORAGE_UPDATE* update, CGObjPC* player, DWORD result);
+     // sub_618930 (price in eax; player, update, reason pushed): every currency of the price is
+     // paid (gold through slot 91 with the reason, tokens, silk) and recorded in the update's
+     // price list (STORAGE_UPDATE_LIST, the RefPrice layout). eax: leftovers (void here).

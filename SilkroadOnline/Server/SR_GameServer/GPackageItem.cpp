@@ -1069,6 +1069,9 @@ WORD CGShop::PayAndUpdateStock(STORAGE_UPDATE* pUpdate, CGObjPC* pPC, CGPackageI
     pUpdate->m_dwGuildID = pPC->GetGuildID();
     if (!pStock)
         return 1;
+    // The mall stock and its shard notification follow the committed SQL result.
+    if (pUpdate->m_byOperation == 24)
+        return 1;
     ShopStock_SetQuantity((short)((WORD)pStock->StockQuantity - byCount), pPackageItem);
     static_cast<CGShopAppGroup*>(GetGroup())->SendStockInfo(pPC);
     if (!GetNPC())
@@ -1086,6 +1089,36 @@ WORD CGShop::PayAndUpdateStock(STORAGE_UPDATE* pUpdate, CGObjPC* pPC, CGPackageI
         CMainProcess::SendToShardManager(pMsg);
     }
     return 1;
+}
+
+void CGShop::FinishSilkStock(STORAGE_UPDATE* update, CGObjPC* player, DWORD result)
+{
+    if (!g_pShopFactory || !update || update->m_byOperation != 24)
+        return;
+    CGShop* shop = static_cast<CGShop*>(g_pShopFactory->FindShopApp(update->m_w12, update->m_by14));
+    if (!shop || !shop->GetGroup() || !shop->GetGroup()->m_pRef)
+        return;
+    CGPackageItem* package = shop->GetPackageItem(update->m_by02, update->m_bySrcSlot);
+    if (!package || (DWORD_PTR)package != update->m_dwPackageOrder || !package->m_pRef)
+        return;
+    CInstanceShopItemStockQuantity* stock = Shop_GetStock(package);
+    if (!stock || (result && result != 0x80010002UL))
+        return;
+    BYTE count = ShopGoods_ClampBuyCount((short)update->m_wCount, package);
+    WORD available = (WORD)stock->StockQuantity;
+    ShopStock_SetQuantity((short)(!result && available > count ? available - count : 0), package);
+    if (player)
+        static_cast<CGShopAppGroup*>(shop->GetGroup())->SendStockInfo(player);
+    if (result || shop->GetNPC())
+        return;
+    CMsg* msg = g_pBSNet->AllocMsg(FALSE);
+    *msg->m_pOpcode = 0x3167;
+    DWORD groupID = shop->GetGroup()->m_pRef->ID;
+    DWORD packageID = package->m_pRef->ID;
+    msg->WriteBytes(&groupID, 2);
+    msg->WriteBytes(&packageID, 4);
+    msg->WriteBytes(&count, 1);
+    CMainProcess::SendToShardManager(msg);
 }
 
 // sub_618930. A failed range check asserts once and skips the remaining checks.
