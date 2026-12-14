@@ -140,16 +140,13 @@ BOOL CLogViewer::SaveLog()
     UINT nLines = (UINT)SendMessageA(m_hEdit, EM_GETLINECOUNT, 0, 0);
     for (UINT i = 0; i < nLines; ++i)
     {
-        memset(szBuffer, 0, sizeof(szBuffer));
-        // BUG(CL-001): EM_GETLINE takes the buffer size from the first WORD of the buffer; the
-        // text "1" makes it 0x31, so only the first 49 characters of each line are saved.
-        wsprintfA(szBuffer, "%d", 1);
+        const WORD capacity = (WORD)(sizeof(szBuffer) - 2);
+        memcpy(szBuffer, &capacity, sizeof(capacity));
         LRESULT nLength = SendMessageA(m_hEdit, EM_GETLINE, i, (LPARAM)szBuffer);
-        if (nLength != 0)
+        if (nLength > 0 && nLength <= capacity)
         {
-            // The line is not terminated by EM_GETLINE: the source of this wsprintfA (the same
-            // buffer) ends at the zeroes left by the memset.
-            wsprintfA(szBuffer, "%s\r\n", szBuffer);
+            szBuffer[nLength] = '\r';
+            szBuffer[nLength + 1] = '\n';
             DWORD dwWritten;
             WriteFile(hFile, szBuffer, nLength + 2, &dwWritten, NULL);
         }

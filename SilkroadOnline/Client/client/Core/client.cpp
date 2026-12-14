@@ -3,6 +3,7 @@
 #include <mmsystem.h>                           // timeGetTime
 #include <dbghelp.h>                            // MINIDUMP_EXCEPTION_INFORMATION (before BSDebug.h)
 #include "BSLib/BSDebug.h"                      // BSDebugSet*, BSDebugOutput, BSDebugLoadDbgHelp, g_pfnMiniDumpWriteDump
+#include "BSLib/BSDumpHelper.h"
 #include "ClientLog.h"
 #include "BSLib/CrashReport.h"                  // not in the original: CrashReport_Configure / _SubmitCrashDump
 #include "BSLib/PoolStl.h"                      // LString
@@ -376,12 +377,13 @@ LONG WINAPI TopLevelExceptionFilter(EXCEPTION_POINTERS* pExceptionInfo)
 
     // 1. the minidump
     HANDLE hFile = CreateFileA(szFileName, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    MINIDUMP_EXCEPTION_INFORMATION mei;
-    mei.ThreadId          = GetCurrentThreadId();
-    mei.ExceptionPointers = pExceptionInfo;
-    mei.ClientPointers    = FALSE;
-    g_pfnMiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), hFile, MiniDumpScanMemory, &mei,
-                           NULL, NULL);
+    if (hFile == INVALID_HANDLE_VALUE)
+        return EXCEPTION_EXECUTE_HANDLER;
+    if (!BSDebugWriteDumpFile(hFile, pExceptionInfo, TRUE))
+    {
+        CloseHandle(hFile);
+        return EXCEPTION_EXECUTE_HANDLER;
+    }
 
     // 2. the log block: line count, start-up time, then per line its time, length and text (without the
     // trailing newline); the queue is emptied

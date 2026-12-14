@@ -4,6 +4,10 @@
 #include "GFXFileManager/GFXFileManager.h"
 #include "GFXFileManager/JArchiveFm.h"
 
+#include <limits.h>
+#include <new>
+#include <string.h>
+
 // 0xBBA250
 CTga::CTga()
 {
@@ -44,151 +48,99 @@ BYTE* CTga::Create(int nWidth, int nHeight)
     return m_pData;
 }
 
-// 0xBB96B0. BUG(CL-008): the row order
-// tests descriptor bit 0x10 (right-to-left) instead of 0x20 (top-to-bottom), and a run-length
-// packet that crosses the end of a row goes on writing behind it (behind the buffer for the first
-// row of a bottom-up image); every other bit depth than 24 is read as 32-bit runs.
+namespace
+{
+    bool ReadTgaBytes(HANDLE file, CJArchiveFm* archive, void* dst, UINT size)
+    {
+        if (archive)
+            return archive->Read((char*)dst, size) == size;
+        DWORD count = 0;
+        return ReadFile(file, dst, size, &count, NULL) && count == size;
+    }
+
+    BOOL LoadTgaPixels(CTga& image, HANDLE file, CJArchiveFm* archive)
+    {
+        STgaHeader hdr;
+        if (!ReadTgaBytes(file, archive, &hdr, sizeof(hdr)) || hdr.byColorMapType
+            || (hdr.byImageType != 10 && hdr.byImageType != 2)
+            || (hdr.byBitCount != 24 && hdr.byBitCount != 32) || !hdr.wWidth || !hdr.wHeight)
+            return FALSE;
+        BYTE id[255];
+        if (hdr.byIdLength && !ReadTgaBytes(file, archive, id, hdr.byIdLength))
+            return FALSE;
+
+        const int bytes = hdr.byBitCount / 8;
+        const int pitch = hdr.wWidth * bytes;
+        if (hdr.wHeight > INT_MAX / pitch)
+            return FALSE;
+        CTga tmp;
+        tmp.m_pData = new (std::nothrow) BYTE[pitch * hdr.wHeight];
+        if (!tmp.m_pData)
+            return FALSE;
+        tmp.m_nWidth = hdr.wWidth;
+        tmp.m_nHeight = hdr.wHeight;
+        tmp.m_nPitch = pitch;
+        tmp.m_nBitCount = hdr.byBitCount;
+
+        // Keep the client's existing row order. A raw RLE packet may span rows.
+        int remaining = hdr.wWidth * hdr.wHeight;
+        int pending = 0;
+        bool repeat = false;
+        BYTE pixel[4];
+        for (int y = 0; y < hdr.wHeight; ++y)
+        {
+            int row = (hdr.byDescriptor & 0x10) ? y : hdr.wHeight - 1 - y;
+            BYTE* dst = tmp.m_pData + pitch * row;
+            if (hdr.byImageType == 2)
+            {
+                if (!ReadTgaBytes(file, archive, dst, pitch))
+                    return FALSE;
+                continue;
+            }
+            int left = hdr.wWidth;
+            while (left)
+            {
+                if (!pending)
+                {
+                    BYTE tag;
+                    if (!ReadTgaBytes(file, archive, &tag, 1))
+                        return FALSE;
+                    pending = (tag & 127) + 1;
+                    repeat = (tag & 128) != 0;
+                    if (pending > remaining || (repeat && !ReadTgaBytes(file, archive, pixel, bytes)))
+                        return FALSE;
+                }
+                int count = pending < left ? pending : left;
+                if (repeat)
+                {
+                    for (int i = 0; i < count; ++i)
+                        memcpy(dst + i * bytes, pixel, bytes);
+                }
+                else if (!ReadTgaBytes(file, archive, dst, count * bytes))
+                    return FALSE;
+                dst += count * bytes;
+                pending -= count;
+                remaining -= count;
+                left -= count;
+            }
+        }
+        image.Release();
+        image = tmp;
+        tmp.m_pData = NULL;
+        return TRUE;
+    }
+}
+
+// 0xBB96B0
 BOOL CTga::Load(LPCSTR pszFileName)
 {
-    HANDLE hFile = CreateFileA(pszFileName, GENERIC_READ, 0, NULL, OPEN_EXISTING,
-                               FILE_ATTRIBUTE_ARCHIVE, NULL);
-    if (hFile == INVALID_HANDLE_VALUE)
+    HANDLE file = CreateFileA(pszFileName, GENERIC_READ, 0, NULL, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_ARCHIVE, NULL);
+    if (file == INVALID_HANDLE_VALUE)
         return FALSE;
-
-    STgaHeader hdr;
-    DWORD dwRead;
-    ReadFile(hFile, &hdr, sizeof(hdr), &dwRead, NULL);
-    if (hdr.byColorMapType || (hdr.byImageType != 10 && hdr.byImageType != 2))
-    {
-        CloseHandle(hFile);
-        return FALSE;
-    }
-    if (hdr.byIdLength)
-        SetFilePointer(hFile, hdr.byIdLength, NULL, FILE_CURRENT);
-
-    Release();   // the pixels of a previous load
-    m_nBitCount = hdr.byBitCount;
-    m_nPitch = hdr.wWidth * (m_nBitCount / 8);
-    m_nWidth = hdr.wWidth;
-    m_nHeight = hdr.wHeight;
-    m_pData = new BYTE[m_nHeight * m_nPitch];
-    if (!m_pData)
-    {
-        CloseHandle(hFile);
-        Release();
-        return FALSE;
-    }
-
-    for (int y = 0; y < m_nHeight; ++y)
-    {
-        BYTE* p;
-        if (hdr.byDescriptor & 0x10)
-            p = m_pData + y * m_nPitch;
-        else
-            p = m_pData + m_nPitch * (m_nHeight - y - 1);
-        if (hdr.byImageType == 10)
-        {
-            int nCount = 0;
-            char cPacket;
-            BYTE byBlue, byGreen, byRed, byAlpha;
-            if (m_nBitCount == 24)
-            {
-                while (nCount < m_nWidth)
-                {
-                    ReadFile(hFile, &cPacket, 1, &dwRead, NULL);
-                    WORD n = (WORD)((cPacket & 0x7F) + 1);
-                    if (cPacket >= 0)
-                    {
-                        // Raw packet: n pixels follow.
-                        if (n)
-                        {
-                            nCount += n;
-                            do
-                            {
-                                --n;
-                                ReadFile(hFile, &byBlue, 1, &dwRead, NULL);
-                                ReadFile(hFile, &byGreen, 1, &dwRead, NULL);
-                                ReadFile(hFile, &byRed, 1, &dwRead, NULL);
-                                *p++ = byBlue;
-                                *p++ = byGreen;
-                                *p++ = byRed;
-                            } while (n);
-                        }
-                    }
-                    else
-                    {
-                        // Run packet: one pixel n times.
-                        ReadFile(hFile, &byBlue, 1, &dwRead, NULL);
-                        ReadFile(hFile, &byGreen, 1, &dwRead, NULL);
-                        ReadFile(hFile, &byRed, 1, &dwRead, NULL);
-                        if (n)
-                        {
-                            nCount += n;
-                            do
-                            {
-                                *p++ = byBlue;
-                                *p++ = byGreen;
-                                --n;
-                                *p++ = byRed;
-                            } while (n);
-                        }
-                    }
-                }
-            }
-            else
-            {
-                while (nCount < m_nWidth)
-                {
-                    ReadFile(hFile, &cPacket, 1, &dwRead, NULL);
-                    WORD n = (WORD)((cPacket & 0x7F) + 1);
-                    if (cPacket >= 0)
-                    {
-                        if (n)
-                        {
-                            nCount += n;
-                            do
-                            {
-                                --n;
-                                ReadFile(hFile, &byBlue, 1, &dwRead, NULL);
-                                ReadFile(hFile, &byGreen, 1, &dwRead, NULL);
-                                ReadFile(hFile, &byRed, 1, &dwRead, NULL);
-                                ReadFile(hFile, &byAlpha, 1, &dwRead, NULL);
-                                *p++ = byBlue;
-                                *p++ = byGreen;
-                                *p++ = byRed;
-                                *p++ = byAlpha;
-                            } while (n);
-                        }
-                    }
-                    else
-                    {
-                        ReadFile(hFile, &byBlue, 1, &dwRead, NULL);
-                        ReadFile(hFile, &byGreen, 1, &dwRead, NULL);
-                        ReadFile(hFile, &byRed, 1, &dwRead, NULL);
-                        ReadFile(hFile, &byAlpha, 1, &dwRead, NULL);
-                        if (n)
-                        {
-                            nCount += n;
-                            do
-                            {
-                                *p++ = byBlue;
-                                *p++ = byGreen;
-                                *p++ = byRed;
-                                --n;
-                                *p++ = byAlpha;
-                            } while (n);
-                        }
-                    }
-                }
-            }
-        }
-        else
-        {
-            ReadFile(hFile, p, m_nPitch, &dwRead, NULL);
-        }
-    }
-    CloseHandle(hFile);
-    return TRUE;
+    BOOL result = LoadTgaPixels(*this, file, NULL);
+    CloseHandle(file);
+    return result;
 }
 
 // 0xBB9AF0. The file is 32 bits: a 24-bit image is widened row by row (opaque), a 16-bit one is
@@ -487,9 +439,7 @@ BOOL CTga::ConvertTo32()
     return TRUE;
 }
 
-// 0xBBA720. The archive's inline constructor, reads (CJArchiveFm::ReadValue), Skip (out-of-line
-// 0x43CE10) and destructor (inline at the early returns, 0x425D70 after the failed allocation).
-// BUG(CL-008) as in Load. The version check's result is not used.
+// 0xBBA720
 BOOL CTga::LoadFromArchive(const char* pszName, IFileManager* pFileManager)
 {
     pFileManager->CheckVersion(GFXDLL_INTERFACE_VERSION);
@@ -497,126 +447,5 @@ BOOL CTga::LoadFromArchive(const char* pszName, IFileManager* pFileManager)
     if (!pFileManager->OpenArchive(&ar, pszName, GENERIC_READ, 0))
         return FALSE;
 
-    STgaHeader hdr;
-    ar.Read((char*)&hdr, sizeof(hdr));
-    if (hdr.byColorMapType || (hdr.byImageType != 10 && hdr.byImageType != 2))
-        return FALSE;
-    if (hdr.byIdLength)
-        ar.Skip(hdr.byIdLength);
-
-    Release();   // the pixels of a previous load
-    m_nBitCount = hdr.byBitCount;
-    m_nHeight = hdr.wHeight;
-    m_nWidth = hdr.wWidth;
-    m_nPitch = hdr.wWidth * (m_nBitCount / 8);
-    m_pData = new BYTE[m_nPitch * m_nHeight];
-    if (!m_pData)
-    {
-        Release();
-        return FALSE;
-    }
-
-    for (int y = 0; y < m_nHeight; ++y)
-    {
-        BYTE* p;
-        if (hdr.byDescriptor & 0x10)
-            p = m_pData + y * m_nPitch;
-        else
-            p = m_pData + m_nPitch * (m_nHeight - y - 1);
-        if (hdr.byImageType == 10)
-        {
-            BYTE byPacket, byBlue, byGreen, byRed, byAlpha;
-            if (m_nBitCount == 24)
-            {
-                int nCount = 0;
-                while (nCount < m_nWidth)
-                {
-                    ar.ReadValue(byPacket);
-                    WORD n = (WORD)((byPacket & 0x7F) + 1);
-                    if (byPacket & 0x80)
-                    {
-                        // Run packet: one pixel n times.
-                        ar.ReadValue(byBlue);
-                        ar.ReadValue(byGreen);
-                        ar.ReadValue(byRed);
-                        if (n)
-                        {
-                            nCount += n;
-                            do
-                            {
-                                *p++ = byBlue;
-                                *p++ = byGreen;
-                                --n;
-                                *p++ = byRed;
-                            } while (n);
-                        }
-                    }
-                    else
-                    {
-                        // Raw packet: n pixels follow.
-                        nCount += n;
-                        do
-                        {
-                            --n;
-                            ar.ReadValue(byBlue);
-                            ar.ReadValue(byGreen);
-                            ar.ReadValue(byRed);
-                            *p++ = byBlue;
-                            *p++ = byGreen;
-                            *p++ = byRed;
-                        } while (n);
-                    }
-                }
-            }
-            else
-            {
-                int nCount = 0;
-                while (nCount < m_nWidth)
-                {
-                    ar.ReadValue(byPacket);
-                    WORD n = (WORD)((byPacket & 0x7F) + 1);
-                    if (byPacket & 0x80)
-                    {
-                        ar.ReadValue(byBlue);
-                        ar.ReadValue(byGreen);
-                        ar.ReadValue(byRed);
-                        ar.ReadValue(byAlpha);
-                        if (n)
-                        {
-                            nCount += n;
-                            do
-                            {
-                                *p++ = byBlue;
-                                *p++ = byGreen;
-                                *p++ = byRed;
-                                --n;
-                                *p++ = byAlpha;
-                            } while (n);
-                        }
-                    }
-                    else
-                    {
-                        nCount += n;
-                        do
-                        {
-                            --n;
-                            ar.ReadValue(byBlue);
-                            ar.ReadValue(byGreen);
-                            ar.ReadValue(byRed);
-                            ar.ReadValue(byAlpha);
-                            *p++ = byBlue;
-                            *p++ = byGreen;
-                            *p++ = byRed;
-                            *p++ = byAlpha;
-                        } while (n);
-                    }
-                }
-            }
-        }
-        else
-        {
-            ar.Read((char*)p, m_nPitch);
-        }
-    }
-    return TRUE;
+    return LoadTgaPixels(*this, NULL, &ar);
 }

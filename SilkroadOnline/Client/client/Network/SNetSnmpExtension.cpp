@@ -48,16 +48,13 @@ namespace
         pObjectId->length = 0;
     }
 
-    // 0xB41D20: compare up to nMax components of both ids (min of the three counts); returns the
-    // first difference or 0 when one id is a prefix of the other.
+    // Require the complete OID prefix before accepting a column.
     int CompareObjectId(const SSnmpObjectId* pLeft, const SSnmpObjectId* pRight, UINT nMax)
     {
+        if (!pLeft->ids || !pRight->ids || pLeft->length < nMax || pRight->length < nMax)
+            return -1;
         if (pLeft == pRight)
             return 0;
-        if (pLeft->length < nMax)
-            nMax = pLeft->length;
-        if (pRight->length < nMax)
-            nMax = pRight->length;
         for (UINT i = 0; i < nMax; ++i)
         {
             int nDiff = (int)pLeft->ids[i] - (int)pRight->ids[i];
@@ -167,6 +164,11 @@ DWORD SNetSnmpExtension::UpdateTick()
 // Stops after nMax addresses or when the walk leaves the subtree / the query fails.
 int SNetSnmpExtension::QueryIpAddresses(DWORD* pAddresses, int nMax, int nLevel)
 {
+    // Not in the original (fix): the original is a do-while, so it queries and can store one
+    // address even with nMax <= 0.
+    if (!pAddresses || nMax <= 0)
+        return 0;
+
     UINT adwIpAdEntAddr[10] = {1, 3, 6, 1, 2, 1, 4, 20, 1, 1};
     const SSnmpObjectId oidBase = {10, adwIpAdEntAddr};
 
@@ -179,12 +181,19 @@ int SNetSnmpExtension::QueryIpAddresses(DWORD* pAddresses, int nMax, int nLevel)
     int nCount = 0;
     do
     {
-        if (!CallQuery(SNMP_PDU_GETNEXT, &varBindList, &nErrorStatus, &nErrorIndex))
+        if (!CallQuery(SNMP_PDU_GETNEXT, &varBindList, &nErrorStatus, &nErrorIndex) || nErrorStatus)
             break;
         if (CompareObjectId(&varBind.name, &oidBase, 10) != 0)
             break;
 
-        const DWORD dwAddress = varBind.value.value.number;
+        // Not in the original (fix): the original reads four bytes through the value's stream pointer
+        // with no type, pointer or length test. The value is an IpAddress octet string.
+        const SSnmpOctetString& address = varBind.value.value.string;
+        if (varBind.value.asnType != ASN_TYPE_IP_ADDRESS || address.stream == NULL
+            || address.length < sizeof(DWORD))
+            break;
+        DWORD dwAddress;
+        memcpy(&dwAddress, address.stream, sizeof(dwAddress));
         if (dwAddress != 0)
         {
             if (((dwAddress & 0xFF) != 127 && (dwAddress & 0xFF) != 0) || nLevel != 0)
@@ -241,17 +250,29 @@ int SNetSnmpExtension::EnumerateCpuInfo(int nOption1, int nOption2)
 
     // ifNumber (scalar): the number of interfaces.
     CopyObjectId(&varBinds[0].name, &oidIfNumber);
-    CallQuery(SNMP_PDU_GETNEXT, &varBindList, &nErrorStatus, &nErrorIndex);
-    nEntryCount = varBinds[0].value.value.number;
+    nEntryCount = 0;
+    if (CallQuery(SNMP_PDU_GETNEXT, &varBindList, &nErrorStatus, &nErrorIndex)
+        && !nErrorStatus && varBinds[0].value.asnType == 0x02 // ASN_INTEGER
+        && CompareObjectId(&varBinds[0].name, &oidIfNumber, 8) == 0
+        && varBinds[0].value.value.number > 0 && varBinds[0].value.value.number <= 65535)
+        nEntryCount = varBinds[0].value.value.number;
     if (nEntryCount == 0)
-        return 0;   // BUG(CL-snmp-count-leak): the ifNumber name copy is leaked on this path
+    {
+        // Not in the original (fix): the original returns here without freeing the ifNumber name copy.
+        FreeVarBind(&varBinds[0]);
+        return 0;
+    }
 
-    // The three per-row arrays and the record array (operator new = malloc in this CRT, they are
-    // freed with free by 0xB41AA0).
-    pEntries = (SCpuInfoEntry*)::operator new(nEntryCount * sizeof(SCpuInfoEntry));
-    pArray1  = (DWORD*)::operator new(nEntryCount * sizeof(DWORD));
-    pArray2  = (DWORD*)::operator new(nEntryCount * sizeof(DWORD));
-    pArray3  = (DWORD*)::operator new(nEntryCount * sizeof(DWORD));
+    pEntries = (SCpuInfoEntry*)calloc(nEntryCount, sizeof(SCpuInfoEntry));
+    pArray1 = (DWORD*)calloc(nEntryCount, sizeof(DWORD));
+    pArray2 = (DWORD*)calloc(nEntryCount, sizeof(DWORD));
+    pArray3 = (DWORD*)calloc(nEntryCount, sizeof(DWORD));
+    if (!pEntries || !pArray1 || !pArray2 || !pArray3)
+    {
+        FreeVarBind(&varBinds[0]);
+        FillCpuInfoArray(NULL, 0);
+        return 0;
+    }
     this->nOption1 = nOption1;
     this->nOption2 = nOption2;
 
@@ -268,12 +289,12 @@ int SNetSnmpExtension::EnumerateCpuInfo(int nOption1, int nOption2)
     CopyObjectId(&varBinds[7].name, &oidIfOperStatus);
     CopyObjectId(&varBinds[8].name, &oidIfPhysAddress);
 
-    memset(pEntries, 0, nEntryCount * sizeof(SCpuInfoEntry));
-
     int nAccepted = 0;
-    for (int i = 0; ; ++i)
+    // Not in the original (fix): the original sized the arrays with ifNumber but did not bound the walk
+    // by it, so a table that grew during the walk wrote past them.
+    for (int i = 0; i < (int)nEntryCount; ++i)
     {
-        if (!CallQuery(SNMP_PDU_GETNEXT, &varBindList, &nErrorStatus, &nErrorIndex))
+        if (!CallQuery(SNMP_PDU_GETNEXT, &varBindList, &nErrorStatus, &nErrorIndex) || nErrorStatus)
             break;
         // The walk is over when either of the first two columns leaves its subtree.
         if (CompareObjectId(&varBinds[0].name, &oidIfIndex, 10) != 0)
@@ -281,6 +302,8 @@ int SNetSnmpExtension::EnumerateCpuInfo(int nOption1, int nOption2)
         if (CompareObjectId(&varBinds[1].name, &oidIfDescr, 10) != 0)
             break;
 
+        if (varBinds[1].value.asnType != ASN_TYPE_OCTET_STRING)
+            break;
         const SSnmpOctetString& descr = varBinds[1].value.value.string;
         int nNextAccepted = nAccepted + 1;
         if (descr.length == 0)
@@ -288,36 +311,51 @@ int SNetSnmpExtension::EnumerateCpuInfo(int nOption1, int nOption2)
             if (nOption2 == 0)
                 nNextAccepted = nAccepted;
         }
-        // BUG(CL-snmp-descr-overread): the "DEST" / all-zero tests read up to six bytes even when
-        // the description is shorter (the buffer is only descr.length bytes long).
-        else if ((descr.stream[0] == 'D' && descr.stream[1] == 'E' && descr.stream[2] == 'S'
+        // Not in the original (fix): the original read up to six bytes of the description whatever its
+        // length; the tests only look at the bytes it has.
+        else if (descr.stream == NULL)
+        {
+            if (nOption2 == 0)
+                nNextAccepted = nAccepted;
+        }
+        else if ((descr.length >= 4 && descr.stream[0] == 'D' && descr.stream[1] == 'E' && descr.stream[2] == 'S'
                   && descr.stream[3] == 'T' && nOption1 == 0)
-                 || (descr.stream[0] == 0 && descr.stream[1] == 0 && descr.stream[2] == 0
+                 || (descr.length >= 6 && descr.stream[0] == 0 && descr.stream[1] == 0 && descr.stream[2] == 0
                      && descr.stream[3] == 0 && descr.stream[4] == 0 && descr.stream[5] == 0))
         {
             nNextAccepted = nAccepted;
         }
         nAccepted = nNextAccepted;
 
-        // The arrays were sized with ifNumber; the walk length is not re-checked against it
-        // (BUG(CL-snmp-walk-overrun) if the interface count changes during the walk).
         pArray1[i] = varBinds[5].value.value.number;
         pArray2[i] = varBinds[6].value.value.number;
 
         SCpuInfoEntry* pEntry = &pEntries[i];
         pEntry->dwFeatures = varBinds[0].value.value.number;
-        pEntry->byVendorLength = (BYTE)descr.length;
-        // BUG(CL-snmp-vendor-overflow): szVendor is 0x0E bytes and the length is not clamped:
-        // an interface description longer than 14 characters overruns the record.
-        memcpy(pEntry->szVendor, descr.stream, descr.length);
-        if (CompareObjectId(&varBinds[2].name, &oidIpAdEntAddr, 10) == 0)
-            memcpy(pEntry->abyVersionA, varBinds[2].value.value.string.stream, sizeof(pEntry->abyVersionA));
-        if (CompareObjectId(&varBinds[3].name, &oidIfSpeed, 10) == 0)
-            memcpy(pEntry->abyVersionB, varBinds[3].value.value.string.stream, sizeof(pEntry->abyVersionB));
-        size_t nNameLength = varBinds[4].value.value.string.length;
+        // Not in the original (fix): szVendor is 0x0E bytes and the original copied the whole
+        // description into it; it is cut to the field. The other values are copied only when the
+        // octet string has a buffer, and no more than it holds.
+        size_t nVendorLength = descr.stream ? descr.length : 0;
+        if (nVendorLength > sizeof(pEntry->szVendor))
+            nVendorLength = sizeof(pEntry->szVendor);
+        pEntry->byVendorLength = (BYTE)nVendorLength;
+        if (nVendorLength)
+            memcpy(pEntry->szVendor, descr.stream, nVendorLength);
+        const SSnmpOctetString& versionA = varBinds[2].value.value.string;
+        if (CompareObjectId(&varBinds[2].name, &oidIpAdEntAddr, 10) == 0 && versionA.stream
+            && varBinds[2].value.asnType == ASN_TYPE_IP_ADDRESS)
+            memcpy(pEntry->abyVersionA, versionA.stream,
+                   min(versionA.length, (ULONG)sizeof(pEntry->abyVersionA)));
+        // ifSpeed is Gauge32, not an octet string.
+        if (CompareObjectId(&varBinds[3].name, &oidIfSpeed, 10) == 0
+            && varBinds[3].value.asnType == 0x42)
+            memcpy(pEntry->abyVersionB, &varBinds[3].value.value.number, sizeof(pEntry->abyVersionB));
+        const SSnmpOctetString& name = varBinds[4].value.value.string;
+        size_t nNameLength = varBinds[4].value.asnType == ASN_TYPE_IP_ADDRESS && name.stream ? name.length : 0;
         if (nNameLength > 0x7F)
             nNameLength = 0x7F;
-        memcpy(pEntry->szName, varBinds[4].value.value.string.stream, nNameLength);
+        if (nNameLength)
+            memcpy(pEntry->szName, name.stream, nNameLength);
         pEntry->dwField18 = varBinds[7].value.value.number;
         pEntry->dwField1C = varBinds[8].value.value.number;
     }
@@ -331,11 +369,9 @@ int SNetSnmpExtension::EnumerateCpuInfo(int nOption1, int nOption2)
 // slot j is the one whose pArray2 value equals pArray1[i] (marking pArray3[j]), else the first
 // free slot; the record read is pEntries[j] (not [i]). Records with a "DEST" description (when
 // nOption1 == 0) or an all-zero description are dropped.
-void SNetSnmpExtension::FillCpuInfoArray(SCpuInfoEntry* pDest)
+void SNetSnmpExtension::FillCpuInfoArray(SCpuInfoEntry* pDest, int nMax)
 {
-    const UINT nCount = nEntryCount;
-    for (UINT i = 0; i < nCount; ++i)
-        pArray3[i] = 0;
+    const UINT nCount = pDest && nMax > 0 ? nEntryCount : 0;
 
     SCpuInfoEntry* pWrite = pDest;
     for (UINT i = 0; i < nCount; ++i)
@@ -374,18 +410,21 @@ void SNetSnmpExtension::FillCpuInfoArray(SCpuInfoEntry* pDest)
             else
                 bDrop = entry.szVendor[0] == 0 && entry.szVendor[1] == 0 && entry.szVendor[2] == 0
                         && entry.szVendor[3] == 0 && entry.szVendor[4] == 0 && entry.szVendor[5] == 0;
-            if (!bDrop)
+            // Not in the original (fix): the original compacts with no bound; more surviving rows
+            // than EnumerateCpuInfo counted wrote past the caller's array of nMax records.
+            if (!bDrop && pWrite - pDest < nMax)
                 *pWrite++ = entry;
         }
     }
 
-    if (nCount != 0)
+    if (nEntryCount)
     {
-        // The context arrays are freed here; the pointers stay dangling (the original does not
-        // null them and nEntryCount is not reset - nothing reads them afterwards).
         free(pEntries);
         free(pArray1);
         free(pArray2);
         free(pArray3);
+        pEntries = NULL;
+        pArray1 = pArray2 = pArray3 = NULL;
+        nEntryCount = 0;
     }
 }

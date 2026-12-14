@@ -1,6 +1,8 @@
 #include <windows.h>
 #include <dbghelp.h>   // before BSDebug.h, which then declares g_pfnMiniDumpWriteDump
 #include "BSDebug.h"
+#include "BSDumpHelper.h"
+#include <tlhelp32.h>
 
 #include <eh.h>
 #include <mbstring.h>
@@ -156,6 +158,103 @@ bool BSDebugLoadDbgHelp()
     return false;
 }
 
+// Run before normal application startup, including the client's single-instance check.
+// Only the launching parent can be the dump target. No filename or PID comes from the command line.
+static DWORD GetDumpParent()
+{
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE)
+        return 0;
+    PROCESSENTRY32 entry = { sizeof(entry) };
+    DWORD parent = 0;
+    for (BOOL ok = Process32First(snapshot, &entry); ok; ok = Process32Next(snapshot, &entry))
+    {
+        if (entry.th32ProcessID == GetCurrentProcessId())
+        {
+            parent = entry.th32ParentProcessID;
+            break;
+        }
+    }
+    CloseHandle(snapshot);
+    return parent;
+}
+
+static int CheckDumpHelper()
+{
+    const char* cmd = GetCommandLineA();
+    if (!cmd || *cmd != '"')
+        return 0;
+    const char* args = strchr(cmd + 1, '"');
+    static const char prefix[] = " --bslib-minidump ";
+    if (!args || strncmp(args + 1, prefix, sizeof(prefix) - 1) != 0)
+        return 0;
+    DWORD threadId, address, source, scan;
+    if (sscanf_s(args + sizeof(prefix), "%lu %lx %lx %lu", &threadId, &address, &source, &scan) != 4)
+        ExitProcess(ERROR_INVALID_PARAMETER);
+
+    DWORD pid = GetDumpParent();
+    HANDLE parent = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_DUP_HANDLE,
+                                FALSE, pid);
+    if (!parent)
+        ExitProcess(ERROR_ACCESS_DENIED);
+    HANDLE file = NULL;
+    if (!DuplicateHandle(parent, (HANDLE)source, GetCurrentProcess(), &file, GENERIC_WRITE, FALSE, 0)
+        || GetFileType(file) != FILE_TYPE_DISK)
+        ExitProcess(ERROR_INVALID_HANDLE);
+    HMODULE dbg = LoadLibraryA("dbghelp.dll");
+    PFN_MINIDUMPWRITEDUMP writeDump = dbg ?
+        (PFN_MINIDUMPWRITEDUMP)GetProcAddress(dbg, "MiniDumpWriteDump") : NULL;
+    MINIDUMP_EXCEPTION_INFORMATION mei = {threadId, (EXCEPTION_POINTERS*)address, TRUE};
+    BOOL ok = writeDump && writeDump(parent, pid, file, scan ? MiniDumpScanMemory : MiniDumpNormal,
+                                     address ? &mei : NULL, NULL, NULL);
+    DWORD error = ok ? 0 : GetLastError();
+    CloseHandle(file);
+    CloseHandle(parent);
+    ExitProcess(ok ? 0 : (error ? error : ERROR_WRITE_FAULT));
+    return 0;
+}
+
+#pragma warning(push)
+#pragma warning(disable : 4073)
+#pragma init_seg(lib)
+#pragma warning(pop)
+static int s_dumpHelperChecked = CheckDumpHelper();
+
+BOOL BSDebugWriteDumpFile(HANDLE file, EXCEPTION_POINTERS* info, BOOL scanMemory)
+{
+    char module[MAX_PATH], command[512];
+    DWORD len = GetModuleFileNameA(NULL, module, MAX_PATH);
+    STARTUPINFOA si = { sizeof(si) };
+    PROCESS_INFORMATION pi;
+    if (len && len < MAX_PATH &&
+        SUCCEEDED(StringCchPrintfA(command, 512, "\"%s\" --bslib-minidump %lu %lx %lx %lu",
+                                   module, GetCurrentThreadId(), (DWORD)info, (DWORD)file, (DWORD)scanMemory))
+        && CreateProcessA(module, command, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi))
+    {
+        CloseHandle(pi.hThread);
+        DWORD result = ERROR_WRITE_FAULT;
+        if (WaitForSingleObject(pi.hProcess, 60000) == WAIT_OBJECT_0)
+        {
+            if (!GetExitCodeProcess(pi.hProcess, &result))
+                result = ERROR_WRITE_FAULT;
+        }
+        else
+        {
+            TerminateProcess(pi.hProcess, WAIT_TIMEOUT);
+            WaitForSingleObject(pi.hProcess, 5000);
+            result = WAIT_TIMEOUT;
+        }
+        CloseHandle(pi.hProcess);
+        if (result)
+            SetLastError(result);
+        return result == 0;
+    }
+    // Preserve the original path when Windows cannot launch the helper.
+    MINIDUMP_EXCEPTION_INFORMATION mei = {GetCurrentThreadId(), info, FALSE};
+    return g_pfnMiniDumpWriteDump && g_pfnMiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(),
+        file, scanMemory ? MiniDumpScanMemory : MiniDumpNormal, info ? &mei : NULL, NULL, NULL);
+}
+
 // Writes <exe dir>\Dump\<exe name>_[YYYY-MM-DD hh-mm-ss]_N.dmp. Used as an exception filter.
 LONG BSDebugWriteMiniDump(EXCEPTION_POINTERS* pExceptionInfo)
 {
@@ -194,17 +293,12 @@ LONG BSDebugWriteMiniDump(EXCEPTION_POINTERS* pExceptionInfo)
 
 #ifdef JMX_FRAMEWORK_2011
     // AgentServer 0x462240: the handle is checked, and a failed MiniDumpWriteDump is reported in
-    // very_fatal_log.txt of the current directory. The invalid handle is still closed.
+    // very_fatal_log.txt of the current directory.
     HANDLE hFile = CreateFileA(szDumpFile, GENERIC_WRITE, FILE_SHARE_WRITE, NULL, CREATE_ALWAYS,
                                FILE_ATTRIBUTE_NORMAL, NULL);
     if (hFile != INVALID_HANDLE_VALUE)
     {
-        MINIDUMP_EXCEPTION_INFORMATION mei;
-        mei.ThreadId = GetCurrentThreadId();
-        mei.ExceptionPointers = pExceptionInfo;
-        mei.ClientPointers = FALSE;
-        if (!g_pfnMiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), hFile,
-                                    MiniDumpNormal, &mei, NULL, NULL))
+        if (!BSDebugWriteDumpFile(hFile, pExceptionInfo, FALSE))
         {
             LONG nError = (LONG)GetLastError();
             FILE* pFile = NULL;
@@ -222,8 +316,8 @@ LONG BSDebugWriteMiniDump(EXCEPTION_POINTERS* pExceptionInfo)
                 fclose(pFile);
             }
         }
+        CloseHandle(hFile);
     }
-    CloseHandle(hFile);
     return EXCEPTION_EXECUTE_HANDLER;
 #else
     HANDLE hFile = CreateFileA(szDumpFile, GENERIC_WRITE, FILE_SHARE_WRITE, NULL, CREATE_ALWAYS,
@@ -234,12 +328,7 @@ LONG BSDebugWriteMiniDump(EXCEPTION_POINTERS* pExceptionInfo)
                          GetLastError());
         return EXCEPTION_EXECUTE_HANDLER;
     }
-    MINIDUMP_EXCEPTION_INFORMATION mei;
-    mei.ThreadId = GetCurrentThreadId();
-    mei.ExceptionPointers = pExceptionInfo;
-    mei.ClientPointers = FALSE;
-    g_pfnMiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), hFile, MiniDumpNormal, &mei,
-                           NULL, NULL);
+    BSDebugWriteDumpFile(hFile, pExceptionInfo, FALSE);
     CloseHandle(hFile);
     return EXCEPTION_EXECUTE_HANDLER;
 #endif

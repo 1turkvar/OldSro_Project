@@ -1,6 +1,5 @@
 #include "gfx/gfxmainframe/StringProcessW.h"
 
-#include <ctype.h>
 #include <string.h>
 
 // 0xB9CAB0
@@ -9,11 +8,10 @@ bool CStringProcessW::IsBlank(wchar_t ch)
     return ch == L' ' || (ch && ch <= 0x10);
 }
 
-// 0xB9CAE0. isdigit gets the whole UTF-16 value (as in the binary; the CRT table lookup is only
-// defined up to 0xFF).
+// 0xB9CAE0
 BOOL CStringProcessW::IsDigit(wchar_t ch, bool bHex)
 {
-    if (isdigit(ch))
+    if (ch >= L'0' && ch <= L'9')
         return TRUE;
     if (bHex)
     {
@@ -41,9 +39,9 @@ bool CStringProcessW::SkipBlanks()
     return bMoved;
 }
 
-// 0xB9CBF0. BUG(CL-004): the sign test looks at the low byte of the character only (any
-// character xx2D / xx2B counts as '-' / '+'), and isdigit gets the low byte of a first
-// non-sign character.
+// 0xB9CBF0. Not in the original (fix): the sign and the digit tests look at the whole character, as IsRealAhead
+// does (the original compared the low byte only, so any character xx2D / xx2B counted as a sign and
+// a character whose low byte is a digit as a number start).
 bool CStringProcessW::IsNumberAhead(bool bSkipBlanks)
 {
     bool bNumber = false;
@@ -57,7 +55,7 @@ bool CStringProcessW::IsNumberAhead(bool bSkipBlanks)
     {
         wchar_t ch = m_pszLine[nPos];
         m_nPos = ++nPos;
-        if ((BYTE)ch == '-' || (BYTE)ch == '+')
+        if (ch == L'-' || ch == L'+')
         {
             wchar_t chNext;
             if (nPos < nLen)
@@ -69,16 +67,16 @@ bool CStringProcessW::IsNumberAhead(bool bSkipBlanks)
             {
                 chNext = 0;
             }
-            nDigit = isdigit(chNext);
+            nDigit = chNext >= L'0' && chNext <= L'9';
         }
         else
         {
-            nDigit = isdigit((BYTE)ch);
+            nDigit = ch >= L'0' && ch <= L'9';
         }
     }
     else
     {
-        nDigit = isdigit(0);
+        nDigit = 0;
     }
     if (nDigit)
         bNumber = true;
@@ -176,7 +174,7 @@ __int64 CStringProcessW::ReadInt64(bool* pbValid, bool bSkipBlanks)
         wchar_t ch = m_pszLine[m_nPos];
         if (!ch)
             break;
-        if (!isdigit(ch))
+        if (!IsDigit(ch, false))
         {
             if (nChars)
                 break;
@@ -202,7 +200,7 @@ __int64 CStringProcessW::ReadInt64(bool* pbValid, bool bSkipBlanks)
     return nValue;
 }
 
-// 0xB9CF40: as IsNumberAhead, but the sign test and isdigit see the whole character.
+// 0xB9CF40: same sign and digit rules as IsNumberAhead.
 bool CStringProcessW::IsRealAhead(bool bSkipBlanks)
 {
     bool bNumber = false;
@@ -228,11 +226,11 @@ bool CStringProcessW::IsRealAhead(bool bSkipBlanks)
                 ch = 0;
             }
         }
-        nDigit = isdigit(ch);
+        nDigit = IsDigit(ch, false);
     }
     else
     {
-        nDigit = isdigit(0);
+        nDigit = 0;
     }
     if (nDigit)
         bNumber = true;
@@ -267,7 +265,7 @@ double CStringProcessW::ReadDouble(bool* pbValid, bool bSkipBlanks)
         for (;;)
         {
             ch = m_nPos < m_nLen ? m_pszLine[m_nPos] : 0;
-            if (!isdigit(ch))
+            if (!IsDigit(ch, false))
                 break;
             if (m_nPos < m_nLen)
                 ++m_nPos;

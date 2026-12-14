@@ -47,8 +47,7 @@ BOOL CLDDRAW::ReleaseDirectDraw()
     return TRUE;
 }
 
-// 0xBAC1C0. BUG(CL-0931): the DDSURFACEDESC2 is passed with dwSize = sizeof(DDSURFACEDESC) (0x6C
-// instead of 0x7C), which IDirectDrawSurface7::Lock rejects: the full-screen lock always fails.
+// 0xBAC1C0
 BOOL CLDDRAW::Lock(SVideoLock* pLock)
 {
     if (pLock->bLocked == TRUE)
@@ -56,8 +55,8 @@ BOOL CLDDRAW::Lock(SVideoLock* pLock)
     if (m_pOffscreen->IsLost() == DDERR_SURFACELOST && m_pOffscreen->Restore() != DD_OK)
         return FALSE;
 
-    DDSURFACEDESC2 ddsd;
-    ddsd.dwSize = sizeof(DDSURFACEDESC);
+    DDSURFACEDESC2 ddsd = {0};
+    ddsd.dwSize = sizeof(ddsd);
     if (m_pOffscreen->Lock(NULL, &ddsd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL) != DD_OK)
         return FALSE;
     pLock->nWidth = ddsd.dwWidth;
