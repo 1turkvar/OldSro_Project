@@ -199,10 +199,23 @@ DWORD CICMonster::FindNearestMonsterGID()
     return dwNearestGID;
 }
 
+bool CICMonster::IsHuntMonster() const
+{
+    // CICMonster also represents trade animals (6/7) and summon flowers (8).
+    // Quest mobs and some structures share subtype 4 in characterdata.
+    const SObjectDefinition* record=m_pRefObj;
+    if (!record || !m_pCharRecord || !record->Bionic() || record->GetTID1()!=1 ||
+        record->GetTID2()!=2 || record->GetTID3()!=1)
+        return false;
+    const int subtype=record->GetTID4();
+    return subtype>=1 && subtype<=5 && !record->strCodeName.empty() &&
+           record->strCodeName.compare(0,10,L"STRUCTURE_")!=0;
+}
+
 bool CICMonster::IsHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange, float chase)
 {
     if (!g_pLocalPlayer || m_wRegionId != wRegion || !(m_wActiveStates & kStateAlive) || IsInactive() ||
-        !IsSelectableForLocalJob())
+        !IsHuntMonster() || !IsSelectableForLocalJob())
         return false;
 
     if (chase>0)

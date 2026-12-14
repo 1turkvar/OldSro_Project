@@ -11,6 +11,7 @@
 #include "ItemReuseDelayManager.h"
 #include "CMessageBoxManager.h"
 #include "NearestItemSearch.h"
+#include "PetFilter.h"
 #include "CSOItem.h"
 #include "Data/CItemData.h"
 #include "TypeID.h"
@@ -87,7 +88,8 @@ namespace
 
     enum { MENU_POTION = 110, MENU_SKILL, MENU_HUNT, MENU_HUNT_SWITCH,
            MENU_POTION_SWITCH, MENU_SKILL_SWITCH, MENU_LAST = MENU_SKILL_SWITCH, MENU_LABEL = 120,
-           MENU_BOX = 125, MENU_ICON_BG = 128, MENU_OUTER = 131, MENU_TITLE, MENU_CLOSE, MENU_DRAG };
+           MENU_BOX = 125, MENU_ICON_BG = 128, MENU_OUTER = 131, MENU_TITLE, MENU_CLOSE, MENU_DRAG,
+           MENU_FILTER_BOX, MENU_FILTER_LABEL, MENU_FILTER_BG, MENU_FILTER_SWITCH, MENU_FILTER_OPTIONS, FILTER_ROW_HEIGHT=58 };
     enum { GRID_ATTACK = 200, GRID_BUFF, GRID_PREV, GRID_NEXT, GRID_LEARNED_LABEL,
            GRID_CATALOG = 220, GRID_ORDER = 260 };
     enum { MENU_TILE = 300, MENU_FRAME, SETTINGS_TILE, SETTINGS_FRAME, DESCRIPTION_FRAME,
@@ -963,7 +965,318 @@ namespace
     }
 }
 
+namespace
+{
+    PetFilter::Settings filterSettings;
+    DWORD filterOwner=0;
+    wchar_t filterName[MAX_PATH]={0};
+
+    bool CurrentFilterOwner()
+    {
+        return g_pLocalPlayer && filterOwner && g_pLocalPlayer->m_dwGID==filterOwner &&
+               filterName[0] && g_pLocalPlayer->GetCharName()==filterName;
+    }
+
+    // Store all settings in one checksummed INI record, never in the server profile.
+    void LoadPetFilter()
+    {
+        if (CurrentFilterOwner()) return;
+        filterSettings.Reset();
+        filterOwner=g_pLocalPlayer ? g_pLocalPlayer->m_dwGID : 0;
+        const LWString name=g_pLocalPlayer ? g_pLocalPlayer->GetCharName() : LWString();
+        filterName[0]=0;
+        if (name.size()<_countof(filterName))
+            wcscpy_s(filterName,_countof(filterName),name.c_str());
+        wchar_t path[MAX_PATH];
+        PetFilter::Settings saved;
+        if (filterName[0] && MacroProfilePath(path,_countof(path),false,L"MacroHunt.ini") &&
+            GetPrivateProfileStructW(L"Pet Filter v1",filterName,&saved,sizeof(saved),path) &&
+            saved.Valid())
+            filterSettings=saved;
+        PetFilter::Install(filterOwner,filterSettings);
+    }
+
+    bool SavePetFilter(const PetFilter::Settings& draft)
+    {
+        wchar_t path[MAX_PATH];
+        PetFilter::Settings data=draft;
+        if (!CurrentFilterOwner() || !data.Valid() ||
+            !MacroProfilePath(path,_countof(path),true,L"MacroHunt.ini") ||
+            !WritePrivateProfileStructW(L"Pet Filter v1",filterName,&data,sizeof(data),path))
+            return false;
+        filterSettings=data;
+        PetFilter::Install(filterOwner,data);
+        return true;
+    }
+}
+
+class CNIFPetFilterWnd : public CNIFMainFrame
+{
+public:
+    enum { WIDTH=594, HEIGHT=482, ENABLE=100, ALL_ITEMS, VALUABLE, RESET, SAVE, CANCEL,
+           CHECK=120, SELECT=150, STATUS=170 };
+    CNIFCheckBox* checks[2][PetFilter::COUNT];
+    CNIFComboBox* choices[PetFilter::RULES];
+    CNIFStatic* status;
+    DWORD owner;
+    CNIFPetFilterWnd() : status(NULL),owner(0)
+    {
+        ZeroMemory(checks,sizeof(checks));
+        ZeroMemory(choices,sizeof(choices));
+    }
+    static CNIFPetFilterWnd* CreateObject()
+    {
+        void* p=MemCacheAlloc(sizeof(CNIFPetFilterWnd));
+        return p ? new (p) CNIFPetFilterWnd() : NULL;
+    }
+    static void DestroyObject(CNIFPetFilterWnd* p)
+    {
+        if (p) { p->~CNIFPetFilterWnd(); MemCacheFree(p); }
+    }
+    virtual void* GetClassMetadataAddress();
+    virtual int GetClassMetadataValue();
+    virtual void* GetSharedDispatchMetadata();
+    virtual char OnCreate(int param);
+    virtual char CloseWindow()
+    {
+        for (int i=0;i<PetFilter::RULES;++i) CloseComboList(choices[i]);
+        owner=0;
+        return CNIFMainFrame::CloseWindow();
+    }
+    void OnAction();
+    void ShowSettings();
+    void SetControls(const PetFilter::Settings& settings);
+    void UpdateSwitch();
+};
+
+SGWndRuntimeClass petFilterClass("CNIFPetFilterWnd",CNIFPetFilterWnd::CreateObject,
+    CNIFPetFilterWnd::DestroyObject,&g_CNIFMainFrameRuntimeClass,sizeof(CNIFPetFilterWnd),0);
+BEGIN_MSGMAP(CNIFPetFilterWnd, CNIFMainFrame)
+    MSGMAP_ENTRY(0x1,0x0,CNIFPetFilterWnd::ALL_ITEMS,CNIFPetFilterWnd::CANCEL,MSGSIG_V,CNIFPetFilterWnd::OnAction)
+END_MSGMAP()
+void* CNIFPetFilterWnd::GetClassMetadataAddress() { return &petFilterClass; }
+int CNIFPetFilterWnd::GetClassMetadataValue() { return (int)petFilterClass.pParent; }
+void* CNIFPetFilterWnd::GetSharedDispatchMetadata() { return &g_CNIFPetFilterWndMessageMap; }
+
+char CNIFPetFilterWnd::OnCreate(int param)
+{
+    if (!CNIFMainFrame::OnCreate(param)) return 0;
+    LoadFrameTextures(LString("interface\\frame\\mframe_wnd_"));
+    RebuildGeometry();
+    SetText(L"Pet Filter");
+    CNIFStatic* panel=CreateLabel(this,199,10,35,WIDTH-20,L"");
+    if (!panel) return 0;
+    panel->SetExtent(WIDTH-20,HEIGHT-46);
+    panel->m_dwPreOverlayColor=0xFA111619;
+    panel->m_bConsumeMouse=FALSE;
+    const wchar_t* names[]={L"Alt\u0131n",L"Nadir ekipman",L"Silah",L"Z\u0131rh",L"Kalkan",L"Aksesuar",
+        L"Di\u011fer ekipman",L"\u0130ksir",L"Par\u015f\u00f6men",L"Simya",L"Di\u011fer e\u015fyalar"};
+    const wchar_t* labels[]={L"\u00d6ncelik",L"Sahiplik",L"En az alt\u0131n",L"Ekipman seviyesi",
+        L"Karakter mesafesi",L"Pet mesafesi",L"Bo\u015f yuva b\u0131rak"};
+    C_ASSERT(_countof(names)==PetFilter::COUNT);
+    C_ASSERT(_countof(labels)==PetFilter::RULES);
+    for (int i=0;i<2;++i)
+    {
+        CNIFStatic* card=CreateLabel(this,200+i,i ? 297 : 15,76,i ? 282 : 275,L"");
+        if (!card) return 0;
+        card->SetExtent(i ? 282 : 275,300);
+        card->m_dwPreOverlayColor=0xEE1C232A;
+        card->m_bConsumeMouse=FALSE;
+    }
+    RECT box={23,46,16,16};
+    if (!CGWnd::CreateWnd(this,&g_CNIFCheckBoxRuntimeClass,&box,ENABLE,0) ||
+        !CreateLabel(this,202,42,44,118,L"Filtreyi etkinle\u015ftir") ||
+        !CreateButton(this,ALL_ITEMS,221,41,106,L"T\u00fcm\u00fcn\u00fc se\u00e7") ||
+        !CreateButton(this,VALUABLE,332,41,125,L"Nadir ve alt\u0131n") ||
+        !CreateButton(this,RESET,462,41,115,L"Varsay\u0131lan") ||
+        !CreateLabel(this,203,25,84,118,L"E\u015fya t\u00fcr\u00fc") ||
+        !CreateLabel(this,204,147,84,78,L"Karakter") ||
+        !CreateLabel(this,205,230,84,48,L"Pet") ||
+        !CreateLabel(this,206,306,84,263,L"Toplama kurallar\u0131")) return 0;
+    for (int i=0;i<PetFilter::COUNT;++i)
+    {
+        int y=110+i*23;
+        CNIFStatic* label=CreateLabel(this,210+i,30,y,117,names[i]);
+        if (!label) return 0;
+        label->SetLayoutValue1(0);
+        for (int who=0;who<2;++who)
+        {
+            RECT r={who ? 246 : 178,y+1,16,16};
+            checks[who][i]=static_cast<CNIFCheckBox*>(CGWnd::CreateWnd(this,&g_CNIFCheckBoxRuntimeClass,
+                &r,CHECK+who*PetFilter::COUNT+i,0));
+            if (!checks[who][i]) return 0;
+        }
+    }
+    for (int i=0;i<PetFilter::RULES;++i)
+    {
+        const int y=110+i*36;
+        CNIFStatic* label=CreateLabel(this,230+i,307,y+2,124,labels[i]);
+        if (!label) return 0;
+        label->SetLayoutValue1(0);
+        RECT r={432,y,136,22};
+        CNIFComboBox* combo=choices[i]=CreateHuntCombo(this,SELECT+i,r);
+        if (!combo) return 0;
+        const wchar_t* priority[]={L"En yak\u0131n",L"\u00d6nce nadir",L"\u00d6nce alt\u0131n"};
+        const wchar_t* owners[]={L"Oyun kural\u0131",L"Yaln\u0131z benim",L"Ben ve parti"};
+        for (DWORD k=0;k<PetFilter::limits[i];++k)
+        {
+            wchar_t text[24];
+            if (i==PetFilter::PRIORITY) combo->AppendItem(priority[k]);
+            else if (i==PetFilter::OWNERSHIP) combo->AppendItem(owners[k]);
+            else
+            {
+                DWORD value=k;
+                if (i==PetFilter::GOLD_MIN) value=PetFilter::goldSteps[k];
+                if (i==PetFilter::LEVEL_MIN) value=PetFilter::levelSteps[k];
+                if (i==PetFilter::PLAYER_RANGE) value=PetFilter::playerMeters[k];
+                if (i==PetFilter::PET_RANGE) value=PetFilter::petMeters[k];
+                swprintf_s(text,_countof(text),i==PetFilter::PLAYER_RANGE || i==PetFilter::PET_RANGE ?
+                    L"%lu m" : L"%lu",value);
+                combo->AppendItem(text);
+            }
+        }
+    }
+    status=CreateLabel(this,STATUS,15,405,564,L"");
+    return status && CreateLabel(this,240,15,382,564,
+        L"Nadir ekipman ayr\u0131 se\u00e7ilir. Bo\u015f yuva kural\u0131 karakter \u00e7antas\u0131 i\u00e7indir.") &&
+        CreateButton(this,SAVE,178,437,115,L"Kaydet") &&
+        CreateButton(this,CANCEL,301,437,115,L"\u0130ptal");
+}
+
+void CNIFPetFilterWnd::SetControls(const PetFilter::Settings& data)
+{
+    static_cast<CNIFCheckBox*>(GetChildById(ENABLE))->SetChecked(data.enabled!=0);
+    for (int who=0;who<2;++who)
+        for (int i=0;i<PetFilter::COUNT;++i)
+            checks[who][i]->SetChecked((data.mask[who]&(1UL<<i))!=0);
+    for (int i=0;i<PetFilter::RULES;++i)
+    {
+        CloseComboList(choices[i]);
+        choices[i]->SetSelection(data.rule[i]);
+    }
+}
+
+void CNIFPetFilterWnd::UpdateSwitch()
+{
+    static_cast<CNIFCheckBox*>(GetChildById(ENABLE))->SetChecked(filterSettings.enabled!=0);
+    status->SetText(filterSettings.enabled ?
+        L"Filtre a\u00e7\u0131k. Auto Hunt ve pet toplama ayarlar\u0131 ayr\u0131ca a\u00e7\u0131k olmal\u0131." :
+        L"Filtre kapal\u0131. Mevcut toplama kurallar\u0131 ge\u00e7erli.");
+}
+
+void CNIFPetFilterWnd::ShowSettings()
+{
+    owner=filterOwner;
+    SetControls(filterSettings);
+    UpdateSwitch();
+    SetVisible(1);
+    RequestTailReorder();
+}
+
+void CNIFPetFilterWnd::OnAction()
+{
+    const int id=GetMessageSenderControlId();
+    if (id==CANCEL || !g_pCGInterface || owner!=filterOwner || !CurrentFilterOwner()) { CloseWindow(); return; }
+    PetFilter::Settings data=filterSettings;
+    data.enabled=static_cast<CNIFCheckBox*>(GetChildById(ENABLE))->IsChecked()!=0;
+    if (id==RESET)
+    {
+        data.Reset();
+        SetControls(data);
+    }
+    else if (id==ALL_ITEMS || id==VALUABLE)
+    {
+        for (int who=0;who<2;++who)
+            for (int i=0;i<PetFilter::COUNT;++i)
+                checks[who][i]->SetChecked(id==ALL_ITEMS || i==PetFilter::RARE || i==PetFilter::GOLD);
+    }
+    else if (id==SAVE)
+    {
+        for (int who=0;who<2;++who)
+        {
+            data.mask[who]=0;
+            for (int i=0;i<PetFilter::COUNT;++i)
+                if (checks[who][i]->IsChecked()) data.mask[who]|=1UL<<i;
+        }
+        for (int i=0;i<PetFilter::RULES;++i)
+            data.rule[i]=choices[i]->GetSelection();
+        if (!SavePetFilter(data))
+        {
+            status->SetText(L"Kaydedilemedi. \u00d6nceki ayarlar korunuyor.");
+            return;
+        }
+        CGWnd* macro=g_pCGInterface->GetChildById(CNIFMacroWnd::WINDOW_ID);
+        if (macro && macro->IsKindOf(&g_CNIFMacroWndRuntimeClass))
+            static_cast<CNIFMacroWnd*>(macro)->RefreshFilterSwitch();
+        UpdateSwitch();
+        return;
+    }
+    status->SetText(L"De\u011fi\u015fiklikleri uygulamak i\u00e7in Kaydet'e bas\u0131n.");
+}
+
+static CNIFPetFilterWnd* GetFilterWindow()
+{
+    CGWnd* wnd=g_pCGInterface ? g_pCGInterface->GetChildById(CNIFMacroWnd::FILTER_WINDOW_ID) : NULL;
+    return wnd && wnd->IsKindOf(&petFilterClass) ? static_cast<CNIFPetFilterWnd*>(wnd) : NULL;
+}
+
+bool CNIFMacroWnd::ClosePetFilter()
+{
+    CNIFPetFilterWnd* wnd=GetFilterWindow();
+    if (!wnd || !wnd->IsVisible()) return false;
+    wnd->CloseWindow();
+    return true;
+}
+
+void CNIFMacroWnd::RefreshFilterSwitch()
+{
+    CNIFButton* button=static_cast<CNIFButton*>(GetChildById(MENU_FILTER_SWITCH));
+    if (!button) return;
+    const bool enabled=PetFilter::Active()!=NULL;
+    Skin(button,LString(enabled ? "interface\\macro\\macro_icon_item_on.ddj" :
+                                   "interface\\macro\\macro_icon_item_off.ddj"));
+    if (!button->m_currentPrimaryTexture)
+        Skin(button,LString(enabled ? "interface\\macro\\macro_icon_hunting_on.ddj" :
+                                       "interface\\macro\\macro_icon_hunting_off.ddj"));
+}
+
+void CNIFMacroWnd::OnPetFilter()
+{
+    if (!g_pCGInterface || !g_pLocalPlayer) return;
+    LoadPetFilter();
+    CNIFPetFilterWnd* wnd=GetFilterWindow();
+    if (GetMessageSenderControlId()==MENU_FILTER_SWITCH)
+    {
+        PetFilter::Settings data=filterSettings;
+        data.enabled=!data.enabled;
+        if (!SavePetFilter(data))
+        {
+            g_pCGInterface->ShowSystemMessageColorFormat(255,0xFFDBC99B,1,L"Pet Filter kaydedilemedi.");
+            return;
+        }
+        RefreshFilterSwitch();
+        if (wnd && wnd->IsVisible()) wnd->UpdateSwitch();
+        return;
+    }
+    if (!wnd)
+    {
+        if (g_pCGInterface->GetChildById(FILTER_WINDOW_ID)) return;
+        const SDisplayConfig* display=GetCurrentDisplayConfig();
+        int x=(display->nScreenWidth-CNIFPetFilterWnd::WIDTH)/2;
+        int y=(display->nScreenHeight-CNIFPetFilterWnd::HEIGHT)/2;
+        RECT r={x>0 ? x : 0,y>0 ? y : 0,CNIFPetFilterWnd::WIDTH,CNIFPetFilterWnd::HEIGHT};
+        wnd=static_cast<CNIFPetFilterWnd*>(CGWnd::CreateWnd(g_pCGInterface,&petFilterClass,&r,FILTER_WINDOW_ID,0));
+    }
+    if (wnd)
+    {
+        if (wnd->IsVisible() && wnd->owner==filterOwner) wnd->RequestTailReorder();
+        else wnd->ShowSettings();
+    }
+}
+
+
 BEGIN_MSGMAP(CNIFMacroWnd, CNIFMainFrame)
+    MSGMAP_ENTRY(0x1,0x0,MENU_FILTER_SWITCH,MENU_FILTER_OPTIONS,MSGSIG_V,CNIFMacroWnd::OnPetFilter)
     MSGMAP_ENTRY(0x1, 0x0, HUNT_GENERAL, MAP_PLUS, MSGSIG_V, CNIFMacroWnd::OnHuntMapAction)
     MSGMAP_ENTRY(0x1, 0x0, POTION_TAB, PET_TAB, MSGSIG_V, CNIFMacroWnd::OnPotionTab)
     MSGMAP_ENTRY(0x2, 0x806C, POTION_SLIDER, POTION_SLIDER+1, MSGSIG_V_MESSAGE_HWND, CNIFMacroWnd::OnPotionThreshold)
@@ -1083,8 +1396,10 @@ char CNIFMacroWnd::OnCreate(int nParam)
     const bool hasAnchor = settings.Rect(240, 95, anchor);
     if (hasMenu && hasAnchor)
     {
-        if (!menu.Rect(0, 90, m_menuRoot) || !settings.Rect(0, 240, m_settingsRoot) ||
-            !OuterFrame(this, MENU_OUTER, m_menuRoot) || !OuterFrame(this, SETTINGS_OUTER, m_settingsRoot))
+        if (!menu.Rect(0, 90, m_menuRoot) || !settings.Rect(0, 240, m_settingsRoot))
+            return 0;
+        m_menuRoot.bottom+=FILTER_ROW_HEIGHT;
+        if (!OuterFrame(this, MENU_OUTER, m_menuRoot) || !OuterFrame(this, SETTINGS_OUTER, m_settingsRoot))
             return 0;
         if (!menu.CreateSurface(this, 90, 3, MENU_TILE) ||
             !menu.CreateSurface(this, 90, 2, MENU_FRAME) ||
@@ -1093,6 +1408,14 @@ char CNIFMacroWnd::OnCreate(int nParam)
             !settings.CreateSurface(this, 240, 9, DESCRIPTION_FRAME) ||
             !settings.CreateSurface(this, 95, 12, POTION_FRAME))
             return 0;
+        for (int id=MENU_TILE;id<=MENU_FRAME;++id)
+        {
+            CNIFWnd* surface=static_cast<CNIFWnd*>(GetChildById(id));
+            RECT r;
+            surface->GetRect(&r);
+            surface->SetExtent(r.right,r.bottom+FILTER_ROW_HEIGHT);
+            surface->RebuildGeometry();
+        }
         if (hasSkills && (!skills.CreateSurface(this, 215, 242, SKILL_FRAME, anchor.left, anchor.top) ||
             !skills.CreateSurface(this, 215, 32, LEARNED_FRAME, anchor.left, anchor.top) ||
             !skills.CreateSurface(this, 215, 33, ORDER_FRAME, anchor.left, anchor.top)))
@@ -1206,7 +1529,7 @@ char CNIFMacroWnd::OnCreate(int nParam)
     m_pRange->SetSelection(DEFAULT_RANGE_TENS-1);
     RECT options[3], labels[3], tabs[3], huntSwitch, actions[2];
     if (hasMenu && hasAnchor &&
-        menu.Rect(0, 90, m_menuRoot) && settings.Rect(0, 240, m_settingsRoot) &&
+        settings.Rect(0, 240, m_settingsRoot) &&
         menu.Rect(23, 10, huntSwitch) && settings.Rect(240, 3, actions[0]) &&
         settings.Rect(240, 4, actions[1]))
     {
@@ -1228,11 +1551,24 @@ char CNIFMacroWnd::OnCreate(int nParam)
                     return 0;
                 PlaceControl(static_cast<CNIFWnd*>(GetChildById(PAGE_POTION+i)), tabs[i], origin);
             }
-            const int switches[] = { MENU_POTION_SWITCH, MENU_SKILL_SWITCH, MENU_HUNT_SWITCH };
-            for (int k=0; k<3; ++k)
+            RECT filterBox,filterBg;
+            if (!menu.Rect(23,5,filterBox) || !menu.Rect(23,9,filterBg)) return 0;
+            filterBox.top+=FILTER_ROW_HEIGHT;
+            filterBg.top+=FILTER_ROW_HEIGHT;
+            huntSwitch.top+=FILTER_ROW_HEIGHT;
+            const int rowY=options[2].top+FILTER_ROW_HEIGHT;
+            if (!Picture(this,MENU_FILTER_BOX,filterBox,"interface\\macro\\macro_box.ddj") ||
+                !Picture(this,MENU_FILTER_BG,filterBg,"interface\\macro\\macro_iconbg.ddj") ||
+                !CreateLabel(this,MENU_FILTER_LABEL,labels[2].left,labels[2].top+FILTER_ROW_HEIGHT,
+                    labels[2].right,L"Pet Filter") ||
+                !CreateButton(this,MENU_FILTER_OPTIONS,options[2].left,rowY,options[2].right,
+                    MacroText(L"UIIT_OLDSRO_MACRO_OPTIONS",L"Ayarlar")))
+                return 0;
+            const int switches[] = { MENU_POTION_SWITCH, MENU_SKILL_SWITCH, MENU_HUNT_SWITCH, MENU_FILTER_SWITCH };
+            for (int k=0; k<int(_countof(switches)); ++k)
             {
-                RECT r;
-                if (!menu.Rect(21+k,10,r))
+                RECT r=huntSwitch;
+                if (switches[k]!=MENU_FILTER_SWITCH && !menu.Rect(21+k,10,r))
                     return 0;
                 CNIFButton* toggle = CreateButton(this,switches[k],r.left,r.top,r.right,L"");
                 if (!toggle)
@@ -1565,7 +1901,7 @@ char CNIFMacroWnd::OnCreate(int nParam)
             // Keep both sets of controls in the same message map while docking their frames.
             for (int id=PAGE_POTION; id<=LAST_WIDGET; ++id)
             {
-                if ((id>=MENU_POTION && id<=MENU_DRAG) || id==MENU_TILE || id==MENU_FRAME)
+                if ((id>=MENU_POTION && id<=MENU_FILTER_OPTIONS) || id==MENU_TILE || id==MENU_FRAME)
                     continue;
                 if (CGWnd* child = GetChildById(id))
                 {
@@ -1587,6 +1923,7 @@ bool CNIFMacroWnd::OpenSettings(bool show)
     CAutoPotion* pAutoPotion = g_pCGInterface ? g_pCGInterface->GetAutoPotionManager() : NULL;
     if (!m_bReady || !pAutoPotion)
         return false;
+    LoadPetFilter();
 
     if (!show)
         SetVisible(0);
@@ -1864,7 +2201,7 @@ void CNIFMacroWnd::ShowMenu()
     m_showMenu = true;
     for (int id=PAGE_POTION; id<=LAST_WIDGET; ++id)
         if (CGWnd* child=GetChildById(id))
-            child->SetVisible((id>=MENU_POTION && id<=MENU_DRAG) || id==MENU_TILE || id==MENU_FRAME);
+            child->SetVisible((id>=MENU_POTION && id<=MENU_FILTER_OPTIONS) || id==MENU_TILE || id==MENU_FRAME);
     RefreshMenuIcons();
     SetLayoutSize(m_menuRoot);
 }
@@ -1873,6 +2210,7 @@ void CNIFMacroWnd::RefreshMenuIcons()
 {
     if (!m_hasLayout || !g_pCGInterface || !g_pCGInterface->GetAutoPotionManager())
         return;
+    RefreshFilterSwitch();
     const bool enabled=!IsMacroPotionPaused();
     const int ids[]={MENU_POTION_SWITCH,MENU_SKILL_SWITCH,MENU_HUNT_SWITCH};
     const char* names[]={"potion","skill","hunting"};
@@ -2170,7 +2508,8 @@ void CNIFMacroWnd::UpdateHuntMap()
     {
         CICharactor* mob=CONTAINING_RECORD(link,CICharactor,m_charLink);
         if (mob->m_wRegionId!=region || !(mob->m_wActiveStates&STATE_ALIVE) ||
-            !mob->IsKindOf(&g_CICMonsterRuntimeClass) || !mob->CanDisplay())
+            !mob->IsKindOf(&g_CICMonsterRuntimeClass) || !static_cast<CICMonster*>(mob)->IsHuntMonster() ||
+            !mob->CanDisplay())
             continue;
         map->mobs[map->count].x=mob->m_vLocalPos.x;
         map->mobs[map->count++].z=mob->m_vLocalPos.z;
@@ -2253,7 +2592,7 @@ void CNIFMacroWnd::SelectPage(int nPage)
         m_showMenu=false;
         const bool docked=m_settingsRoot.right>700;
         GetChildById(SETTINGS_DRAG)->SetVisible(1);
-        for (int id=MENU_POTION;id<=MENU_DRAG;++id)
+        for (int id=MENU_POTION;id<=MENU_FILTER_OPTIONS;++id)
             if (CGWnd* child=GetChildById(id))
                 child->SetVisible(docked);
         for (int id=PAGE_POTION;id<=PAGE_HUNTING;++id)
@@ -3079,13 +3418,15 @@ bool CNIFMacroWnd::ProcessPickup()
     if (!HuntEnabled(PICKUP) || !g_pCGInterface->GetMainPopup())
         return false;
     CIFInventory* bag = g_pCGInterface->GetMainPopup()->GetInventory();
-    if (!bag || !bag->CountEmptySlots())
+    const PetFilter::Settings* filter=PetFilter::Active();
+    if (!bag || bag->CountEmptySlots()<=int(filter ? filter->rule[PetFilter::RESERVE] : 0))
         return false;
     const DWORD now = GetTickCount();
     const DWORD skip = now - m_pickupTime < 10000 ? m_lastPickup : 0;
     const DWORD id = FindHuntItem(m_wHuntingRegion, m_vHuntingCenter, m_fHuntingRange, skip);
     if (!id || !RequestGroundPickup(id))
         return false;
+    if (filter) PetFilter::NoteCharacterRequest(id);
     m_lastPickup = id;
     m_pickupTime = now;
     SetMacroStatus(PAGE_HUNTING,MacroText(L"UIIT_OLDSRO_MACRO_ESYA_TOPLANIYOR", L"E\u015fya toplan\u0131yor."));
@@ -3333,6 +3674,11 @@ void CNIFMacroWnd::HidePanel()
 
 char CNIFMacroWnd::CloseWindow()
 {
+    ClosePetFilter();
+    filterOwner=0;
+    filterName[0]=0;
+    filterSettings.Reset();
+    PetFilter::Install(0,filterSettings);
     HidePanel();
     m_applyingReply=true;
     StopMacro(L"");

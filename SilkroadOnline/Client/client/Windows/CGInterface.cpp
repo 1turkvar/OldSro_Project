@@ -3811,6 +3811,8 @@ void CGInterface::HandleEscape()
         ToggleEnchantWnd(0);
         return;
     }
+    if (CNIFMacroWnd::ClosePetFilter())
+        return;
     CGWnd* pMacro = GetChildById(WND_MACRO);
     if ( pMacro && pMacro->IsKindOf(&g_CNIFMacroWndRuntimeClass) && pMacro->IsVisible() )
     {

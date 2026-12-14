@@ -87,6 +87,7 @@ public:
     static unsigned FindHuntingTargets(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange,
                                        const DWORD* skippedTargets, unsigned skippedCount,
                                        CICMonster** candidates, int filter, float chase);
+    bool IsHuntMonster() const;
     bool IsHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange, float chase);
 
     // 0x9D3470: dress a trader-job monster (thief / hunter record type) as a random Chinese or European

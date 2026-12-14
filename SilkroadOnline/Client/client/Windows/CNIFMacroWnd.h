@@ -37,6 +37,10 @@ public:
     void HidePanel();
     void ShowMenu();
     void OnMenuAction();
+    enum { FILTER_WINDOW_ID=0x7A13 };
+    void OnPetFilter();
+    static bool ClosePetFilter();
+    void RefreshFilterSwitch();
     void OnSavePage();
     void OnHuntMapAction();
     void MarkHuntPoint(WORD region,float x,float z);

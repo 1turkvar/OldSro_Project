@@ -1,4 +1,5 @@
 #include "CDropItemManager.h"
+#include "PetFilter.h"
 #include "CCOSDataMgr.h"        // CCOSDataMgr, SCOSInfo (real COS record and its named fields)
 #include "CICPlayer.h"          // g_pLocalPlayer (the local character)
 #include "CCharacterDependentData.h"  // g_charDependentData (the local party)
@@ -141,6 +142,8 @@ void CDropItemManager::UpdateItemTimers(int nDtMs)
 bool CDropItemManager::FindNearestPickupItem(BYTE byPickupMask, WORD wRegion, const float* pPos,
                                              DWORD* pdwOutGid)
 {
+    const PetFilter::Settings* filter=PetFilter::Active();
+    int bestRank=2;
     double fBest = -1.0;   // quirk: sentinel; the "closer" test is (fBest > dist) || (fBest < 0.0)
     DWORD  dwBestGid = 0;
     bool   bFound = false;
@@ -170,8 +173,11 @@ bool CDropItemManager::FindNearestPickupItem(BYTE byPickupMask, WORD wRegion, co
         if (fDist >= 250000.0)       // 500-unit pickup radius, squared
             continue;
 
-        if (fBest > fDist || fBest < 0.0)
+        const CIItem* item=pObj && pObj->IsKindOf(&g_CIItemRuntimeClass) ? static_cast<CIItem*>(pObj) : NULL;
+        const int rank=filter ? PetFilter::Evaluate(*filter,PetFilter::PET,item,fDist) : 0;
+        if (rank>=0 && (rank<bestRank || (rank==bestRank && (fBest>fDist || fBest<0.0))))
         {
+            bestRank=rank;
             fBest = fDist;
             dwBestGid = it->first;
             bFound = true;
