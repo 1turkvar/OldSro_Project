@@ -2968,6 +2968,12 @@ INT_PTR SkillData_ParseParams(CSkillData* pSkill)
                 pPos += 3;
             }
         }
+        else if (dwCode == 'tmc')
+        {
+            // Target max/mob count flag (iSRO-R Summon Flowers, 0x00746D63 = 7630179, 2 DWORDs).
+            nCount += 2;
+            pPos += 2;
+        }
         else if (dwCode == 'ssou')
         {
             // The parse ends at the sound parameter.

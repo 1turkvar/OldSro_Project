@@ -1,3 +1,4 @@
+#include "ClientLog.h"
 #include "Data/CRefPricePolicyOfItem.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
@@ -27,15 +28,25 @@ SRefPricePolicyOfItem* CRefPricePolicyOfItem::GetData()
 }
 
 // 0x981BA0
-int CRefPricePolicyOfItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
+int CRefPricePolicyOfItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
+        const char* path, DWORD row, bool& valid)
 {
+    valid = false;
     LWString strToken;
 
     m_Data.nID = pLine->ReadInt(NULL, true);
 
     pLine->ReadToken(&strToken, pSeparators, true, false);
-    // BUG(CL-SHOP-NULLDEREF): package lookup result dereferenced without a null check.
-    m_Data.nPackageID = g_GlobalDataManager.FindPackageByName(strToken)->GetData()->nID;
+    {
+        CRefPackageItemData* ref = g_GlobalDataManager.FindPackageByName(strToken);
+        if (!ref)
+        {
+            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefPackageItem key=%ls",
+                            path, row, strToken.c_str());
+            return 0;
+        }
+        m_Data.nPackageID = ref->GetData()->nID;
+    }
 
     m_Data.nPaymentDevice = pLine->ReadInt(NULL, true);
     // quirk: the previous cost is a 32-bit ReadInt sign-extended into the __int64; only the cost
@@ -51,5 +62,6 @@ int CRefPricePolicyOfItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pS
         pLine->ReadToken(&strToken, pSeparators, true, false);
     }
 
+    valid = true;
     return m_Data.nPackageID;
 }

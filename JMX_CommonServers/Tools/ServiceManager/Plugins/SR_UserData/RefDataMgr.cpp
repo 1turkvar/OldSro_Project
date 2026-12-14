@@ -15,8 +15,6 @@ CRefDataMgr* g_pRefDataMgr = NULL;  // 0x100BF39C
 // 0x10029200 RefSkillMastery, 0x10029340 RefQuest, 0x10029480 RefMagicOption,
 // 0x100295C0 RefMagicOptAssign, 0x10029730 RefLevelExpOffset, 0x10029860 RefSiegeFortress,
 // 0x10029AE0 RefServerEventID, 0x100322A0 RefObjItem, 0x100323E0 RefObjChar, 0x10032540 RefSkill.
-// BUG(SMCUD-055): the record of a row that cannot be read, and the record of an ID already in
-// the map, are not deleted.
 template <class T>
 bool LoadRefData(const char* pszFile, CRefDataMap<T>& mapData)
 {
@@ -31,11 +29,13 @@ bool LoadRefData(const char* pszFile, CRefDataMap<T>& mapData)
         T* pData = new T;
         if (!pData->Parse(parser))
         {
+            delete pData;
             if (!BSAssertDialog(894, SR_GAMEREFDATA_H, "false"))
                 DebugBreak();
             return false;
         }
-        mapData.insert(typename CRefDataMap<T>::value_type(pData->GetRefDataKey(), pData));
+        if (!mapData.insert(typename CRefDataMap<T>::value_type(pData->GetRefDataKey(), pData)).second)
+            delete pData;
     }
     return true;
 }
@@ -43,17 +43,11 @@ bool LoadRefData(const char* pszFile, CRefDataMap<T>& mapData)
 // An index file (ItemData.txt, CharacterData.txt, SkillData.txt) whose rows are the names of the
 // part files, in the index's folder. The instances: 0x100310D0 RefObjItem, 0x100313A0 RefObjChar,
 // 0x10031670 RefSkill.
-// BUG(SMCUD-055): the parser is not deleted when the index cannot be read.
 template <class T>
 bool LoadRefDataIndex(std::string strFile, CRefDataMap<T>& mapData)
 {
-    CRefDataParser* pParser = new CRefDataParser;
-    if (!pParser)
-    {
-        SMLog(SM_LOG_FATAL, "^2pParser is NULL");
-        return false;
-    }
-    if (!pParser->Open(strFile.c_str()))
+    CRefDataParser parser;
+    if (!parser.Open(strFile.c_str()))
     {
         SMLog(SM_LOG_FATAL, "^2failed to load %s", strFile.c_str());
         return false;
@@ -66,9 +60,9 @@ bool LoadRefDataIndex(std::string strFile, CRefDataMap<T>& mapData)
         SMLog(SM_LOG_FATAL, "2failed to load %s", strFile.c_str());
         return false;
     }
-    while (pParser->IsValid())
+    while (parser.IsValid())
     {
-        const char* pszPart = pParser->ReadString(bFound);
+        const char* pszPart = parser.ReadString(bFound);
         if (!bFound)
             return false;
         strFile = strFolder;
@@ -79,7 +73,6 @@ bool LoadRefDataIndex(std::string strFile, CRefDataMap<T>& mapData)
             return false;
         }
     }
-    delete pParser;
     return true;
 }
 
@@ -241,6 +234,16 @@ bool CRefDataMgr::GetMagicOptionGroup(BYTE byRace, std::set<WORD>& setOption)
 // 0x10028820
 void CRefDataMgr::MakeMagicOptionGroup()
 {
+    m_mapMagicOptionGroup.clear();
+    typedef std::multimap<std::string, WORD> OptionIndex;
+    OptionIndex active;
+    for (CRefDataMap<RefMagicOption>::iterator it = m_mapMagicOption.begin();
+         it != m_mapMagicOption.end(); ++it)
+    {
+        RefMagicOption* opt = it->second;
+        if (opt->m_byService == 1 && opt->m_dwID <= 0xFFFF)
+            active.insert(OptionIndex::value_type(opt->m_strMOptName128, (WORD)opt->m_dwID));
+    }
     for (CRefDataMap<RefMagicOptAssign>::iterator itAssign = m_mapMagicOptAssign.begin();
          itAssign != m_mapMagicOptAssign.end(); ++itAssign)
     {
@@ -257,17 +260,11 @@ void CRefDataMgr::MakeMagicOptionGroup()
         for (int i = 0; i < 25; ++i)
         {
             const std::string& strOption = pAssign->m_astrAvailMOpt[i];
-            // The end mark can only match an empty name, so the 25 names are always walked.
-            if (strOption.empty() && strOption == "xxx")
-                break;
-            // BUG(SMCUD-050): the name is never compared: every option in service goes into the
-            // race's set.
-            for (CRefDataMap<RefMagicOption>::iterator itOption = m_mapMagicOption.begin();
-                 itOption != m_mapMagicOption.end(); ++itOption)
-            {
-                if (itOption->second->m_byService == 1)
-                    setOption.insert((WORD)itOption->second->m_dwID);
-            }
+            if (strOption.empty() || strOption == "xxx")
+                continue;
+            std::pair<OptionIndex::iterator, OptionIndex::iterator> range = active.equal_range(strOption);
+            for (OptionIndex::iterator option = range.first; option != range.second; ++option)
+                setOption.insert(option->second);
         }
     }
 }

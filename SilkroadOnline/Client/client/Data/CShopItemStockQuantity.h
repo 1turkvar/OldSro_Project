@@ -37,7 +37,8 @@ public:
 
     // 0x986E20: id, a mapping code name (resolved to a group id), a package code name (resolved to
     // a package id) and a quantity. Returns the resolved group id (WORD).
-    WORD Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
+    WORD Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
+        const char* path, DWORD row, bool& valid);
 
 public:
     SShopItemStockQuantity m_Data;  // +04

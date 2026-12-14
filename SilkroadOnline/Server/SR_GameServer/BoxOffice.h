@@ -101,11 +101,13 @@ public:
     // cleared. 1 when posted; 0 without the world / layer (asserted), a start position or when
     // the post fails (the job back to its pool).
     virtual BYTE EnterInstance(CGObjChar* pChar, BYTE byActivated);         // 9
+    static bool HasRequiredParty(const sGameWorldCreateParam& param);
+    bool TryInit(const DWORD* pdwWorldKey, DWORD dwArg, const sGameWorldCreateParam* pParam);
     // CWicket::vf10 (0x601EB0): the JIDs of the wicket by its kind (+0x14): 1 none (the object
     // and a layer other than 1 asserted), 2 the object +0x10, 4 the members of the party +0x18,
     // 6 the parameter vector; 3 looks the guild +0x18 up, 8 tells the siege fortress manager
     // (OnDungeonCreated), 9 SpawnItemStruct; others assert. The count of the list; 0 when kind
-    // 9 fails.
+    // 9 fails, DWORD(-1) for a missing party.
     virtual DWORD CollectMembers();                                         // 10
     // CWicket::vf11 (0x602410): by the wicket's state (+0x1C): 1 / 4 every player of the list
     // enters (slot 9, flag: state 1); 2 / 3 the object +0x10 enters (slot 9, 1) and every other

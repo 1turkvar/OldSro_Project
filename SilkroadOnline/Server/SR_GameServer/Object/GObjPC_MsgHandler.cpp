@@ -1,3 +1,4 @@
+#include "SR_GameServer/ConsignmentMgr.h"
 #include "../../../GoriExchange.h"
 #include "SR_GameServer/Object/GObjPC_MsgHandler.h"
 #include "SR_GameServer/WorldContextController.h"
@@ -16,6 +17,7 @@
 #include "ServerCommon/GuildCommon.h"
 #include "ServerCommon/InstanceRecords.h"
 #include "ServerCommon/ShardDB.h"
+#include "SR_GameServer/ItemChest.h"
 #include "ServerCommon/GuildCommon.h"          // GUILD_WAR_REQUEST, GuildWarRequest_ReadFromMsg
 #include "SR_GameServer/AsyncQuery_CharDataLoader.h"          // CGObjPC::GetGuildID
 #include "SR_GameServer/FleaMarket.h"          // CGObjPC::NotifyIfBlocked
@@ -2582,6 +2584,7 @@ struct PC_MSG_TABLE_INIT
         PC_MSG_HANDLER(0x70D9, OnQuestReq5167D0);                        // 0x5167D0
         PC_MSG_HANDLER(0x70DB, OnQuestReqB0DB);                          // 0x516820
         PC_MSG_HANDLER(0x70EA, OnEventGuideReq);                         // 0x516870
+        PC_MSG_HANDLER(ItemChest::Request, OnItemChestReq);
         PC_MSG_HANDLER(0x70E1, OnTrijobJoinReq);                         // 0x5120F0
         PC_MSG_HANDLER(0x70E2, OnTrijobLeaveReq);                        // 0x5122B0
         PC_MSG_HANDLER(0x70E3, OnTrijobNickNameReq);                     // 0x512540
@@ -2589,6 +2592,7 @@ struct PC_MSG_TABLE_INIT
         PC_MSG_HANDLER(0x70E5, OnTrijobRewardReq);                       // 0x512E70
         PC_MSG_HANDLER(0x70E6, OnTrijobOldDataReq);                      // 0x513190
         PC_MSG_HANDLER(0x7118, OnGachaReq);                              // 0x511570
+        PC_MSG_HANDLER(Consignment::InvestRequest, OnConsignment);
         PC_MSG_HANDLER(Gori::Equipment, OnGoriReq);
         PC_MSG_HANDLER(Gori::Coupon, OnGoriReq);
         PC_MSG_HANDLER(0x7119, OnInteraction18Req);                      // 0x5115E0
@@ -2834,6 +2838,19 @@ void CGObjPC::StorageOperation(DWORD dwArg1)
 
     WORD wResult = 0;
     BYTE byOperation = update.m_byOperation;
+    GUID chestRequest;
+    bool toItemChest=false;
+    if (byOperation==0x18 && pMsg->GetUnreadSize())
+    {
+        if (pMsg->GetUnreadSize()!=ItemChest::PurchaseKeyBytes)
+        {
+            pMsg->SkipRemaining();
+            SendError(MSG_STORAGE_ACK,STORAGE_ERR_INVALID_OP);
+            return;
+        }
+        pMsg->ReadBytes(&chestRequest,sizeof(chestRequest));
+        toItemChest=true;
+    }
     if ((GetMotionState() == 15 || m_SkillBlock.m_pStoneBuff) && byOperation == 0
         && (update.m_bySrcSlot < STORAGE_FIRST_INV_SLOT
             || update.m_bySlot < STORAGE_FIRST_INV_SLOT))
@@ -2942,7 +2959,12 @@ void CGObjPC::StorageOperation(DWORD dwArg1)
         {
             update.m_pPC = this;
             update.m_pPC2 = this;
-            wResult = (this->*g_apfnPCStorageOp[update.m_byOperation])(&update);
+            if (toItemChest)
+            {
+                wResult=BuySilkmallToItemChest(&update,chestRequest);
+                if (wResult==1) return;
+            }
+            else wResult=(this->*g_apfnPCStorageOp[update.m_byOperation])(&update);
             if (!m_Inventory.CheckEquipsetIntegrity()
                 || !m_AvatarInventory.CheckAvatarsetIntegrity())
             {
@@ -5746,6 +5768,12 @@ void CGObjPC::OnQuestReq5167D0(CMsg* pMsg)
 
 // sub_516870 (__thiscall player): the bits of the QWORD go into QuestData1 of the player's
 // QEVENT_GUIDE quest (stored at once; 0xB0EA {1, the bits}); without the quest {2, 0x5C01}.
+void CGObjPC::OnItemChestReq(CMsg* pMsg)
+{
+    if (pMsg->GetOpcode()==0x7550) ItemChest::RollBook(this,pMsg);
+    else ItemChest::Handle(this,pMsg);
+}
+
 void CGObjPC::OnEventGuideReq(CMsg* pMsg)
 {
     unsigned __int64 nBits;

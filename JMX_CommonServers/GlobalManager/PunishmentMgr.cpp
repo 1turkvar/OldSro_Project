@@ -274,18 +274,17 @@ BYTE CPunishmentMgr::GetActive(DWORD dwJID, BYTE* pOut)
 void CPunishmentMgr::Tick()
 {
     FILETIME ftNow = Punishment_GetLocalFileTime();
-    for (PunishmentMap::iterator it = m_mapPunishment.begin(); it != m_mapPunishment.end(); ++it)
+    PunishmentMap::iterator it = m_mapPunishment.begin();
+    while (it != m_mapPunishment.end())
     {
-        _Punishment_Info_Internal* pInfo = it->second;
+        PunishmentMap::iterator current = it++;
+        _Punishment_Info_Internal* pInfo = current->second;
         if (pInfo->bActive == 1)
         {
             if (CompareFileTime(&pInfo->ftEnd, &ftNow) > 0)
                 continue;
             SendEnded(pInfo->dwJID, pInfo->byType);
-            // BUG(GM-015): the loop goes on from the erased node (its iterator is incremented
-            // after the erase).
-            PunishmentMap::iterator itErased = it;
-            m_mapPunishment.erase(itErased);
+            m_mapPunishment.erase(current);
             pInfo->Release();
         }
         else if (CompareFileTime(&pInfo->ftBegin, &ftNow) <= 0)

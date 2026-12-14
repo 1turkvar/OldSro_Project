@@ -1,3 +1,4 @@
+#include "ClientLog.h"
 #include "Data/CRefMappingShopWithTabData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
@@ -22,19 +23,38 @@ SRefMappingShopWithTabData* CRefMappingShopWithTabData::GetData()
 }
 
 // 0x980890
-int CRefMappingShopWithTabData::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
+int CRefMappingShopWithTabData::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
+        const char* path, DWORD row, bool& valid)
 {
+    valid = false;
     LWString strToken;
 
     m_Data.nID = pLine->ReadInt(NULL, true);
 
     pLine->ReadToken(&strToken, pSeparators, true, false);
-    // BUG(CL-SHOP-NULLDEREF): shop lookup result dereferenced without a null check.
-    m_Data.nShopID = g_GlobalDataManager.FindShopByName(strToken)->GetData()->nID;
+    {
+        CRefShopdata* ref = g_GlobalDataManager.FindShopByName(strToken);
+        if (!ref)
+        {
+            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefShop key=%ls",
+                            path, row, strToken.c_str());
+            return 0;
+        }
+        m_Data.nShopID = ref->GetData()->nID;
+    }
 
     pLine->ReadToken(&strToken, pSeparators, true, false);
-    // BUG(CL-SHOP-NULLDEREF): tab lookup result dereferenced without a null check.
-    m_Data.nTabID = g_GlobalDataManager.FindShopTabGroupByName(strToken)->GetData()->nID;
+    {
+        CRefShopTabGroupData* ref = g_GlobalDataManager.FindShopTabGroupByName(strToken);
+        if (!ref)
+        {
+            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefShopTabGroup key=%ls",
+                            path, row, strToken.c_str());
+            return 0;
+        }
+        m_Data.nTabID = ref->GetData()->nID;
+    }
 
+    valid = true;
     return m_Data.nShopID;
 }

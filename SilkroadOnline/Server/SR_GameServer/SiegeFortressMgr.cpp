@@ -1,3 +1,4 @@
+#include "SR_GameServer/ItemChest.h"
 #include "SR_GameServer/SiegeFortressCommon.h"
 #include "SR_GameServer/SiegeFortressMgr.h"
 
@@ -692,8 +693,11 @@ void CSiegeFortressMgr::GiveQuestItemToParty(CParty* pParty, CGObjPC* pPC, DWORD
         if (!pMemberPC || !SiegeQuest_IsMemberInRange(pMemberPC, pPC))
             continue;
         DWORD dwResult = 1;     // AddItem_EXT's result (its low WORD is tested)
-        pMemberPC->AddItem_EXT(0, pRef->CodeName128.c_str(), dwCount, &dwResult, 6, 0, 0, 0, 0,
-                               1, 0, 0);
+        if (ItemChest::Event((CGObjPC*)pMemberPC, pRef->CodeName128.c_str(), dwCount, 6))
+            dwResult=1;
+        else
+            pMemberPC->AddItem_EXT(0, pRef->CodeName128.c_str(), dwCount, &dwResult, 6, 0, 0, 0, 0,
+                                   1, 0, 0);
         BYTE byOperation;
         if ((WORD)dwResult == 1)
         {
@@ -826,8 +830,11 @@ void CSiegeFortressMgr::OnQuestKill(DWORD dwFortressID, CGObjChar* pAttacker, CG
                     return;
                 }
                 DWORD dwResult = 1;     // AddItem_EXT's result (its low WORD is tested)
-                pPC->AddItem_EXT(0, pRef->CodeName128.c_str(), pReward->RewardValue, &dwResult,
-                                 6, 0, 0, 0, 0, 1, 0, 0);
+                if (ItemChest::Event((CGObjPC*)pPC, pRef->CodeName128.c_str(), pReward->RewardValue, 6))
+                    dwResult=1;
+                else
+                    pPC->AddItem_EXT(0, pRef->CodeName128.c_str(), pReward->RewardValue, &dwResult,
+                                     6, 0, 0, 0, 0, 1, 0, 0);
                 BYTE byOperation;
                 if ((WORD)dwResult == 1)
                 {

@@ -212,6 +212,8 @@ public:
     // 0x643E50: the simple layout as a text dialog: size cx x cy, the title from the text table key
     // strTitleKey, the text strText (if any) and the buttons byListButtons (LISTBUTTONS_*).
     void  ConfigureTextDialog(LWString strText, LWString strTitleKey, BYTE byListButtons, int cx, int cy);
+    // Official iSRO translucent-black Attendance/Event message box theme (event_sub_wnd_ + com_bg_tile_t + summer_button).
+    void  ApplyEventTheme();
     // 0x641F40: the insert-msg layout for one kind of input (INPUTBOX_*): prompt, edit limits and
     // positions; the tax / make-item kinds fill their own layouts' text lines.
     void  SetInputBoxLayout(BYTE byType);

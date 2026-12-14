@@ -470,6 +470,22 @@ void CGlobalManagerSlave::SetSilkHistoryParam(CMsg* pMsg)
         m_bSilkHistoryEnabled = TRUE;
 }
 
+// PollSilkHistory runs only on the singleton slave thread. Keep retries
+// separate from the last successful poll and the purchase cursor.
+namespace
+{
+    struct SilkRetry
+    {
+        unsigned __int64 next;
+        DWORD delay;
+        void Fail(unsigned __int64 now)
+        {
+            delay = !delay ? 5000 : (delay >= 30000 ? 60000 : delay * 2);
+            next = now + delay;
+        }
+    };
+}
+
 BOOL CGlobalManagerSlave::IsSilkHistoryDue()
 {
     LARGE_INTEGER* pliFrequency = GMSlave_GetPerfFrequency();
@@ -484,6 +500,10 @@ void CGlobalManagerSlave::PollSilkHistory()
 {
     if (!m_pMainProcess || !IsSilkHistoryDue() || !g_pSilkDBSession)
         return;
+    static SilkRetry retry = { 0, 0 };
+    if ((unsigned __int64)GMSlave_GetPerfCounterMs(GMSlave_GetPerfFrequency()) < retry.next)
+        return;
+    __int64 cursor = m_qwLastBuyNo;
     SILK_POLL_ROW row;
     memset(&row, 0, sizeof(row));
     CDBQuery query;
@@ -494,8 +514,6 @@ void CGlobalManagerSlave::PollSilkHistory()
     query.m_pBuffer = (BYTE*)&row;
     query.m_nRowSize = sizeof(row);
     query.m_nBufferSize = sizeof(row);
-    // BUG(GM-025): a failed query returns before m_qwLastSilkPoll is set; it is run again on
-    // the next pass of the loop.
     if (!m_qwLastSilkPoll)
     {
         char szQuery[0x2800] = { 0 };
@@ -505,30 +523,42 @@ void CGlobalManagerSlave::PollSilkHistory()
         {
             LogPrintf(0x2000000,
                       "You cannot support Silk History Function for User... (ErrCode:0xA8)");
+            retry.Fail(GMSlave_GetPerfCounterMs(GMSlave_GetPerfFrequency()));
             return;
         }
-        m_qwLastBuyNo = row.dwSilkReason0;
+        cursor = row.dwSilkReason0;
     }
     char szQuery[0x2800] = { 0 };
     strcpy_s(szQuery, sizeof(szQuery), s_szEncodedPollQuery);
     DecodeText(szQuery);
-    if (query.ExecuteFormat(szQuery, m_qwLastBuyNo, m_qwLastBuyNo, m_qwLastBuyNo, m_qwLastBuyNo)
+    if (query.ExecuteFormat(szQuery, cursor, cursor, cursor, cursor)
         < 0)
     {
         LogPrintf(0x2000000,
                   "You cannot support Silk History Function for User... (ErrCode:0x71)");
+        retry.Fail(GMSlave_GetPerfCounterMs(GMSlave_GetPerfFrequency()));
         return;
     }
     CMsg* pMsg = g_pBSNet->AllocMsg(FALSE);
     if (!pMsg)
+    {
+        retry.Fail(GMSlave_GetPerfCounterMs(GMSlave_GetPerfFrequency()));
         return;
+    }
     if (row.dwLastBuyNo)
-        m_qwLastBuyNo = row.dwLastBuyNo;
-    row.dwLastBuyNo = (DWORD)m_qwLastBuyNo;
+        cursor = row.dwLastBuyNo;
+    row.dwLastBuyNo = (DWORD)cursor;
     pMsg->SetOpcode(0x231B);
     pMsg->WriteBytes(&g_pSelfBody->byDivisionID, 1);
     pMsg->WriteBytes(&row, sizeof(row));
-    m_qwLastSilkPoll = GMSlave_GetPerfCounterMs(GMSlave_GetPerfFrequency());
     if (!RelayMsgToBody_6008(m_pMainProcess, pMsg, g_pSelfBody->wParentID, 0, 0, 0))
+    {
         LogPrintf(0x2000001, "RelayMsg Failed (%d) / %d", 346, 100);
+        retry.Fail(GMSlave_GetPerfCounterMs(GMSlave_GetPerfFrequency()));
+        return;
+    }
+    m_qwLastBuyNo = cursor;
+    m_qwLastSilkPoll = GMSlave_GetPerfCounterMs(GMSlave_GetPerfFrequency());
+    retry.next = 0;
+    retry.delay = 0;
 }

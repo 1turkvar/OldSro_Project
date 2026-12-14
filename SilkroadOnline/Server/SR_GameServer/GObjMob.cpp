@@ -1,3 +1,4 @@
+#include "SR_GameServer/ConsignmentMgr.h"
 #include "SR_GameServer/GObjMob.h"
 #include "SR_GameServer/GEventDaemon.h"        // CGEventDaemon::KillByName
 #include "SR_GameServer/EventDaemon_Action.h"  // CEDA_ObjSpawner
@@ -113,6 +114,7 @@ void CGObjMob::Reset()
     m_bySummonValue = 0;
     m_pLinkedMob = NULL;
     m_dw1D20 = 0;
+    m_dwSummonerGameID = 0;
     m_dwRandom = (DWORD)nRandom;
 }
 
@@ -154,7 +156,12 @@ BOOL CGObjMob::Initialize(DWORD dwWorldLayer, DWORD dwGameID, CInstanceObj* pRec
     InitParams();
     PostInitialize();
 
-    if (GetRefObjID() == g_dwAutoMobRefObjID)
+    if (IsSummonFlower())
+    {
+        m_dwSummonerGameID = reinterpret_cast<const CharData*>(dwArg5)->m_dw4C;
+        m_dwLifeTime = 600000;
+    }
+    else if (GetRefObjID() == g_dwAutoMobRefObjID)
         m_dwLifeTime = 60000;
     else if (IsThiefMonster())
         m_dwLifeTime = 20000;
@@ -399,8 +406,12 @@ void CGObjMob::OnDamageDealt(DWORD dwArg1, DWORD dwArg2, DWORD dwArg3)
 
 void CGObjMob::Update(float fElapsed)
 {
+    if (GetLifeState()==2 && (IsHunterMonster() || IsThiefMonster()))
+        Consignment::Died(this);
     CGObjNPC::Update(fElapsed);
-    if (m_dwLifeTime != 0xFFFFFFFF && GetLifeState() == 1)
+    // Job mobs normally expire 20 seconds after their last attack. A convoy
+    // remains under the route manager's control even after combat resets that timer.
+    if (m_dwLifeTime != 0xFFFFFFFF && GetLifeState() == 1 && !Consignment::IsConvoy(this))
     {
         DWORD dwElapsed = (DWORD)(__int64)(fElapsed * 1000.0);
         if (m_dwLifeTime > dwElapsed)
@@ -491,7 +502,10 @@ void CGObjMob::WriteToStream(CByteStream* pStream, int nMode)
             pStream->Write<DWORD>(0);
         }
     }
-    pStream->Write<BYTE>(m_byRarity);
+    // The two job mob layouts already carry a rarity byte and an avatar byte.
+    // Do not alter m_byRarity: AI and the reward formula use its original bits.
+    const BYTE role=(IsThiefMonster() || IsHunterMonster()) ? Consignment::Marker(this) : 0;
+    pStream->Write<BYTE>(role ? (BYTE)((m_byRarity & 15) | (role << 4)) : m_byRarity);
     if (IsThiefMonster() || IsHunterMonster())
         pStream->Write<BYTE>((BYTE)m_dwRandom);
 }

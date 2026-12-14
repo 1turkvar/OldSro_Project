@@ -131,7 +131,7 @@ int Quest::CQuestManager::Sub580150(DWORD dwArg1, DWORD dwArg2)
             return BSAssertFail();
         std::pair<Quest::CQuestManager::ValueMap::iterator, bool> result =
             map.insert(Quest::CQuestManager::ValueMap::value_type(dwArg1, dwArg2));
-        return (int)(INT_PTR)&result;
+        return (int)(INT_PTR)&result.first->second;
     }
     DWORD& dwValue = map[dwArg1];
     dwValue += dwArg2;

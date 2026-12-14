@@ -151,6 +151,15 @@ public:
     // sub_4C2740 (monster in esi; CGObjChar::vf306): the pair is broken when the monster dies.
     void BreakMobLink(int nArg1);
 
+    // Summon Flower (TypeID 1-2-1-8) helpers.
+    BOOL IsSummonFlower()
+    {
+        WORD wTypeID;
+        return (*GetTID(&wTypeID) >> 11) == 8;
+    }
+    DWORD GetSummonerGameID() const { return m_dwSummonerGameID; }
+    void SetSummonerGameID(DWORD dwID) { m_dwSummonerGameID = dwID; }
+
 public:
     BYTE                m_byRarity;             // +1CD8
     BYTE                m_pad1CD9[3];           // +1CD9
@@ -169,7 +178,7 @@ public:
     BYTE                m_pad1D1D[3];           // +1D1D
     DWORD               m_dw1D20;               // +1D20 0 after slot 0; the hive ID of the
                                                 //       nest (CGameWorld::SpawnObject)
-    DWORD               m_dw1D24;               // +1D24
+    DWORD               m_dwSummonerGameID;     // +1D24 summoner PC GameID (Summon Flower 1-2-1-8)
 
     // The pool of the monsters (0xCD34E0; dynamic initializer sub_4C27D0, exit destructor
     // sub_4C28A0): 500 per block, "CGObjMob" (sub_4C2A70).

@@ -1,3 +1,4 @@
+#include "SR_GameServer/ItemChest.h"
 #include "SR_GameServer/BattleArena.h"
 #include "SR_GameServer/BattleArenaInfoOccupy.h"
 #include "SR_GameServer/BattleArenaInfoPoint.h"
@@ -294,7 +295,7 @@ void CBattleArenaInfoFlag::Initialize()
     if (!pRefWorld)
     {
         LogPrintf(0x2000000, "Invalid RefGameWorld in Battle Arena %d!!", *pwWorld);
-        BSAssertFail();
+        return;
     }
     GameReferenceData_GetParamFloat("BATTLE_ARENA_REWARD_WIN", GetSingleton_CGameReferenceData(),
                                     pRefWorld + 0x34, &m_afRate[0]);
@@ -302,7 +303,7 @@ void CBattleArenaInfoFlag::Initialize()
                                     pRefWorld + 0x34, &m_afRate[1]);
     GameReferenceData_GetParamFloat("BATTLE_ARENA_REWARD_DRAW", GetSingleton_CGameReferenceData(),
                                     pRefWorld + 0x34, &m_afRate[2]);
-    int nDropRate;
+    int nDropRate = 0;
     GameReferenceData_GetParamInt("BATTLE_ARENA_TICKET_DROP_RATE",
                                   GetSingleton_CGameReferenceData(), pRefWorld + 0x34, &nDropRate);
     m_byTicketDropRate = (BYTE)nDropRate;
@@ -311,8 +312,9 @@ void CBattleArenaInfoFlag::Initialize()
             GetSingleton_CGameReferenceData(), *(const std::string*)(pRefWorld + 4));
     if (!pNPCs)
     {
-        LogPrintf(0x2000000, "No NPC Data in Battle Arena %s!!", *(const DWORD*)(pRefWorld + 4));
-        BSAssertFail();
+        LogPrintf(0x2000000, "No NPC Data in Battle Arena %s!!",
+                  ((const std::string*)(pRefWorld + 4))->c_str());
+        return;
     }
     for (std::vector<SBattleArenaNPCData>::const_iterator it = pNPCs->begin();
          it != pNPCs->end(); ++it)
@@ -1316,7 +1318,10 @@ void BattleArena_GiveReward(CGObj* pPC, CBattleArenaInfo* pArena, BYTE byResult,
 
     BYTE byLogged = byCoins;
     DWORD dwResult = 0;
-    pPC->AddItem_EXT(0, "ITEM_ETC_ARENA_COIN", byCoins, &dwResult, 1, 0, 0, 0, 0, 1, 0, 0);
+    if (ItemChest::Event((CGObjPC*)pPC, "ITEM_ETC_ARENA_COIN", byCoins, 3))
+        dwResult=1;
+    else
+        pPC->AddItem_EXT(0, "ITEM_ETC_ARENA_COIN", byCoins, &dwResult, 1, 0, 0, 0, 0, 1, 0, 0);
     if ((WORD)dwResult == 0x1807)
     {
         BattleArena_SendNotify(pPC, 0xF2);
@@ -1601,7 +1606,23 @@ void CBattleArenaManager::SetArenaLevel(CMsg* pMsg)
     LogPrintf(0, "BattleArena : Level Info %d, LV %d", awWorldLayer[0], byLevel);
     CBattleArenaInfo* pArena = FindArena(MAKELONG(awWorldLayer[0], awWorldLayer[1]));
     if (pArena)
+    {
+        if (pArena->Get32() == 1 || pArena->Get32() == 2)
+        {
+            const BYTE* world = (const BYTE*)pArena->GetGameWorldID();
+            if (!world || !GameReferenceData_FindAA4ByName(GetSingleton_CGameReferenceData(),
+                                                          *(const std::string*)(world + 4)))
+            {
+                LogPrintf(0x2000000, "Arena cancelled: world=%u layer=%u name=%s",
+                          (unsigned)awWorldLayer[0], (unsigned)awWorldLayer[1],
+                          world ? ((const std::string*)(world + 4))->c_str() : "<missing>");
+                m_hmArena.erase(MAKELONG(awWorldLayer[0], awWorldLayer[1]));
+                delete pArena;
+                return;
+            }
+        }
         pArena->SetTeamAndInitialize(byLevel);
+    }
     else
         BSAssertFail();
 }

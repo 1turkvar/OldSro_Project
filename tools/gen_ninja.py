@@ -74,6 +74,7 @@ class Builder:
     """What targets.py calls: compilers, libraries, links, commands and aliases."""
 
     def __init__(self):
+        self.safety = None
         self.out = None
         self.edges = {}      # output (lower case) -> edge dict
         self.order = []      # outputs in the order they were added
@@ -93,6 +94,13 @@ class Builder:
 
     def compiler(self, flags, obj, folders=None):
         flags = list(flags)
+        if self.safety:
+            # Also covers the C-only dxguid edge. Keep the production CRT and STL ABI.
+            flags = [f for f in flags if f not in ('/O2', '/W3', '/GS')]
+            flags += ['/Od', '/RTC1', '/GS', '/W4', '/DSRO_MEMORY_CHECKS=1',
+                      '/D_CRT_SECURE_CPP_OVERLOAD_STANDARD_NAMES=1']
+            if self.safety == 'strict':
+                flags += ['/we4172', '/we4700', '/we4715', '/we4789']
 
         def compile_(sources):
             objs = []
@@ -156,6 +164,7 @@ def describe(macros):
     mod = load_targets()
     opts, changed = resolve_options(mod, macros)
     b = Builder()
+    b.safety = opts.SAFETY
     mod.describe(b, opts)
     if not b.out:
         fail('targets.py sets no b.out')
@@ -332,7 +341,7 @@ def build(args):
         generate(macros)
     rc = subprocess.call([os.path.join(ROOT, NINJA), '-f', manifest] + (targets or ['all']),
                          cwd=ROOT)
-    if rc == 0:
+    if rc == 0 and not b.safety:
         sync_binout(b.out)
     return rc
 

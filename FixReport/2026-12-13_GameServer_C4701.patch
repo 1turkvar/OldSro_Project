@@ -1,0 +1,139 @@
+diff --git a/SilkroadOnline/Server/SR_GameServer/AsyncJobMgr.cpp b/SilkroadOnline/Server/SR_GameServer/AsyncJobMgr.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/AsyncJobMgr.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/AsyncJobMgr.cpp
+@@ -184,7 +184,7 @@
+         }
+         WORD wRegion = 0;
+         WORD wWorld = 0;
+-        Vector3 vPos;
++        Vector3 vPos = { 0.0f, 0.0f, 0.0f };
+         switch (m_nTarget)
+         {
+         case AJ_TARGET_TOWN:
+diff --git a/SilkroadOnline/Server/SR_GameServer/AsyncQuery_Storage.cpp b/SilkroadOnline/Server/SR_GameServer/AsyncQuery_Storage.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/AsyncQuery_Storage.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/AsyncQuery_Storage.cpp
+@@ -487,7 +487,7 @@
+     CGame::FindObjectByID(m_dwOwnerID);
+     DWORD dwJID = GObj_Cast(pPC)->GetJID();
+ 
+-    BOOL bResult;
++    BOOL bResult = FALSE;
+     switch (m_Update.m_byOperation)
+     {
+     case 0:
+diff --git a/SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp b/SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp
+@@ -790,22 +790,16 @@
+ {
+     GOBJ_PLACE home;
+     float fRadius;
+-    bool bNest = false;
+-    if (!m_pOwner->IsSiegeObjectType1() && !m_pOwner->IsSiegeObjectType4())
+-    {
+-        if (m_pNest)
+-        {
+-            home = m_pNest->m_Place;
+-            fRadius = (float)(double)(int)m_pNest->m_pRef->Radius;
+-            bNest = true;
+-        }
+-        else if ((int)m_pRef->dw84 <= 0)
+-        {
++    const bool siege = m_pOwner->IsSiegeObjectType1() || m_pOwner->IsSiegeObjectType4();
++    if (!siege && m_pNest)
++    {
++        home = m_pNest->m_Place;
++        fRadius = (float)(double)(int)m_pNest->m_pRef->Radius;
++    }
++    else
++    {
++        if (!siege && (int)m_pRef->dw84 <= 0)
+             return true;
+-        }
+-    }
+-    if (!bNest)
+-    {
+         fRadius = m_fHomeRadius;
+         home = m_HomePlace;
+     }
+diff --git a/SilkroadOnline/Server/SR_GameServer/GObjPC_QuestManager.cpp b/SilkroadOnline/Server/SR_GameServer/GObjPC_QuestManager.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/GObjPC_QuestManager.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/GObjPC_QuestManager.cpp
+@@ -575,6 +575,7 @@
+     {
+         int nDays = nHours / 24;
+         const DWORD dwHourBits = (((DWORD)nHours + 8u * (DWORD)nDays) << 15) & 0xF8000;
++        nEax = (BOOL)dwHourBits;
+         pData->m_dwTimeLimit = dwHourBits |
+                                (((nDays & 0x1F) | (((int)dwArg3 & 0x3F) << 10)) << 10);
+     }
+diff --git a/SilkroadOnline/Server/SR_GameServer/Quest/QuestScriptUtil.h b/SilkroadOnline/Server/SR_GameServer/Quest/QuestScriptUtil.h
+--- a/SilkroadOnline/Server/SR_GameServer/Quest/QuestScriptUtil.h
++++ b/SilkroadOnline/Server/SR_GameServer/Quest/QuestScriptUtil.h
+@@ -474,10 +474,11 @@
+             (!InquireItem(pMember, pszItem, 2, (DWORD)-1) ||
+              (pszItem2 && !InquireItem(pMember, pszItem2, 2, (DWORD)-1))))
+             continue;
+-        GOBJ_PLACE placeLeader;
+-        GOBJ_PLACE placeMember;
++        bool sameRegion = true;
+         if (bSameRegion)
+         {
++            GOBJ_PLACE placeLeader;
++            GOBJ_PLACE placeMember;
+             // w0A is a stack value in the binary (0 here).
+             placeLeader.dw00 = 0;
+             placeLeader.dw04 = 0;
+@@ -487,13 +488,14 @@
+             placeMember = placeLeader;
+             pQuest->GetObjPlace(pLeader, &placeLeader);
+             pQuest->GetObjPlace(pMember, &placeMember);
++            sameRegion = ((placeLeader.wRegionID ^ placeMember.wRegionID) & 0x7FFF) == 0;
+         }
+         GOBJ_POSITION posMember;
+         GOBJ_POSITION posLeader;
+         WORD wMemberWorld = pMember->GetWorldID(&posMember)->wGameWorldID;
+         if (pLeader->GetWorldID(&posLeader)->wGameWorldID != wMemberWorld)
+             continue;
+-        if (bSameRegion && ((placeLeader.wRegionID ^ placeMember.wRegionID) & 0x7FFF) != 0)
++        if (!sameRegion)
+             continue;
+         if (!bDataFirst)
+             pData = GetQuestData<sBasicQuestData>(pMember, pQuest->m_dwID);
+diff --git a/JMX_Library/NavMesh_new/RTNavMeshDungeon.cpp b/JMX_Library/NavMesh_new/RTNavMeshDungeon.cpp
+--- a/JMX_Library/NavMesh_new/RTNavMeshDungeon.cpp
++++ b/JMX_Library/NavMesh_new/RTNavMeshDungeon.cpp
+@@ -1065,9 +1065,8 @@
+     TransformPoint(&cur.pos, &pCur->pos, &pBlock->m_matInvWorld);
+     TransformPoint(&pNew->pos, &pNew->pos, &pBlock->m_matInvWorld);
+     pNew->dw04 = pCur->dw04;
+-    Vector3 vSaved;     // set (and read) only with flag bit 0 of the manager
+-    if (rm.m_dwFlags & 1)
+-        vSaved = pNew->pos;
++    // ResolveMove and ClipMove may change the target before the flag is tested.
++    const Vector3 vSaved = pNew->pos;
+ 
+     DWORD dwResult = pBlock->m_pNMO->ResolveMove(nArg1, nArg2, &cur, pNew, pCtx);
+     if (dwResult & 0x10000000)
+diff --git a/JMX_Library/NavMesh_new/RTNavMeshObj.cpp b/JMX_Library/NavMesh_new/RTNavMeshObj.cpp
+--- a/JMX_Library/NavMesh_new/RTNavMeshObj.cpp
++++ b/JMX_Library/NavMesh_new/RTNavMeshObj.cpp
+@@ -1066,7 +1066,7 @@
+ 
+     SNavBuildRecord3C* pBest = NULL;
+     float fBest = 0.0f;
+-    Point2D ptBest;
++    Point2D ptBest = { pTo->x, pTo->z };
+     Line2D segment;
+     segment.p0.x = pTo->x;
+     segment.p0.z = pTo->z;
+@@ -2067,7 +2067,7 @@
+     Line2D line;
+     line.p0 = *pFrom;
+     line.p1 = *pTo;
+-    Point2D ptCross;
++    Point2D ptCross = line.p1;
+     SNavBuildRecord3C* pEdge = NULL;
+     int i;
+     for (i = 0; i < 3; ++i)

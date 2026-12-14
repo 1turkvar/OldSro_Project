@@ -376,8 +376,7 @@ BYTE AQ_DB_LoadCharTrainingCamp(CDBRecordList* pMembers, CDBRecordList* pBuffs,
     }
     if (!pBuffTable->SelectWhere(szClause, 4, pBuffs, 1))
     {
-        // BUG(SM-309): the buff records go back through the member table.
-        CDBObjectList_DetachAndClear(pBuffs, pMemberTable);
+        CDBObjectList_DetachAndClear(pBuffs, pBuffTable);
         LogPrintf(0, "There are no member buff status in this user camp. ( char name : %s)",
                   strCharName.c_str());
     }

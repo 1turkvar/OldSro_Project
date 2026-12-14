@@ -1,4 +1,5 @@
 #include "SR_GameServer/MainProcess.h"
+#include "SR_GameServer/ItemChest.h"
 #include "SR_GameServer/EventArg.h"             // CGameWorldMgr
 #include "SR_GameServer/SiegeFortressMgr.h"
 
@@ -499,6 +500,12 @@ void CMainProcess::OnReadyToPlay(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
             if (GetSingleton_CGame()->EnterWorld(pEntry))
             {
                 wResult = GS_LOGIN_OK;
+                CGObjPC* entered=CGame::FindPCByJID(dwJID);
+                if (entered)
+                {
+                    ItemChest::RollBook(entered,NULL);
+                    ItemChest::Handle(entered,NULL);
+                }
             }
             else
             {

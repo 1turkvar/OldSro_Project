@@ -170,7 +170,7 @@ AQ_ServerEventLog::AQ_ServerEventLog()
 void AQ_ServerEventLog::ReleaseId()
 {
     AQ_Base::ReleaseId();
-    // BUG(SM-315): m_strDesc is not cleared; the next request appends to it.
+    m_strDesc.clear();
     m_strQuery.clear();
 }
 
@@ -235,6 +235,7 @@ void AQ_ServerEventLog::BuildLogTypeFilter(std::string* pstrFilter)
 
 void AQ_ServerEventLog::BuildDescription()
 {
+    m_strDesc.clear();
     m_strDesc.append(" [ServerEvent]", 0xE);
     switch (m_byLogType)
     {

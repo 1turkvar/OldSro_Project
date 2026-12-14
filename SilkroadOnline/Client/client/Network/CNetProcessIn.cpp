@@ -3,6 +3,10 @@
 #include "CGame.h"                      // BeginNetRequest / SendNetMessage
 #include "CGInterface.h"                // g_pCGInterface
 #include "CNIFMacroWnd.h"
+#include "CIFItemChest.h"
+#include "CIFRollBook.h"
+#include "CGInterface.h"
+#include "MsgStreamBuffer.h"
 #include "CGWnd.h"                      // SetDragWindow
 #include "CPSMission.h"                 // g_pGameProcess
 #include "BSLib/BSDebug.h"              // BSDebugOutput
@@ -22,6 +26,8 @@ namespace
     const SPacketHandlerEntry kPacketHandlers[] =
     {
         { SroMacro::Answer, &CNetProcessIn::OnMacroResponse },
+        { 0xB550, &CNetProcessIn::OnRollBookAck },
+        { ItemChest::Answer, &CNetProcessIn::OnItemChestResponse },
         { 0x3027, &CNetProcessIn::OnLocalTime },
         { 0x3809, &CNetProcessIn::OnWeather },
         { 0x3055, &CNetProcessIn::OnResetClient },
@@ -242,7 +248,7 @@ namespace
         { 0xB05E, &CNetProcessIn::OnFortressAnswer },
         { 0x3078, &CNetProcessIn::OnItemRemainTime },
     };
-    C_ASSERT(sizeof(kPacketHandlers) / sizeof(kPacketHandlers[0]) == 220);
+    C_ASSERT(sizeof(kPacketHandlers) / sizeof(kPacketHandlers[0]) == 222);
 }
 
 // 0x871800
@@ -298,6 +304,19 @@ void CNetProcessIn::ShowResultError(CMsgStreamBuffer* pMsg, int nType)
 void CNetProcessIn::OnMacroResponse(CMsgStreamBuffer* msg)
 {
     CNIFMacroWnd::ReceiveMacro(msg);
+}
+
+void CNetProcessIn::OnRollBookAck(CMsgStreamBuffer* msg)
+{
+    if (!g_pCGInterface || msg->m_nRead >= msg->m_nWritten) { msg->SkipRemaining(); return; }
+    CIFRollBook* book=g_pCGInterface->GetRollBookWnd();
+    if (book) book->HandlePacket(msg);
+    else msg->SkipRemaining();
+}
+
+void CNetProcessIn::OnItemChestResponse(CMsgStreamBuffer* msg)
+{
+    CIFItemChest::Receive(msg);
 }
 
 void CNetProcessIn::OnIgnore(CMsgStreamBuffer* /*pMsg*/)

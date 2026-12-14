@@ -635,13 +635,16 @@ void CGameWorldMgr::OnMsgBC10(CMsg* pMsg)
             *pMsg >> dwInstanceID;
             *pMsg >> dw14;
             param.ReadFromMsg(pMsg);
+            if (!CWicket::HasRequiredParty(param))
+                continue;
             BYTE byResult = 1;
             CGameWorldLayer* pLayer = pWorld->CreateLayer(dwInstanceID, wLayerID, &dw14, &param,
                                                           &byResult);
             if (wWorldID == 0xFFFF)
                 BSAssertFail();
             DWORD dwKey = MAKELONG(wWorldID, wLayerID);
-            GetBoxOffice()->CreateWicket(&dwKey, dwInstanceID, &param);
+            if (!GetBoxOffice()->CreateWicket(&dwKey, dwInstanceID, &param))
+                continue;
             if (byResult != 1)
                 continue;
             pLayer->CreateEventZoneObjects();
@@ -1958,6 +1961,8 @@ void CGameWorldMgr::OnMsg3C15(CMsg* pMsg)
             BSAssertFail();
             return;
         }
+        if (!CWicket::HasRequiredParty(param))
+            return;
         BYTE byResult = 1;
         CGameWorldLayer* pLayer = pWorld->CreateLayer(dwInstanceID, awKey[1], &dw14, &param,
                                                       &byResult);

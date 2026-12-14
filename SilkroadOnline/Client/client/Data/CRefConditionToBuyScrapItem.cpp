@@ -1,3 +1,4 @@
+#include "ClientLog.h"
 #include "Data/CRefConditionToBuyScrapItem.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
@@ -21,8 +22,10 @@ SRefConditionToBuyScrapItem* CRefConditionToBuyScrapItem::GetData()
 }
 
 // 0x980030
-int CRefConditionToBuyScrapItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
+int CRefConditionToBuyScrapItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
+        const char* path, DWORD row, bool& valid)
 {
+    valid = false;
     LWString strToken;
 
     m_Data.nID = pLine->ReadInt(NULL, true);
@@ -31,8 +34,16 @@ int CRefConditionToBuyScrapItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS
         m_Data.abyCond[i] = (BYTE)pLine->ReadInt(NULL, true);
 
     pLine->ReadToken(&strToken, pSeparators, true, false);
-    // BUG(CL-SHOP-NULLDEREF): item lookup result dereferenced without a null check.
-    m_Data.nItemID = g_GlobalDataManager.FindObjectRecordByCodeName(strToken)->dwID;
+    {
+        SObjectDefinition* ref = g_GlobalDataManager.FindObjectRecordByCodeName(strToken);
+        if (!ref)
+        {
+            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefObjCommon key=%ls",
+                            path, row, strToken.c_str());
+            return 0;
+        }
+        m_Data.nItemID = ref->dwID;
+    }
 
     m_Data.byFlag = (BYTE)pLine->ReadInt(NULL, true);
     m_Data.nValue = pLine->ReadInt(NULL, true);
@@ -44,5 +55,6 @@ int CRefConditionToBuyScrapItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS
         SetRefDataString(&m_Data.astrParamDesc[i], strToken.c_str(), REFDATA_FOLDER_NONE);
     }
 
+    valid = true;
     return m_Data.nItemID;
 }

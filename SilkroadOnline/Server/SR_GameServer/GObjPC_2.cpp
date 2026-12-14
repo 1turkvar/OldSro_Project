@@ -1678,6 +1678,9 @@ int CGObjChar::CheckAttackableDefault(int nArg1, int nArg2, int nArg3)
     WORD wTypeID;
     if (TypeID_Is1_2_3_7(pTarget->GetTID(&wTypeID)))
         return Refuse(pwError, 0x3006);
+    if ((IsPC() || IsCOS()) && pTarget->IsMonster() &&
+        static_cast<CGObjMob*>(pTarget)->IsSummonFlower())
+        return Refuse(pwError, 0x3006);
     if (IsSafeBodyMode(pTarget))
         return Refuse(pwError, 0x3020);
     if (pTarget->GetBodyMode() == 7 || pTarget->GetBodyMode() == 6)
@@ -1758,7 +1761,12 @@ int CGObjMob::CheckAttackableDefault(int nArg1, int nArg2, int nArg3)
         return 0;
     if (!(m_AbnormalStatus.m_dwMask & 0x10000) && pTarget->IsMonster() &&
         !(pTarget->m_AbnormalStatus.m_dwMask & 0x10000))
-        return Refuse((WORD*)nArg3, 0x3006);
+    {
+        BOOL bSelfFlower = IsSummonFlower();
+        BOOL bTargetFlower = static_cast<CGObjMob*>(pTarget)->IsSummonFlower();
+        if ((!bSelfFlower && !bTargetFlower) || (bSelfFlower && bTargetFlower))
+            return Refuse((WORD*)nArg3, 0x3006);
+    }
     return 1;
 }
 

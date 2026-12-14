@@ -346,7 +346,6 @@ void CGatewayMainProcess::OnMsg_6104(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
     pReply->SendTo(pMsg->m_dwSessionID, FALSE);
 }
 
-// BUG(GW-001): an unknown shard ID writes through the NULL of the failed lookup.
 void CGatewayMainProcess::OnMsg_6105(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
 {
     BYTE byCount;
@@ -359,6 +358,17 @@ void CGatewayMainProcess::OnMsg_6105(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
         *pMsg >> wUsers;
         std::map<WORD, CERT_SHARD*>::iterator it = g_mapCertShard.find(wShardID);
         CERT_SHARD* pShard = it == g_mapCertShard.end() ? NULL : it->second;
+        if (!pShard)
+        {
+            static DWORD lastWarning = 0;
+            const DWORD now = GetTickCount();
+            if (!lastWarning || now - lastWarning >= 60000)
+            {
+                LogPrintf(0x2000000, "Ignoring user count for unknown shard %u", (unsigned)wShardID);
+                lastWarning = now ? now : 1;
+            }
+            continue;
+        }
         pShard->w557 = wUsers;
     }
 }

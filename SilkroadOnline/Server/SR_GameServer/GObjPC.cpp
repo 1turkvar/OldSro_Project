@@ -1,3 +1,4 @@
+#include "SR_GameServer/ConsignmentMgr.h"
 #include "../../GoriExchange.h"
 #include "SR_GameServer/GObjPC.h"
 #include "SR_GameServer/MakeStuff.h"
@@ -3893,7 +3894,7 @@ void CGObjPC::OnDamageDealt(DWORD dwArg1, DWORD dwArg2, DWORD dwArg3)
         pTarget = static_cast<CGObjCOS*>(pHit)->m_pOwner;
     if (!pTarget)
         return;
-    if (dwArg2)
+    if (!Consignment::Hit(this,pHit,dwArg2!=0) && dwArg2)
         OnKill((const BYTE*)dwArg3, pTarget, pHit);
     if (pTarget->IsPC())
         OnAttackPC(pTarget, 1);
@@ -9738,12 +9739,65 @@ BOOL CGObjPC::SaveMutatedItem(BYTE bySlot, BYTE byFlags, DWORD dw28, WORD w50, D
     return TRUE;
 }
 
-// sub_4ED910 (__stdcall player; sub_4C8130, interaction 18): every rented capsule (3-3-14-2,
-// rent state 1) of the inventory from slot 13 becomes the ticket it came from again: the
-// RefItemID from MagParam[0], the count of an expendable from MagParam[1] (else 0), and the
-// values of its entries are gathered (the magic parameters are cleared: with up to two only
-// they are zeroed). The record is saved (flags 0x27, 0x37 for equipment, 0x2F for expendables)
-// and logged (0x71). 0 when a save fails (the rest stays), else 1.
+bool CGObjPC::ChestFreeSlots(char* slots)
+{
+    if (m_nLockCount || m_dwTradeID || m_pLifeState[4] || m_pLifeState[6] ||
+        IsDeadOrGone() || GetTeleportState())
+        return false;
+    const int end = m_Inventory.m_nSize < INVENTORY_SLOT_LIMIT ? m_Inventory.m_nSize : INVENTORY_SLOT_LIMIT;
+    memset(slots,'0',255);
+    slots[255]=0;
+    for (int i=PC_INVENTORY_FIRST_SLOT; i<end && i<255; ++i)
+        if (!m_Inventory.GetItem(i)) slots[i]='1';
+    return true;
+}
+
+// TakeLive already allocated the database item. Never issue another storage INSERT here.
+bool CGObjPC::AttachChestItem(DWORD slot, DWORD ref, DWORD qty, DWORD id, __int64 serial)
+{
+    if (!id || serial<=0 || slot<PC_INVENTORY_FIRST_SLOT || slot>=INVENTORY_SLOT_LIMIT ||
+        slot>=(DWORD)m_Inventory.m_nSize || m_Inventory.GetItem(slot))
+        return false;
+    RefObjItem* r=(RefObjItem*)ReferenceData_FindRefObj(ref);
+    if (!r || (r->TypeID & 0x1E)!=0x0C || !InstanceItem_IsTypeID(r->TypeID,3) ||
+        !qty || qty>(DWORD)r->MaxStack) return false;
+    CDBTable* table=GetSingleton_CShardDB()->GetTable(SHARDDB_TABLE_ITEMS);
+    CInstanceItem* rec=(CInstanceItem*)table->CreateRecord();
+    if (!rec) return false;
+    rec->InitData();
+    rec->ID64=id;
+    rec->Serial64=serial;
+    rec->RefItemID=ref;
+    rec->Data=qty;
+    rec->ResolveRefObj();
+    if (!rec->m_pRefObj)
+    {
+        table->FreeRecord(rec);
+        return false;
+    }
+    GOBJ_POSITION pos;
+    CGItem* item=GetSingleton_CGObjFactory()->CreateItem(rec,*(DWORD*)GetWorldID(&pos),0,0,1);
+    if (!item)
+    {
+        table->FreeRecord(rec);
+        return false;
+    }
+    if (!m_Inventory.SetItem(slot,item))
+    {
+        GetSingleton_CGame()->RemoveObject(GObj_Cast(item));
+        return false;
+    }
+    STORAGE_UPDATE update;
+    update.m_pPC=this;
+    update.m_byOperation=0x0E;
+    update.m_bySlot=(BYTE)slot;
+    update.m_dwOwnerID=m_dwGameID;
+    update.m_wCount=(WORD)qty;
+    update.m_nItemSerial=serial;
+    SendStorageUpdate(m_dwGameID,&update);
+    return true;
+}
+
 WORD CGObjPC::StartGoriExchange(WORD op, BYTE slot, DWORD source, DWORD target)
 {
     if (m_nLockCount || m_dwTradeID || m_pLifeState[4] == 1 || m_pLifeState[6] ||
@@ -9869,6 +9923,12 @@ WORD CGObjPC::StartGoriExchange(WORD op, BYTE slot, DWORD source, DWORD target)
     return 1;
 }
 
+// sub_4ED910 (__stdcall player; sub_4C8130, interaction 18): every rented capsule (3-3-14-2,
+// rent state 1) of the inventory from slot 13 becomes the ticket it came from again: the
+// RefItemID from MagParam[0], the count of an expendable from MagParam[1] (else 0), and the
+// values of its entries are gathered (the magic parameters are cleared: with up to two only
+// they are zeroed). The record is saved (flags 0x27, 0x37 for equipment, 0x2F for expendables)
+// and logged (0x71). 0 when a save fails (the rest stays), else 1.
 WORD CGObjPC::Sub4ED910(int nFirstSlot)
 {
     if (m_pLifeState[4] == 1)

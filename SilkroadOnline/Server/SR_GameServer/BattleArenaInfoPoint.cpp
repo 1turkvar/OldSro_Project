@@ -312,7 +312,7 @@ void CBattleArenaInfoPoint::Initialize()
     if (!pRefWorld)
     {
         LogPrintf(0x2000000, "Invalid RefGameWorld in Battle Arena %d!!", *pwWorld);
-        BSAssertFail();
+        return;
     }
     GameReferenceData_GetParamFloat("BATTLE_ARENA_REWARD_WIN", GetSingleton_CGameReferenceData(),
                                     pRefWorld + 0x34, &m_afRate[0]);
@@ -331,8 +331,7 @@ void CBattleArenaInfoPoint::Initialize()
     if (!pNPCs)
     {
         LogPrintf(0x2000000, "No NPC Data in Battle Arena %s!!", strWorld.c_str());
-        // BUG(GS-3393): the missing vector is read below (NULL dereference).
-        BSAssertFail();
+        return;
     }
     std::vector<SBattleArenaNPCData>::const_iterator itEnd = pNPCs->end();
     for (std::vector<SBattleArenaNPCData>::const_iterator it = pNPCs->begin(); it != itEnd; ++it)

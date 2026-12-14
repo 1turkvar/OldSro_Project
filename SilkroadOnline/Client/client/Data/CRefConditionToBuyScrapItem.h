@@ -47,7 +47,8 @@ public:
     SRefConditionToBuyScrapItem* GetData();
     // 0x980030: id, five condition bytes, an item code name (resolved to an item id), a flag,
     // a value and four param/desc pairs. Returns the resolved item id.
-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
+    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
+        const char* path, DWORD row, bool& valid);
 
 public:
     SRefConditionToBuyScrapItem m_Data;     // +04

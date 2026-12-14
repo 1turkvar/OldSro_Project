@@ -47,7 +47,8 @@ public:
     SRefShopTabData* GetData();
     // 0x985060: service, id, code name, a reference-tab code name (resolved to a tab id) and the
     // name-string key. Returns the id.
-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
+    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
+        const char* path, DWORD row, bool& valid);
     // 0x985590: builds a CSOPackageItem for the package and stores it in goods slot bySlot.
     void SetGoodsSlot(CRefPackageItemData* pPackage, BYTE bySlot);
 

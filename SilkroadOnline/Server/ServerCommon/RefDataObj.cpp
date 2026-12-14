@@ -1026,7 +1026,7 @@ void CRefInstanceGenerator::PostProcessObjCommon()
         RefObjCommon* pObj = it->second;
         WORD w = pObj->TypeID;
         if (!RefTypeID_Is(w, 1, 1, 2, 1) || RefTypeID_Is(w, 1, 1, 2, 1, 2)
-            || RefTypeID_Is(w, 1, 1, 2, 1, 3))
+            || RefTypeID_Is(w, 1, 1, 2, 1, 3) || RefTypeID_Is(w, 1, 1, 2, 1, 8))
             continue;
         unsigned int nLevel = (unsigned int)(static_cast<RefObjChar*>(pObj)->Lvl - 1);
         if (nLevel >= 0x8C)

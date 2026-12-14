@@ -1,3 +1,4 @@
+#include "SR_GameServer/ItemChest.h"
 #include "SR_GameServer/Game.h"
 #include "SR_GameServer/GameEventArg.h"
 
@@ -1618,8 +1619,11 @@ int OnDead::Handle(CGameEventArg* pArg)
     if (pKiller->IsPC() && (int)byHigh - (int)byLow <= 9)
     {
         DWORD dwResult = 0;
-        pKiller->AddItem_EXT(0, "ITEM_ETC_E080723_ICETROPHY", 1, &dwResult, 1, 0, 0, 0, 0, 1, 0,
-                             0);
+        if (ItemChest::Event((CGObjPC*)pKiller, "ITEM_ETC_E080723_ICETROPHY", 1, 4))
+            dwResult=1;
+        else
+            pKiller->AddItem_EXT(0, "ITEM_ETC_E080723_ICETROPHY", 1, &dwResult, 1, 0, 0, 0, 0, 1, 0,
+                                 0);
         if ((WORD)dwResult == 1)
         {
             DWORD dwTime = (DWORD)GetSingleton_CFlagWorldManager()->m_dt60.GetTime();

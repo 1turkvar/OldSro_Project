@@ -42,7 +42,8 @@ public:
     SRefRewardPolicyToSellPackageItem* GetData();
     // 0x981F40: id, package code name (resolved to a package id), type/value and four param/desc
     // pairs. Returns the resolved package id.
-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
+    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
+        const char* path, DWORD row, bool& valid);
 
 public:
     SRefRewardPolicyToSellPackageItem m_Data;   // +04

@@ -1,3 +1,4 @@
+#include "SR_GameServer/ItemChest.h"
 #include "SR_GameServer/TriggeredActor.h"
 #include "SR_GameServer/GameLog.h"
 #include "EngineCommon/EngineMath.h"
@@ -2856,8 +2857,11 @@ void CFlagWorldManager::AwardWinners()
             if (byWinnerTeam == pMatch->GetTeamOfJID(pPC->GetJID()))
             {
                 DWORD dwResult = 0;
-                pPC->AddItem_EXT(0, "ITEM_ETC_E080723_ICETROPHY", 1, &dwResult, 1, 0, 0, 0, 0, 1,
-                                 0, 0);
+                if (ItemChest::Event((CGObjPC*)pPC, "ITEM_ETC_E080723_ICETROPHY", 1, 4))
+                    dwResult=1;
+                else
+                    pPC->AddItem_EXT(0, "ITEM_ETC_E080723_ICETROPHY", 1, &dwResult, 1, 0, 0, 0, 0, 1,
+                                     0, 0);
                 DWORD dwTime = (DWORD)m_dt60.GetTime();
                 CLogBuilder* pLog = GetSingleton_CLogBuilder();
                 DWORD dwLevel = (DWORD)pPC->GetLevel() << 8;

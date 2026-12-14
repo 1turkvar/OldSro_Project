@@ -184,7 +184,7 @@ int AJStateChanger::Update(float fElapsed)
         }
         WORD wRegion = 0;
         WORD wWorld = 0;
-        Vector3 vPos;
+        Vector3 vPos = { 0.0f, 0.0f, 0.0f };
         switch (m_nTarget)
         {
         case AJ_TARGET_TOWN:

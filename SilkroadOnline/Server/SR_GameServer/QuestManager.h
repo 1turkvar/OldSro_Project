@@ -94,8 +94,8 @@ public:
     // sub_580130 (quest ID in eax, manager pushed): slot 8 of the quest, 0 without one.
     int Sub580130(DWORD dwArg1);                            // 0x580130
     // sub_580150 (manager in eax; key, value pushed): adds the value to the key's DWORD (+0x20); a
-    // new key needs a positive value (else asserted). Returns the address of the value / of the
-    // insert result (a stack address in the original) / the assert's result.
+    // new key needs a positive value (else asserted). Both success paths return the stored
+    // value's address, valid until the entry is erased. Invalid input returns the assert result.
     int Sub580150(DWORD dwArg1, DWORD dwArg2);              // 0x580150
     // sub_5801E0 (manager in eax, key pushed): the key's DWORD, 0 without one.
     int Sub5801E0(DWORD dwArg1);                            // 0x5801E0

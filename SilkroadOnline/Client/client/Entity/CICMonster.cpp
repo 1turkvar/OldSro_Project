@@ -1,4 +1,5 @@
 #include "CICMonster.h"
+#include "SilkroadOnline/ConsignmentTrade.h"
 #include "AnimationSetNames.h"            // g_aAnimationSetNames (0x00EC6280)
 #include "CGlobalObj.h"   // g_GlobalObj (0x01112FB0): the render context
 #include "CEntityManager.h"
@@ -299,7 +300,8 @@ void CICMonster::OnTransformChanged(int nKind, int nParam)
         if (dwFog)
             g_RStateMgr.SetRenderState(kRenderStateFog, 0);
 
-        if (m_byMarker == MARKER_ICON)
+        if (m_byMarker == MARKER_ICON || (m_byMarker == Consignment::LeaderMarker &&
+            (IsThiefJobRecord(m_pRefObj) || IsHunterJobRecord(m_pRefObj))))
         {
             // The texture is bound through the bind cache only (nothing is bound with the cache off).
             IDirect3DBaseTexture9* pIcon = g_ppCommonIconTextures[kMarkerIconTexture];
@@ -382,12 +384,37 @@ void CICMonster::ReadSpawnData(CMsgStreamBuffer* pMsg)
     m_byRarity = byRarity & 0x0F;
     m_byMarker = byRarity >> 4;
 
+    SCharacterRecord* packModel=NULL;
     if (IsThiefJobRecord(m_pRefObj) || IsHunterJobRecord(m_pRefObj))
     {
         // A trader-job monster wears an avatar disguise picked by the next byte.
         BYTE byAvatarIndex;
         pMsg->ReadBytes(&byAvatarIndex, 1);
-        BuildJobDisguise(byAvatarIndex);
+        const bool thief=IsThiefJobRecord(m_pRefObj);
+        DWORD modelId=Consignment::AnimalModel(m_byMarker);
+        if (modelId)
+        {
+            // Keep the job reference for targeting and combat. Only visuals follow the animal.
+            while (modelId)
+            {
+                CCharacterData* animal=g_GlobalDataManager.FindCharacterDataOnDemand(modelId);
+                SCharacterRecord* ref=animal ? animal->GetRecord() : NULL;
+                if (ref && !ref->strModelFile.empty())
+                {
+                    m_pAnimation->m_dwResKey=ref->byExt260==1 || ref->byExt260==3 ? ref->byExt260 : 0;
+                    LoadModelWithFallback(&ref->strModelFile,1);
+                    SCharLodData* lod=g_GlobalEffectManager.FindCharLodData(modelId,ref);
+                    if (lod) m_pLodData=lod;
+                    packModel=ref;
+                    break;
+                }
+                modelId=modelId==Consignment::Ox ? 0 : Consignment::Ox;
+            }
+            m_strName=thief ? L"Ka\u00e7ak\u00e7\u0131 Kervan\u0131" : L"Avc\u0131 Kervan\u0131";
+        }
+        if (!packModel) BuildJobDisguise(byAvatarIndex);
+        if (m_byMarker==Consignment::GuardMarker)
+            m_strName=thief ? L"Ka\u00e7ak\u00e7\u0131 Muhaf\u0131z\u0131" : L"Avc\u0131 Muhaf\u0131z\u0131";
     }
     else
     {
@@ -424,7 +451,7 @@ void CICMonster::ReadSpawnData(CMsgStreamBuffer* pMsg)
         LoadModelWithFallback(pModelFile, 1);
     }
 
-    int nScalePercent = (int)m_pCharRecord->dwScale;
+    int nScalePercent = (int)(packModel ? packModel : m_pCharRecord)->dwScale;
     if (nScalePercent != kUnscaledPercent)
         fScale = (float)(nScalePercent / kPercent * fScale);
     SetScale(fScale);
@@ -433,7 +460,22 @@ void CICMonster::ReadSpawnData(CMsgStreamBuffer* pMsg)
         SetAttachedEffect((int)kQuestMobEffectId);
     ApplySpawnPosition();                       // slot 27
 
-    if (!m_pLodData->pRideModelFile)
+    // Single and grouped spawns both reach this point with a world position.
+    // Do not replay a temporary effect when the model supplies its own.
+    if (packModel && m_pLodData && !m_pLodData->dwSpawnEffectId)
+    {
+        const int appear=(int)0x80000021; // SYSTEM_PET_APPEAR, CICCos::ReadSpawnType
+        if (g_GlobalEffectManager.FindSkillEffectDef(appear))
+        {
+            CIDecoSkill* effect=CIDecoSkill::CreateObject();
+            if (effect)
+            {
+                effect->StartSkillActionById(0,this,appear,0,1,0);
+                AddAttachedEntity(effect);
+            }
+        }
+    }
+    if (packModel || !m_pLodData || !m_pLodData->pRideModelFile)
         return;
 
     // The model record names a ride: spawn it under the monster, with the monster's place, movement and

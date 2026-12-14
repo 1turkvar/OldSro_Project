@@ -2117,6 +2117,51 @@ void CIFMessageBox::ConfigureTextDialog(LWString strText, LWString strTitleKey, 
                            pos.y + size.cy - TEXT_DIALOG_BUTTON_Y);
 }
 
+// Official iSRO translucent-black Attendance/Event confirmation popup theme
+// (mirrors iSRO CIFMessageBox::SetMessageType(22) at 0x00BC48B0..0x00BC4AEF).
+void CIFMessageBox::ApplyEventTheme()
+{
+    SetPrimaryTextureName(LString("interface\\frame\\event_sub_wnd_"), 0, 0);
+    // Recompute corner quads immediately for event_sub_wnd_'s 32x48 corners (instead of waiting for a move/drag).
+    RebuildGeometry();
+
+    if ( CIFWnd* pBg = m_resource.FindValueByKey(0, true) )
+    {
+        pBg->SetPrimaryTextureName(LString("interface\\ifcommon\\bg_tile\\com_bg_tile_t.ddj"), 0, 0);
+        RECT rcBg;
+        pBg->GetRect(&rcBg);
+        pBg->MoveTo(rcBg.left + 16, rcBg.top + 8);
+        pBg->SetExtentAlias(rcBg.right - 32, rcBg.bottom - 40);
+        pBg->RebuildGeometry();
+    }
+
+    RECT rcBox;
+    GetRect(&rcBox);
+
+    if ( m_pButtonOk )
+    {
+        m_pButtonOk->SetPrimaryTextureName(LString("interface\\event\\summer_button.ddj"), 0, 0);
+        m_pButtonOk->m_fontTexture.SetAllColorSlots(0xFFFFFFFF);
+        if ( m_byLayout == LAYOUT_SIMPLE && m_byListButtons == LISTBUTTONS_CONFIRM )
+        {
+            RECT rcBtn;
+            m_pButtonOk->GetRect(&rcBtn);
+            m_pButtonOk->SetExtentAlias(88, 24);
+            m_pButtonOk->MoveTo(rcBox.left + (rcBox.right - 88) / 2, rcBtn.top);
+        }
+    }
+    if ( m_pButtonCancel )
+    {
+        m_pButtonCancel->SetPrimaryTextureName(LString("interface\\event\\summer_button.ddj"), 0, 0);
+        m_pButtonCancel->m_fontTexture.SetAllColorSlots(0xFFFFFFFF);
+    }
+    if ( m_pTitle )
+    {
+        m_pTitle->m_fontTexture.SetAllColorSlots(0xFFFFFFFF);
+        m_pTitle->SetShadow(1);
+    }
+}
+
 // --- input box --------------------------------------------------------------------------------------
 
 // 0x641F40

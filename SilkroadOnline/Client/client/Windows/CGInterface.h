@@ -33,6 +33,8 @@ class CSkillRunTimeManager;    // unported
 class CAutoPotion;             // AutoPotion.h
 class CBattleArenaMgr;         // unported
 class CNIFWnd;
+class CIFRollBook;
+class CNIFGiftlist;
 class CIFItemMall;
 class CIFStallNetwork;
 class CIFMainPopup;
@@ -311,6 +313,9 @@ public:
     // 0x79A7E0 (twin 0x79AB80; this in ECX, window on the stack): while the interface is shown, raise
     // a now visible pWnd (slot 20), restack the overlay windows and play the open sound; else the close
     // sound.
+    CIFRollBook* GetRollBookWnd();
+    void ToggleRollBookWnd();
+    CNIFGiftlist* GetGiftListWnd(bool bCreate=true);
     void  OnWndToggled(CGWnd* pWnd);
     // 0x778DC0: start timer 11 with the period dwPeriod.
     void  StartTimer11(DWORD dwPeriod);

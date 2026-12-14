@@ -140,6 +140,8 @@ public:
     void  OnCompletionRowSelected(const MSG* pMsg, int nParam);
 
     // --- command handlers (RegisterCommands order) ---
+    int CmdChestGive(LVector<LWString>::Type& args);
+    int CmdChestGiveAll(LVector<LWString>::Type& args);
     int   CmdHwanMode(LVector<LWString>::Type& vecArgs);            // 0x5470F0 Hwanmode
     int   CmdVerify(LVector<LWString>::Type& vecArgs);              // 0x537DF0 VERIFY
     int   CmdNullWrite(LVector<LWString>::Type& vecArgs);           // 0x537E20 NULL
@@ -266,6 +268,7 @@ public:
     int   CmdSearchEventGuideID(LVector<LWString>::Type& vecArgs);  // 0x53EBB0 SearchEventGuideID
     int   CmdSoloPosTo(LVector<LWString>::Type& vecArgs);           // 0x537FD0 soloposto
     int   CmdSolo(LVector<LWString>::Type& vecArgs);                // 0x537FE0 solo
+    int   CmdConsignment(LVector<LWString>::Type& vecArgs);
     int   CmdBattleArena(LVector<LWString>::Type& vecArgs);         // 0x54C9A0 barena
     int   CmdBattleArenaTest(LVector<LWString>::Type& vecArgs);     // 0x537FF0 batest
     int   CmdBattleArenaTest1(LVector<LWString>::Type& vecArgs);    // 0x538010 batest1

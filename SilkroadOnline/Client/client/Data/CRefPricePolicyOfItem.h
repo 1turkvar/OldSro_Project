@@ -41,7 +41,8 @@ public:
     SRefPricePolicyOfItem* GetData();
     // 0x981BA0: id, package code name (resolved to a package id), payment device, previous cost
     // and cost. Returns the resolved package id.
-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
+    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
+        const char* path, DWORD row, bool& valid);
 
 public:
     SRefPricePolicyOfItem m_Data;   // +08 (the owner+4 is an 8-align gap)

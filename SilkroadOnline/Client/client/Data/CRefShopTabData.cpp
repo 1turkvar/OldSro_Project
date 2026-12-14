@@ -1,3 +1,4 @@
+#include "ClientLog.h"
 #include "Data/CRefShopTabData.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
@@ -38,8 +39,10 @@ SRefShopTabData* CRefShopTabData::GetData()
 }
 
 // 0x985060
-int CRefShopTabData::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
+int CRefShopTabData::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
+        const char* path, DWORD row, bool& valid)
 {
+    valid = false;
     LWString strToken;
 
     m_Data.nService = pLine->ReadInt(NULL, true);
@@ -49,25 +52,42 @@ int CRefShopTabData::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparat
     SetRefDataString(&m_Data.strCodeName, strToken.c_str(), REFDATA_FOLDER_NONE);
 
     pLine->ReadToken(&strToken, pSeparators, true, false);
-    // BUG(CL-SHOP-NULLDEREF): reference-tab lookup result dereferenced without a null check.
-    m_Data.nRefTabID = g_GlobalDataManager.FindShopTabGroupByName(strToken)->GetData()->nID;
+    {
+        CRefShopTabGroupData* ref = g_GlobalDataManager.FindShopTabGroupByName(strToken);
+        if (!ref)
+        {
+            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefShopTabGroup key=%ls",
+                            path, row, strToken.c_str());
+            return 0;
+        }
+        m_Data.nRefTabID = ref->GetData()->nID;
+    }
 
     pLine->ReadToken(&strToken, pSeparators, true, false);
     SetRefDataString(&m_Data.strNameStrID, strToken.c_str(), REFDATA_FOLDER_NONE);
 
+    valid = true;
     return m_Data.nID;
 }
 
 // 0x985590
 void CRefShopTabData::SetGoodsSlot(CRefPackageItemData* pPackage, BYTE bySlot)
 {
+    if (!pPackage || bySlot >= m_Data.vecGoods.size())
+        return;
     void* pBlock = MemCacheAlloc(sizeof(CSOPackageItem));
     CSOPackageItem* pItem = pBlock ? new (pBlock) CSOPackageItem : NULL;
 
-    // BUG(CL-SHOP-NULLDEREF): no null check -- if the allocation failed these call on a NULL item.
+    if (!pItem)
+        return;
     pItem->SelectPackage((DWORD)pPackage->GetData()->nID);
     pItem->BuildItems();
 
-    // quirk: an item already in this slot is overwritten without being freed (leak).
+    CSOPackageItem* old = m_Data.vecGoods[bySlot];
+    if (old)
+    {
+        old->~CSOPackageItem();
+        MemCacheFree(old);
+    }
     m_Data.vecGoods[bySlot] = pItem;
 }

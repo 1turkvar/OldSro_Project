@@ -474,10 +474,11 @@ inline BOOL CreatePartyInstance(CBasicQuest* pQuest, IGObj* pLeader, DWORD dwDur
             (!InquireItem(pMember, pszItem, 2, (DWORD)-1) ||
              (pszItem2 && !InquireItem(pMember, pszItem2, 2, (DWORD)-1))))
             continue;
-        GOBJ_PLACE placeLeader;
-        GOBJ_PLACE placeMember;
+        bool sameRegion = true;
         if (bSameRegion)
         {
+            GOBJ_PLACE placeLeader;
+            GOBJ_PLACE placeMember;
             // w0A is a stack value in the binary (0 here).
             placeLeader.dw00 = 0;
             placeLeader.dw04 = 0;
@@ -487,13 +488,14 @@ inline BOOL CreatePartyInstance(CBasicQuest* pQuest, IGObj* pLeader, DWORD dwDur
             placeMember = placeLeader;
             pQuest->GetObjPlace(pLeader, &placeLeader);
             pQuest->GetObjPlace(pMember, &placeMember);
+            sameRegion = ((placeLeader.wRegionID ^ placeMember.wRegionID) & 0x7FFF) == 0;
         }
         GOBJ_POSITION posMember;
         GOBJ_POSITION posLeader;
         WORD wMemberWorld = pMember->GetWorldID(&posMember)->wGameWorldID;
         if (pLeader->GetWorldID(&posLeader)->wGameWorldID != wMemberWorld)
             continue;
-        if (bSameRegion && ((placeLeader.wRegionID ^ placeMember.wRegionID) & 0x7FFF) != 0)
+        if (!sameRegion)
             continue;
         if (!bDataFirst)
             pData = GetQuestData<sBasicQuestData>(pMember, pQuest->m_dwID);

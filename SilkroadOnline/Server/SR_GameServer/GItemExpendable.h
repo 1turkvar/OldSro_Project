@@ -134,6 +134,9 @@ private:
     // sub_49E0B0 (packet in eax; TypeID4 9): the same during the siege with the object of
     // Params[0].Desc itself.
     void SummonSiegeObject(CMsg* pMsg, WORD* pwResult);
+    // TypeID3 3, TypeID4 20: Summon Flower (STRUCTURE_SUMMON_FLOWER_01..05) at ground target.
+    void UseSummonFlower(CMsg* pMsg, WORD* pwResult);
+
     // sub_49E3F0 (packet in eax; TypeID4 8): the fortress structure of the spot (reference
     // +0xD0 entry of the packet's ID) during the siege: a 1-2-5-6 object is built, a 1-2-5-5
     // object upgrades the structure there.

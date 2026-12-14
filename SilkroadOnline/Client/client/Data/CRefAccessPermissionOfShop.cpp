@@ -1,3 +1,4 @@
+#include "ClientLog.h"
 #include "Data/CRefAccessPermissionOfShop.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
@@ -16,15 +17,25 @@ CRefAccessPermissionOfShop::~CRefAccessPermissionOfShop()
 }
 
 // 0x97FE30
-int CRefAccessPermissionOfShop::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
+int CRefAccessPermissionOfShop::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
+        const char* path, DWORD row, bool& valid)
 {
+    valid = false;
     LWString strToken;
 
     m_Data.nID = pLine->ReadInt(NULL, true);
 
     pLine->ReadToken(&strToken, pSeparators, true, false);
-    // BUG(CL-SHOP-NULLDEREF): the shop lookup result is dereferenced without a null check.
-    m_Data.nShopID = g_GlobalDataManager.FindShopByName(strToken)->GetData()->nID;
+    {
+        CRefShopdata* ref = g_GlobalDataManager.FindShopByName(strToken);
+        if (!ref)
+        {
+            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefShop key=%ls",
+                            path, row, strToken.c_str());
+            return 0;
+        }
+        m_Data.nShopID = ref->GetData()->nID;
+    }
 
     m_Data.byType = (BYTE)pLine->ReadInt(NULL, true);
     m_Data.nValue = pLine->ReadInt(NULL, true);
@@ -36,5 +47,6 @@ int CRefAccessPermissionOfShop::Parse(CStringProcessW* pLine, STRING_SEPARATORS_
         SetRefDataString(&m_Data.astrParamDesc[i], strToken.c_str(), REFDATA_FOLDER_NONE);
     }
 
+    valid = true;
     return m_Data.nShopID;
 }

@@ -631,6 +631,7 @@ public:
     WORD StorageOp_MoveAlliedStorage(STORAGE_UPDATE* pUpdate);     // 0x523AA0 0x1A / 0x1B
     WORD StorageOp_ChestMoveItem(STORAGE_UPDATE* pUpdate);         // 0x523EC0 0x01
     WORD StorageOp_ChestToInventory(STORAGE_UPDATE* pUpdate);      // 0x524090 0x03
+    WORD BuySilkmallToItemChest(STORAGE_UPDATE* update, const GUID& requestID);
     WORD StorageOp_InventoryToChest(STORAGE_UPDATE* pUpdate);      // 0x524160 0x02
     WORD StorageOp_GuildChestGold(STORAGE_UPDATE* pUpdate);        // 0x5243D0 0x20 / 0x21
     WORD StorageOp_InventoryToGuildChest(STORAGE_UPDATE* pUpdate); // 0x524510 0x1E
@@ -1161,6 +1162,7 @@ public:
     // sub_511570 (player in ecx): the gacha request of an NPC (answer 0xB118 on an error).
     void OnGachaReq(CMsg* pMsg);                            // 0x511570
     // sub_5115E0 (player in ecx): interaction 18 of an NPC (answer 0xB119 on an error).
+    void OnConsignment(CMsg* pMsg);
     void OnGoriReq(CMsg* pMsg);
     WORD StartGoriExchange(WORD op, BYTE slot, DWORD source, DWORD target);
     void OnInteraction18Req(CMsg* pMsg);                    // 0x5115E0
@@ -1322,6 +1324,9 @@ public:
     void OnQuestReq5167D0(CMsg* pMsg);                      // 0x5167D0
     // sub_516870 (__thiscall player): QuestData1 bits of the QEVENT_GUIDE quest (0xB0EA).
     void OnEventGuideReq(CMsg* pMsg);                       // 0x516870
+    void OnItemChestReq(CMsg* pMsg);
+    bool ChestFreeSlots(char* slots);
+    bool AttachChestItem(DWORD slot, DWORD ref, DWORD qty, DWORD id, __int64 serial);
     // sub_5169D0 / sub_516BB0: the skill restoration items (the item's RefObjID, a DWORD, a BYTE;
     // 0xB202 / 0xB203 {2, error} unless the skill block posted the job).
     void OnSkillRestoreReq(CMsg* pMsg);                     // 0x5169D0

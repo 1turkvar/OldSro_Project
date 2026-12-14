@@ -40,7 +40,8 @@ public:
 
     // 0x982150: id, a code name resolved through the PACKAGE lookup (quirk: this "scrap" class
     // uses FindPackageByName), type/value and four param/desc pairs. Returns the resolved id.
-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
+    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
+        const char* path, DWORD row, bool& valid);
 
 public:
     SRefRewardPolicyToSellScrapItem m_Data;     // +04

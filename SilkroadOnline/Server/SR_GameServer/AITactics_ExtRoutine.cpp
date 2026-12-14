@@ -790,22 +790,16 @@ bool AI::CTactics::IsInHomeRadius(const GOBJ_PLACE* pPlace)
 {
     GOBJ_PLACE home;
     float fRadius;
-    bool bNest = false;
-    if (!m_pOwner->IsSiegeObjectType1() && !m_pOwner->IsSiegeObjectType4())
+    const bool siege = m_pOwner->IsSiegeObjectType1() || m_pOwner->IsSiegeObjectType4();
+    if (!siege && m_pNest)
     {
-        if (m_pNest)
-        {
-            home = m_pNest->m_Place;
-            fRadius = (float)(double)(int)m_pNest->m_pRef->Radius;
-            bNest = true;
-        }
-        else if ((int)m_pRef->dw84 <= 0)
-        {
-            return true;
-        }
+        home = m_pNest->m_Place;
+        fRadius = (float)(double)(int)m_pNest->m_pRef->Radius;
     }
-    if (!bNest)
+    else
     {
+        if (!siege && (int)m_pRef->dw84 <= 0)
+            return true;
         fRadius = m_fHomeRadius;
         home = m_HomePlace;
     }

@@ -1,4 +1,5 @@
 // CNetProcessSecond.cpp: the second handler set of the game server's messages (see CNetProcessSecond.h).
+#include "../../../ConsignmentTrade.h"
 #include "CNetProcessSecond.h"
 #include "CIFGori.h"
 #include "../../../GoriExchange.h"
@@ -217,6 +218,7 @@ namespace
     const SPacketHandlerEntry kPacketHandlers[] =
     {
         { 0xB118, &CNetProcessSecond::OnGachaDrawResult },
+        { Consignment::Reply, &CNetProcessSecond::OnConsignment },
         { Gori::EquipmentAck, &CNetProcessSecond::OnGoriResult },
         { Gori::CouponAck, &CNetProcessSecond::OnGoriResult },
         { 0xB119, &CNetProcessSecond::OnGachaPlayResult },
@@ -258,7 +260,7 @@ namespace
         { 0x34D5, &CNetProcessSecond::OnSafeTradeState },
         { 0xB516, &CNetProcessSecond::OnFreePvpCapeAnswer },
     };
-    C_ASSERT(sizeof(kPacketHandlers) / sizeof(kPacketHandlers[0]) == 41);
+    C_ASSERT(sizeof(kPacketHandlers) / sizeof(kPacketHandlers[0]) == 42);
 }
 
 // 0x898600
@@ -415,6 +417,18 @@ void CNetProcessSecond::OnGachaDrawResult(CMsgStreamBuffer* pMsg)
         return;
     }
     g_pCGInterface->ShowSystemMessage(1, byValue, kSystemMessageColor, 0, 1);
+}
+
+void CNetProcessSecond::OnConsignment(CMsgStreamBuffer* pMsg)
+{
+    if (pMsg->m_nWritten-pMsg->m_nRead!=1) { pMsg->SkipRemaining(); return; }
+    BYTE code=0;
+    *pMsg >> code;
+    const wchar_t* lines[]={L"Consignment Trade unavailable.",L"Stack deposited.",
+        L"Round closed or full. Split the stack if necessary.",L"Check your job, NPC and box stack.",
+        L"Consignment Trade started.",L"Consignment Trade paused.",L"Consignment Trade ended.",
+        L"Consignment Trade reward delivered.",L"Command is invalid in this state."};
+    g_pCGInterface->ShowSystemMessageByType(0,lines[code<9 ? code : 0]);
 }
 
 void CNetProcessSecond::OnGoriResult(CMsgStreamBuffer* pMsg)

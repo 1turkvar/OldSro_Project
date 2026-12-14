@@ -1,3 +1,4 @@
+#include "ClientLog.h"
 #include "Data/CRefRewardPolicyToSellPackageItem.h"
 
 #include "gfx/gfxmainframe/StringProcessW.h"
@@ -21,15 +22,25 @@ SRefRewardPolicyToSellPackageItem* CRefRewardPolicyToSellPackageItem::GetData()
 }
 
 // 0x981F40
-int CRefRewardPolicyToSellPackageItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
+int CRefRewardPolicyToSellPackageItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
+        const char* path, DWORD row, bool& valid)
 {
+    valid = false;
     LWString strToken;
 
     m_Data.nID = pLine->ReadInt(NULL, true);
 
     pLine->ReadToken(&strToken, pSeparators, true, false);
-    // BUG(CL-SHOP-NULLDEREF): package lookup result dereferenced without a null check.
-    m_Data.nPackageID = g_GlobalDataManager.FindPackageByName(strToken)->GetData()->nID;
+    {
+        CRefPackageItemData* ref = g_GlobalDataManager.FindPackageByName(strToken);
+        if (!ref)
+        {
+            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefPackageItem key=%ls",
+                            path, row, strToken.c_str());
+            return 0;
+        }
+        m_Data.nPackageID = ref->GetData()->nID;
+    }
 
     m_Data.byType = (BYTE)pLine->ReadInt(NULL, true);
     m_Data.nValue = pLine->ReadInt(NULL, true);
@@ -41,5 +52,6 @@ int CRefRewardPolicyToSellPackageItem::Parse(CStringProcessW* pLine, STRING_SEPA
         SetRefDataString(&m_Data.astrParamDesc[i], strToken.c_str(), REFDATA_FOLDER_NONE);
     }
 
+    valid = true;
     return m_Data.nPackageID;
 }

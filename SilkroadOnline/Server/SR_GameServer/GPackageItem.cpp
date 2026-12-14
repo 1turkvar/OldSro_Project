@@ -1,6 +1,8 @@
 #include "SR_GameServer/GPackageItem.h"
+#include "SR_GameServer/ItemChest.h"
 
 #include <string.h>
+#include <strsafe.h>
 
 #include <string>
 
@@ -760,14 +762,14 @@ WORD CGShop::CheckAccess(CGObjPC* pPC)
 }
 
 // sub_617A50
-WORD CGShop::CheckBuy(CGObjPC* pPC, CGStorage* pStorage, int nFirst, STORAGE_UPDATE* pUpdate)
+WORD CGShop::CheckBuy(CGObjPC* pPC, CGStorage* pStorage, int nFirst, STORAGE_UPDATE* pUpdate, bool toItemChest)
 {
     if (!pPC)
         return 2;
     WORD wTabCount = GetTabCount();
     if ((WORD)pUpdate->m_by02 >= wTabCount)
         return 0x1806;
-    if (!pStorage || (short)pUpdate->m_wCount <= 0)
+    if ((!pStorage && !toItemChest) || (short)pUpdate->m_wCount <= 0)
         return 2;
     if (nFirst < 0)
         BSAssertFail();
@@ -841,7 +843,7 @@ WORD CGShop::CheckBuy(CGObjPC* pPC, CGStorage* pStorage, int nFirst, STORAGE_UPD
     BYTE byCount = ShopGoods_ClampBuyCount((short)pUpdate->m_wCount, pPackageItem);
     if (byCount > 5)
         return 2;
-    if (pStorage->FindTotalEmptySlot(nFirst) < byCount)
+    if (!toItemChest && pStorage->FindTotalEmptySlot(nFirst) < byCount)
         return 0x1807;
     CInstanceShopItemStockQuantity* pStock = Shop_GetStock(pPackageItem);
     if (pStock && (WORD)pStock->StockQuantity < byCount)
@@ -1185,6 +1187,54 @@ void CGShop::PayPrice(const RefPrice* pPrice, CGObjPC* pPC, STORAGE_UPDATE* pUpd
 }
 
 // sub_618FE0. The item objects of the package item are copied (sub_616660) before the loop.
+WORD CGShop::BuyToItemChest(CGObjPC* player, STORAGE_UPDATE* update, const GUID& requestID)
+{
+    const CShopAppGroup* group=GetGroup();
+    if (!group || !group->m_pRef || GetNPC()) return 2;
+    const std::string& groupCode=group->m_pRef->CodeName128;
+    if (groupCode!="GROUP_MALL" && groupCode.compare(0,11,"GROUP_MALL_")!=0) return 2;
+    CGPackageItem* package=GetPackageItem(update->m_by02,update->m_bySrcSlot);
+    if (!package || !package->m_pRef || Shop_GetStock(package) || package->m_pStockPeriod ||
+        (package->m_pRef->Price.dwMask & ~0x16)) return 2;
+    WORD result=CheckBuy(player,NULL,13,update,true);
+    if (result!=1) return result;
+
+    RefPrice price;
+    result=CalcBuyPrice(&price,package,update->m_wCount,player,FALSE);
+    if (result!=1 || !price.dwMask || (price.dwMask & ~0x16)) return result==1 ? 2 : result;
+    const RefPrice& paid=*Shop_GetUpdatePrice(update);
+    const __int64 point=(price.dwMask & 0x10) ? paid.aCost[4] : 0;
+    const __int64 total=(price.dwMask & 2) ? price.aCost[1] : ((price.dwMask & 4) ? price.aCost[2] : 0);
+    if (!Shop_IsIntAmount(point) || !Shop_IsIntAmount(total) || point>total) return 2;
+    const __int64 rest=total-point;
+    const __int64 giftAvailable=(int)player->m_adw2188[1];
+    __int64 gift=0;
+    if (price.dwMask & 4) gift=(price.dwMask & 2) && giftAvailable<rest ? giftAvailable : rest;
+    const __int64 own=rest-gift;
+    if (!Shop_IsIntAmount(own) || !Shop_IsIntAmount(gift) || (!total && !point) ||
+        (own && !(price.dwMask & 2))) return 2;
+
+    const BYTE count=ShopGoods_ClampBuyCount((short)update->m_wCount,package);
+    if (!count || package->m_vecItems.size()*count>60) return 2;
+    std::string items="<items>";
+    for (std::vector<CGItem*>::const_iterator it=package->m_vecItems.begin();it!=package->m_vecItems.end();++it)
+    {
+        CGItem* item=*it;
+        if (!item || !item->GetRecord() || !item->IsExpendables() || item->IsSpecialty() ||
+            item->GetRecord()->OptLevel || item->GetRecord()->MagParamNum || item->GetMaxContain()!=-1 ||
+            package->FindRentItem(item->GetRefObjID())) return 2;
+        const DWORD amount=item->GetRecord()->Data ? (DWORD)item->GetRecord()->Data : update->m_wCount;
+        if (!amount || amount>=0xFFFF) return 2;
+        result=CheckBuyItem(&player->m_Inventory,item,player,(WORD)amount);
+        if (result!=1) return result;
+        char row[72];
+        if (FAILED(StringCchPrintfA(row,ARRAYSIZE(row),"<item ref=\"%lu\" qty=\"%lu\"/>",item->GetRefObjID(),amount))) return 2;
+        for (int i=0;i<count;++i) items+=row;
+    }
+    items+="</items>";
+    return ItemChest::PurchaseToChest(player,requestID,package->m_pRef->ID,(int)own,(int)gift,(int)point,items) ? 1 : 2;
+}
+
 WORD CGShop::BuyItem(CGObjPC* pPC, CGStorage* pStorage, int nFirst, STORAGE_UPDATE* pUpdate)
 {
     WORD wResult = CheckBuy(pPC, pStorage, nFirst, pUpdate);

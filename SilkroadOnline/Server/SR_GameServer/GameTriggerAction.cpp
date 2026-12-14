@@ -50,15 +50,20 @@ CGameTriggerAction::~CGameTriggerAction()
     CGameTriggerAction::Clear();
 }
 
-// CGameTriggerAction::vf01: the map nodes are freed (_Erase), the values stay allocated.
+static void DeleteActionParams(GameTriggerParamMap& params)
+{
+    for (GameTriggerParamMap::iterator it = params.begin(); it != params.end(); ++it)
+        delete it->second;
+    params.clear();
+}
+
 void CGameTriggerAction::Clear()
 {
     CGameTriggerCommon::Clear();
     m_dwDelay = 0;
     m_strParamGroup.clear();
     m_pTrigger = NULL;
-    // BUG(GS-2331): the parameters of the map (operator new in LoadParams) are never deleted.
-    m_mapParam.clear();
+    DeleteActionParams(m_mapParam);
 }
 
 // CGameTriggerAction::vf01_wrap (0x683170): slot 1 of CREATEOBJECT_STRUCT and SWITCH_TELEPORT.
@@ -903,8 +908,7 @@ int CGameTriggerAction::Init(const RefTriggerAction* pRef, CGameTrigger* pTrigge
 }
 
 // sub_685AE0: the range of the group in the multimap +0xC30 of the reference data (the end
-// first: upper_bound, then lower_bound). A duplicate ValueCodeName128 keeps the first entry
-// (the copy of the second leaks).
+// first: upper_bound, then lower_bound). The first entry owns a duplicate key.
 BOOL CGameTriggerAction::LoadParams(const std::string& strGroup)
 {
     CReferenceData::RefTriggerActionParamMap& mmapParam = reinterpret_cast<CReferenceData*>(
@@ -917,11 +921,12 @@ BOOL CGameTriggerAction::LoadParams(const std::string& strGroup)
         CGameTriggerParam* pParam = pRow ? new CGameTriggerParam(*pRow) : NULL;
         if (!pParam)
         {
-            m_mapParam.clear();
+            DeleteActionParams(m_mapParam);
             BSAssertFail();
             return FALSE;
         }
-        m_mapParam.insert(GameTriggerParamMap::value_type(pParam->m_strName, pParam));
+        if (!m_mapParam.insert(GameTriggerParamMap::value_type(pParam->m_strName, pParam)).second)
+            delete pParam;
     }
     return TRUE;
 }

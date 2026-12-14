@@ -106,9 +106,8 @@ namespace
     const BYTE  COS_TYPE_ATTACK_PET     = 3;        // SCOSInfo::byType (inline test 0x99DD70)
 
     // 0x8A4920 (cdecl): the first skill of dwSkillId's chain when that is another skill, else 0.
-    DWORD GetChainRootSkillId(DWORD dwSkillId)
+    DWORD GetChainRootSkillId(DWORD dwSkillId, CSkillData* pSkill)
     {
-        CSkillData* pSkill = g_GlobalDataManager.FindSkillDataOnDemand(dwSkillId);
         DWORD dwRootId = pSkill->GetRecord()->dwChainRootID;
         if ( !dwRootId )
             return 0;
@@ -750,8 +749,15 @@ void CNetProcessIn::OnSkillActionResult(CMsgStreamBuffer* pMsg)
 
     if ( wActionResult == ACTION_RESULT_BEGIN || wActionResult == ACTION_RESULT_CHAIN )
     {
+        // A server skill can be absent from the client's active SkillDataEnc list.
+        CSkillData* pSkill = g_GlobalDataManager.FindSkillDataOnDemand(dwSkillId);
+        if ( !pCaster || !pSkill || !pSkill->GetRecord() )
+        {
+            pMsg->SkipRemaining();
+            return;
+        }
         CIDecoSkill* pDeco = NULL;
-        if ( DWORD dwChainRootId = GetChainRootSkillId(dwSkillId) )
+        if ( DWORD dwChainRootId = GetChainRootSkillId(dwSkillId, pSkill) )
         {
             // A later skill of a chain continues the running decoration of its first skill.
             pDeco = static_cast<CIDecoSkill*>(pCaster->FindEffectById(dwChainRootId));
@@ -784,7 +790,7 @@ void CNetProcessIn::OnSkillActionResult(CMsgStreamBuffer* pMsg)
             {
                 // An attack on a user: remember the name and restart the 20 s timer 6 of the interface.
                 CIGIDObject* pUser = pDeco->FindUserTarget();
-                if ( pUser && g_GlobalDataManager.FindSkillDataOnDemand(dwSkillId)->HasActiveEffects() )
+                if ( pUser && pSkill->HasActiveEffects() )
                 {
                     g_charDependentData.SetLocalName(pUser->m_strName.c_str());
                     g_pCGInterface->KillTimer(TIMER_LAST_ATTACKED_USER);
@@ -792,7 +798,8 @@ void CNetProcessIn::OnSkillActionResult(CMsgStreamBuffer* pMsg)
                 }
                 // The skill orders the attack pets to the target.
                 CIGIDObject* pTarget = pDeco->GetTarget();
-                if ( pTarget && g_GlobalEffectManager.FindSkillEffectDef(dwSkillId)->bColumnF9 )
+                SSkillEffectDef* pEffect = pTarget ? g_GlobalEffectManager.FindSkillEffectDef(dwSkillId) : NULL;
+                if ( pEffect && pEffect->bColumnF9 )
                     CommandPetsToAttack(pTarget->m_dwGID);
             }
         }

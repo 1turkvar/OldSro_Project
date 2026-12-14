@@ -3167,6 +3167,22 @@ char CIFSlotWithHelp::ActivateInventoryItem()
             return 1;
         case 6: case 7: case 8: case 9:
             return UseItem();
+        case 20:
+        {
+            // Summon Flower: if still on cool-down let SendUseItemPacket report the delay;
+            // otherwise enter ground-targeting cursor mode (CPreUseItem::TARGETING_ITEM).
+            int nRemainMs = pRecord->byCoolTime
+                ? g_pCGInterface->m_pItemReuseDelay->GetGroupRemainTime(pRecord->byCoolTime)
+                : g_pCGInterface->m_pItemReuseDelay->GetItemRemainTime(pItem->GetRefItemId());
+            if ( nRemainMs )
+            {
+                g_pCGInterface->SendUseItemPacket(nSlot, -1, -1);
+                return 1;
+            }
+            g_pCGInterface->m_nTargetingContext = nSlot;
+            g_pCGInterface->SetTargetingMode(1);
+            return 1;
+        }
         default:
             g_pCGInterface->SendUseItemPacket(nSlot, -1, -1);
             return 1;
@@ -4753,7 +4769,7 @@ char CIFSlotWithHelp::AppendPetHelp(CIFHelperBubbleWindow* pBubble)
         // BUG(CL-2117): the recall time line ("PARAM_RECALL_TIME <n> s" of parameter 0) is formatted
         // but never added; nothing is shown.
         return 0;
-    case 6: case 7: case 8: case 9: case 11:
+    case 6: case 7: case 8: case 9: case 11: case 20:
     {
         // the cool-down: the remaining time of the group / item delay (re-shown every second), else
         // the full cool-down of the record

@@ -41,7 +41,8 @@ public:
 
     // 0x97FE30: reads the id, the shop code name (resolved to a shop id), the type/value and the
     // four param/desc pairs. Returns the resolved shop id.
-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
+    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
+        const char* path, DWORD row, bool& valid);
 
 public:
     SRefAccessPermissionOfShop m_Data;      // +04

@@ -1,3 +1,5 @@
+#include "../../../ConsignmentTrade.h"
+#include "../../../ItemChestProtocol.h"
 #include "NavMesh_new/RegionManagerBody.h"      // g_pRegionManager (winsock2.h before windows.h)
 #include "CIFConsole.h"
 #include "ConsoleHexString.h"                  // ParseHexString / ParsePrefixedWideHexString (0x53B9B0 / 0x53B830)
@@ -683,8 +685,43 @@ void CIFConsole::RegisterCommand(LWString strName, PFN_COMMAND pfnHandler)
 }
 
 // 0x558910
+static int SendChestGift(LVector<LWString>::Type& args,bool all)
+{
+    const size_t index=all ? 1 : 2;
+    if (args.size()<=index || args.size()>index+2) return 0;
+    char name[64]={0},code[129]={0};
+    if (!all && (args[1].empty() || !WideCharToMultiByte(CP_ACP,0,args[1].c_str(),-1,name,sizeof(name),NULL,NULL))) return 0;
+    if (args[index].empty() || !WideCharToMultiByte(CP_ACP,0,args[index].c_str(),-1,code,sizeof(code),NULL,NULL)) return 0;
+    long value=1;
+    if (args.size()>index+1)
+    {
+        wchar_t* end=NULL;
+        value=wcstol(args[index+1].c_str(),&end,10);
+        if (!end || *end || value<=0 || value>65535) return 0;
+    }
+    GUID id;
+    if (FAILED(CoCreateGuid(&id))) return 0;
+    BYTE op=all ? ItemChest::GiftAll : ItemChest::Gift;
+    WORD qty=(WORD)value;
+    CMsgStreamBuffer msg(ItemChest::Request);
+    msg.BeginWrite();
+    msg << op;
+    msg.WriteBytes(&id,sizeof(id));
+    msg.WriteBytes(name,sizeof(name));
+    msg.WriteBytes(code,sizeof(code));
+    msg << qty;
+    msg.BeginRead();
+    SendNetMessage(&msg);
+    return 1;
+}
+
+int CIFConsole::CmdChestGive(LVector<LWString>::Type& args) { return SendChestGift(args,false); }
+int CIFConsole::CmdChestGiveAll(LVector<LWString>::Type& args) { return SendChestGift(args,true); }
+
 void CIFConsole::RegisterCommands()
 {
+    RegisterCommand(L"ChestGive", &CIFConsole::CmdChestGive);
+    RegisterCommand(L"ChestGiveAll", &CIFConsole::CmdChestGiveAll);
     RegisterCommand(L"Hwanmode",              &CIFConsole::CmdHwanMode);
     RegisterCommand(L"VERIFY",                &CIFConsole::CmdVerify);
     RegisterCommand(L"NULL",                  &CIFConsole::CmdNullWrite);
@@ -811,6 +848,7 @@ void CIFConsole::RegisterCommands()
     RegisterCommand(L"SearchEventGuideID",    &CIFConsole::CmdSearchEventGuideID);
     RegisterCommand(L"soloposto",             &CIFConsole::CmdSoloPosTo);
     RegisterCommand(L"solo",                  &CIFConsole::CmdSolo);
+    RegisterCommand(L"ct", &CIFConsole::CmdConsignment);
     RegisterCommand(L"barena",                &CIFConsole::CmdBattleArena);
     RegisterCommand(L"batest",                &CIFConsole::CmdBattleArenaTest);
     RegisterCommand(L"batest1",               &CIFConsole::CmdBattleArenaTest1);
@@ -3269,6 +3307,25 @@ int CIFConsole::CmdSearchEventGuideID(LVector<LWString>::Type& vecArgs)
 }
 
 // 0x54C9A0 barena <kind> <a> [<b>]: the battle arena GM command (kind 6 and up carry <b>).
+int CIFConsole::CmdConsignment(LVector<LWString>::Type& args)
+{
+    if (args.size()!=2) return 0;
+    const wchar_t* s=Arg(args,1);
+    BYTE action=!_wcsicmp(s,L"start") ? Consignment::Start :
+        !_wcsicmp(s,L"stop") ? Consignment::Pause :
+        !_wcsicmp(s,L"end") ? Consignment::End : 0;
+    if (!action) return 0;
+    if (BeginNetRequest(OPCODE_GM_COMMAND,FALSE))
+    {
+        CMsgStreamBuffer msg(OPCODE_GM_COMMAND);
+        msg.BeginWrite();
+        msg << (WORD)GM_BATTLE_ARENA << (BYTE)Consignment::GMKind << action;
+        msg.BeginRead();
+        SendNetMessage(&msg);
+    }
+    return 1;
+}
+
 int CIFConsole::CmdBattleArena(LVector<LWString>::Type& vecArgs)
 {
     if ( vecArgs.size() < 3 )

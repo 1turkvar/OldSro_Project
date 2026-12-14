@@ -49,6 +49,8 @@ public:
         GUIDE_SERVER_EVENT          = 179,      // CIFServerEventGuide
         GUIDE_OPEN_MARKET           = 198,      // CIFOpenMarketAlramGuide
         GUIDE_EVENT_SECOND          = 30006,    // CIFEventGuideSecond
+        GUIDE_ITEM_CHEST = 30052,
+        GUIDE_ROLLBOOK = 30050,
         GUIDE_MACRO                 = 0x7A11,   // OldSro programmatic control id
     };
 

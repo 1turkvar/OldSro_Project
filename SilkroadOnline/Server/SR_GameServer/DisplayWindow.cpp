@@ -1042,11 +1042,8 @@ void CDisplayWindow::DrawAI(DISPLAY_DRAWER* pDrawer)
         }
 
         std::vector<DWORD>& vecNear = pTactics->m_vec80;
-        DWORD dwNear = vecNear.size();
-        std::vector<DWORD>::iterator itNear = vecNear.begin();
-        // BUG(GS-1093): the iterator never moves: every line goes to the first monster.
-        // BUG(GS-1094): a BYTE counter: more than 255 monsters never end the loop.
-        for (BYTE byNear = 0; byNear < dwNear; ++byNear)
+        for (std::vector<DWORD>::const_iterator itNear = vecNear.begin();
+             itNear != vecNear.end(); ++itNear)
         {
             CGObjChar* pNear = CGame::FindObjectByID(*itNear);
             if (!pNear)

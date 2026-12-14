@@ -1065,9 +1065,8 @@ DWORD CRTNavMeshDungeon::ResolveMove(int nArg1, int nArg2, NavPlace* pCur, NavPl
     TransformPoint(&cur.pos, &pCur->pos, &pBlock->m_matInvWorld);
     TransformPoint(&pNew->pos, &pNew->pos, &pBlock->m_matInvWorld);
     pNew->dw04 = pCur->dw04;
-    Vector3 vSaved;     // set (and read) only with flag bit 0 of the manager
-    if (rm.m_dwFlags & 1)
-        vSaved = pNew->pos;
+    // ResolveMove and ClipMove may change the target before the flag is tested.
+    const Vector3 vSaved = pNew->pos;
 
     DWORD dwResult = pBlock->m_pNMO->ResolveMove(nArg1, nArg2, &cur, pNew, pCtx);
     if (dwResult & 0x10000000)

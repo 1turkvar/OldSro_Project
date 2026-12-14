@@ -1,0 +1,13 @@
+---
+Checks: >
+  -*,
+  readability-duplicate-include,
+  readability-redundant-control-flow,
+  readability-redundant-declaration,
+  misc-redundant-expression,
+  performance-unnecessary-copy-initialization
+WarningsAsErrors: 'readability-duplicate-include'
+HeaderFilterRegex: '(^|[/\\])(Common|JMX_CommonServers|JMX_Library|JMX_ServerFramework|SilkroadOnline)[/\\]'
+SystemHeaders: false
+FormatStyle: none
+...

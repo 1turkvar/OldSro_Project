@@ -19,6 +19,8 @@
 #include "Data/CCharacterData.h"
 #include "Data/CItemData.h"
 #include "SilkroadOnline/OldCapeOptions.h"
+#include "SilkroadOnline/ConsignmentTrade.h"
+#include "RefDataString.h"
 #include "Data/CTeleportBuilding.h"
 #include "Data/MasteryData.h"
 #include "Data/GameGuideData.h"
@@ -895,7 +897,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
             {
                 // Each tab joins its tab group (nRefTabID is the group's id).
                 CRefShopTabData* pTab = new CRefShopTabData;
-                int nID = pTab->Parse(pLine, &separators);
+                bool valid;
+                int nID = pTab->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
+                if (!valid)
+                {
+                    delete pTab;
+                    break;
+                }
                 m_mapRefShopTab.insert(std::make_pair((DWORD)nID, pTab));
                 LMap<DWORD, CRefShopTabGroupData*>::Type::iterator it =
                     m_mapRefShopTabGroup.find((DWORD)pTab->GetData()->nRefTabID);
@@ -910,7 +918,10 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
                 // A row whose shop or tab group is unknown is skipped (the original does not test
                 // the lookups).
                 CRefMappingShopWithTabData mapping;
-                int nShopID = mapping.Parse(pLine, &separators);
+                bool valid;
+                int nShopID = mapping.Parse(pLine, &separators, pszPath, dwRow + 1, valid);
+                if (!valid)
+                    break;
                 LMap<DWORD, CRefShopdata*>::Type::iterator itShop = m_mapRefShop.find((DWORD)nShopID);
                 LMap<DWORD, CRefShopTabGroupData*>::Type::iterator itGroup =
                     m_mapRefShopTabGroup.find((DWORD)mapping.GetData()->nTabID);
@@ -951,9 +962,14 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
         case 41:
             if ((BYTE)ReadIntColumn(pLine))
             {
-                // An unknown package gets no item (the original does not test the lookup).
                 CRefScrapOfPackageItemData* pScrap = new CRefScrapOfPackageItemData;
-                int nID = pScrap->Parse(pLine, &separators);
+                bool valid;
+                int nID = pScrap->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
+                if (!valid)
+                {
+                    delete pScrap;
+                    break;
+                }
                 m_mapScrapOfPackageItem.insert(std::make_pair((DWORD)nID, pScrap));
                 LMap<DWORD, CRefPackageItemData*>::Type::iterator itPackage =
                     m_mapPackageItem.find((DWORD)pScrap->m_Data.nPackageID);
@@ -965,9 +981,14 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
         case 42:
             if ((BYTE)ReadIntColumn(pLine))
             {
-                // An unknown package gets no price (the original does not test the lookup).
                 CRefPricePolicyOfItem* pPrice = new CRefPricePolicyOfItem;
-                int nID = pPrice->Parse(pLine, &separators);
+                bool valid;
+                int nID = pPrice->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
+                if (!valid)
+                {
+                    delete pPrice;
+                    break;
+                }
                 m_mapPricePolicyOfItem.insert(std::make_pair((DWORD)nID, pPrice));
                 LMap<DWORD, CRefPackageItemData*>::Type::iterator itPackage =
                     m_mapPackageItem.find((DWORD)pPrice->GetData()->nPackageID);
@@ -980,7 +1001,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
             if ((BYTE)ReadIntColumn(pLine))
             {
                 CRefAccessPermissionOfShop* pRecord = new CRefAccessPermissionOfShop;
-                int nID = pRecord->Parse(pLine, &separators);
+                bool valid;
+                int nID = pRecord->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
+                if (!valid)
+                {
+                    delete pRecord;
+                    break;
+                }
                 m_mapAccessPermissionOfShop.insert(std::make_pair((DWORD)nID, pRecord));
             }
             break;
@@ -989,7 +1016,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
             if ((BYTE)ReadIntColumn(pLine))
             {
                 CRefTreatItemOfShop* pRecord = new CRefTreatItemOfShop;
-                int nID = pRecord->Parse(pLine, &separators);
+                bool valid;
+                int nID = pRecord->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
+                if (!valid)
+                {
+                    delete pRecord;
+                    break;
+                }
                 m_mapTreatItemOfShop.insert(std::make_pair((DWORD)nID, pRecord));
             }
             break;
@@ -998,7 +1031,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
             if ((BYTE)ReadIntColumn(pLine))
             {
                 CRefRewardPolicyToBuyScrapItem* pRecord = new CRefRewardPolicyToBuyScrapItem;
-                int nID = pRecord->Parse(pLine, &separators);
+                bool valid;
+                int nID = pRecord->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
+                if (!valid)
+                {
+                    delete pRecord;
+                    break;
+                }
                 m_mapRewardPolicyToBuyScrapItem.insert(std::make_pair((DWORD)nID, pRecord));
             }
             break;
@@ -1007,7 +1046,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
             if ((BYTE)ReadIntColumn(pLine))
             {
                 CRefRewardPolicyToSellPackageItem* pRecord = new CRefRewardPolicyToSellPackageItem;
-                int nID = pRecord->Parse(pLine, &separators);
+                bool valid;
+                int nID = pRecord->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
+                if (!valid)
+                {
+                    delete pRecord;
+                    break;
+                }
                 m_mapRewardPolicyToSellPackageItem.insert(std::make_pair((DWORD)nID, pRecord));
             }
             break;
@@ -1016,7 +1061,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
             if ((BYTE)ReadIntColumn(pLine))
             {
                 CRefRewardPolicyToSellScrapItem* pRecord = new CRefRewardPolicyToSellScrapItem;
-                int nID = pRecord->Parse(pLine, &separators);
+                bool valid;
+                int nID = pRecord->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
+                if (!valid)
+                {
+                    delete pRecord;
+                    break;
+                }
                 m_mapRewardPolicyToSellScrapItem.insert(std::make_pair((DWORD)nID, pRecord));
             }
             break;
@@ -1025,7 +1076,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
             if ((BYTE)ReadIntColumn(pLine))
             {
                 CRefConditionToSellPackageItem* pRecord = new CRefConditionToSellPackageItem;
-                int nID = pRecord->Parse(pLine, &separators);
+                bool valid;
+                int nID = pRecord->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
+                if (!valid)
+                {
+                    delete pRecord;
+                    break;
+                }
                 m_mapConditionToSellPackageItem.insert(std::make_pair((DWORD)nID, pRecord));
             }
             break;
@@ -1034,7 +1091,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
             if ((BYTE)ReadIntColumn(pLine))
             {
                 CRefConditionToBuyScrapItem* pRecord = new CRefConditionToBuyScrapItem;
-                int nID = pRecord->Parse(pLine, &separators);
+                bool valid;
+                int nID = pRecord->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
+                if (!valid)
+                {
+                    delete pRecord;
+                    break;
+                }
                 m_mapConditionToBuyScrapItem.insert(std::make_pair((DWORD)nID, pRecord));
             }
             break;
@@ -1043,7 +1106,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
             if ((BYTE)ReadIntColumn(pLine))
             {
                 CRefConditionToSellScrapItem* pRecord = new CRefConditionToSellScrapItem;
-                int nID = pRecord->Parse(pLine, &separators);
+                bool valid;
+                int nID = pRecord->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
+                if (!valid)
+                {
+                    delete pRecord;
+                    break;
+                }
                 m_mapConditionToSellScrapItem.insert(std::make_pair((DWORD)nID, pRecord));
             }
             break;
@@ -1052,7 +1121,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
             if ((BYTE)ReadIntColumn(pLine))
             {
                 CShopItemStockQuantity* pStock = new CShopItemStockQuantity;
-                WORD wKey = pStock->Parse(pLine, &separators);
+                bool valid;
+                WORD wKey = pStock->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
+                if (!valid)
+                {
+                    delete pStock;
+                    break;
+                }
                 m_setStockQuantityKey.insert(wKey);
                 m_mapStockQuantity.insert(std::make_pair(wKey, pStock));
             }
@@ -1451,7 +1526,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
             if ((BYTE)ReadIntColumn(pLine))
             {
                 CShopItemStockPeriod* pPeriod = new CShopItemStockPeriod;
-                int nID = pPeriod->Parse(pLine, &separators);
+                bool valid;
+                int nID = pPeriod->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
+                if (!valid)
+                {
+                    delete pPeriod;
+                    break;
+                }
                 m_mapStockPeriod.insert(std::make_pair((DWORD)nID, pPeriod));
             }
             break;
@@ -2298,6 +2379,8 @@ void CGlobalDataManager::ReleaseAllData()
     DeleteMapValues(m_mapPackageItem);
     DeleteMapValues(m_mapScrapOfPackageItem);
     DeleteMapValues(m_mapPricePolicyOfItem);
+    DeleteMapValues(m_mapStockQuantity);
+    m_setStockQuantityKey.clear();
     DeleteMapValues(m_mapAccessPermissionOfShop);
     DeleteMapValues(m_mapTreatItemOfShop);
     DeleteMapValues(m_mapRewardPolicyToSellPackageItem);
@@ -2556,6 +2639,30 @@ CItemData* CGlobalDataManager::FindItemDataOnDemand(DWORD dwRefObjId)
         it = m_dsItemMap.find(dwRefObjId);
 
     CItemData* pItem = it == m_dsItemMap.end() ? NULL : it->second;
+    if (!pItem && dwRefObjId==Consignment::Box)
+    {
+        // Optional row missing from some vSRO media. See Server/ConsignmentTrade/Install.sql.
+        pItem=new CItemData;
+        SItemRecord& box=*pItem->GetRecord();
+        box.dwID=dwRefObjId;
+        box.strCodeName=L"ITEM_TRADE_SPECIAL_BOX";
+        box.wTypeBits=(3<<2)|(3<<5)|(8<<7)|(3<<11);
+        box.byCountry=box.byCountryCopy=3;
+        box.dwDecayTime=1800000;
+        box.byCanSell=box.byCanBuy=box.byCanPick=1;
+        box.qwPrice=1;
+        box.dwScale=100;
+        box.dwExt1C0=5;
+        box.dwExt1C4=2;
+        box.byExt1D0=4;
+        box.dwMaxContain=(DWORD)-1;
+        box.dwItemCategoryMask=(DWORD)-1;
+        SetRefDataString(&box.strNameStrID,L"SN_ITEM_TRADE_SPECIAL_BOX",REFDATA_FOLDER_NONE);
+        SetRefDataString(&box.strDescStrID,L"SN_ITEM_TRADE_SPECIAL_BOX_TT_DESC",REFDATA_FOLDER_NONE);
+        SetRefDataString(&box.strAssocFileDrop,"item\\etc\\drop_trade.bsr",REFDATA_FOLDER_RES);
+        SetRefDataString(&box.strAssocFileIcon,"item\\etc\\trade_special_box.ddj",REFDATA_FOLDER_ICON);
+        m_dsItemMap.insert(std::make_pair(dwRefObjId,pItem));
+    }
     if (!OldCapeOptions::Enabled || !OldCapeOptions::IsVoucherId(dwRefObjId))
         return pItem;
 
@@ -2631,6 +2738,7 @@ CItemData* CGlobalDataManager::FindItemDataByNarrowName(const LString& strCodeNa
 {
     if (!m_pItemIdByName)
         return NULL;
+    if (strCodeName=="ITEM_TRADE_SPECIAL_BOX") return FindItemDataOnDemand(Consignment::Box);
     LHashMap<LString, DWORD>::Type::iterator it = m_pItemIdByName->find(strCodeName);
     if (it == m_pItemIdByName->end())
         return NULL;
@@ -3274,6 +3382,8 @@ CSkillData* CGlobalDataManager::FindSkillDataOnDemand(DWORD dwSkillId)
         if (!LoadRecordOnDemand(RECORD_FILE_SKILL, dwSkillId))
             return NULL;
         it = m_mapSkill.find(dwSkillId);
+        if (it == m_mapSkill.end() || !it->second)
+            return NULL;
         ResolveRelatedSkill(it->second);
     }
     return it->second;

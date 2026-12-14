@@ -1,0 +1,155 @@
+diff --git a/SilkroadOnline/Server/SR_GameServer/GObjPC_Calls.h b/SilkroadOnline/Server/SR_GameServer/GObjPC_Calls.h
+index 8f77c33..661c95e 100644
+--- a/SilkroadOnline/Server/SR_GameServer/GObjPC_Calls.h
++++ b/SilkroadOnline/Server/SR_GameServer/GObjPC_Calls.h
+@@ -110,7 +110,7 @@ int QuestMgr_IsInteractionAble(CGObjPC_QuestManager* pMgr, DWORD dwArg1);
+ int SpotMgr_RegisterSpot(DWORD dwArg1, CGObjPC_SpotManager* pMgr, BYTE byKind, DWORD dwArg3,
+                          DWORD dwObjID, DWORD dwArg5, GOBJ_PLACE place);
+ 
+-// sub_5798B0 (ID in ecx, manager pushed): the head node or a stack address (see there)
++// sub_5798B0 (ID in ecx, manager pushed): TRUE on removal, the list head on a miss.
+ BOOL SpotMgr_UnregisterSpot(DWORD dwSpotID, CGObjPC_SpotManager* pMgr);
+ 
+ // sub_579950 (manager, quest pushed): the address of the list
+diff --git a/SilkroadOnline/Server/SR_GameServer/GObjPC_QuestManager.cpp b/SilkroadOnline/Server/SR_GameServer/GObjPC_QuestManager.cpp
+index 8fd201b..d4c71c0 100644
+--- a/SilkroadOnline/Server/SR_GameServer/GObjPC_QuestManager.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/GObjPC_QuestManager.cpp
+@@ -104,17 +104,17 @@ BOOL QuestRecord_SetColumnEax(CInstanceQuest* pRecord, V InstanceQuestData::* pC
+     return (BOOL)(INT_PTR)pRecord;
+ }
+ 
+-// What sub_44A360 (std::vector<DWORD>::push_back) leaves in eax: the new end when there was
+-// room, else the address of the iterator temporary of its insert (a stack address; the address
+-// of a local here).
++// The current end is a non-owning EAX value. Recompute it after any reallocation.
++inline int VectorEndEax(std::vector<DWORD>& vec)
++{
++    return (int)(INT_PTR)vec.end()._Myptr;
++}
++
++// sub_44A360: keep the same end-pointer convention with and without spare capacity.
+ int VectorPushBackEax(std::vector<DWORD>& vec, DWORD dwValue)
+ {
+-    BOOL bRoom = vec.size() < vec.capacity();
+     vec.push_back(dwValue);
+-    if (bRoom)
+-        return (int)(INT_PTR)(&vec.front() + vec.size());
+-    int nTemp = 0;
+-    return (int)(INT_PTR)&nTemp;
++    return VectorEndEax(vec);
+ }
+ 
+ // The 0x30D5 quest update {2 or 1, quest ID, slot 10 << 4 | achievement count, sub_580AB0, the
+@@ -713,12 +713,6 @@ BYTE QuestMgr_GetQuestStatus(DWORD dwQuestID, CGObjPC_QuestManager* pMgr)
+ namespace
+ {
+ 
+-// What a vector find leaves in eax when the value is not there: the end pointer.
+-inline int VectorEndEax(std::vector<DWORD>& vec)
+-{
+-    return (int)(INT_PTR)vec.end()._Myptr;
+-}
+-
+ // sub_570CB0 / sub_570F10 / sub_571170: 1 when the player has the quest. Else a new _CHARQUEST
+ // record of table 10 (InitData; the character ID (slot 224) and the quest ID, start and end time
+ // now, the achievement count, the quest data 0; the dirty bits reset, then the status), its quest
+@@ -1148,7 +1142,7 @@ int QuestMgr_IsInteractionAble(CGObjPC_QuestManager* pMgr, DWORD dwArg1)
+ }
+ 
+ // sub_572150 (manager in eax; key, value pushed; slot 126): the instance dungeon info of the key.
+-// eax: the address of the insert's result (a stack address) for a new key, else the value's.
++// Both paths return the address of the stored value, never the insert temporary.
+ BOOL QuestMgr_SetInsDungeonInfo(CGObjPC_QuestManager* pMgr, DWORD dwArg1, DWORD dwArg2)
+ {
+     CGObjPC_QuestManager::InsDungeonMap& mapInfo = pMgr->m_mapInsDungeon;
+@@ -1156,7 +1150,7 @@ BOOL QuestMgr_SetInsDungeonInfo(CGObjPC_QuestManager* pMgr, DWORD dwArg1, DWORD
+     {
+         std::pair<CGObjPC_QuestManager::InsDungeonMap::iterator, bool> res =
+             mapInfo.insert(CGObjPC_QuestManager::InsDungeonMap::value_type(dwArg1, dwArg2));
+-        return (BOOL)(INT_PTR)&res;
++        return (BOOL)(INT_PTR)&res.first->second;
+     }
+     DWORD& dwValue = mapInfo[dwArg1];
+     dwValue = dwArg2;
+@@ -1173,8 +1167,7 @@ int QuestMgr_GetInsDungeonInfo(CGObjPC_QuestManager* pMgr, DWORD dwArg1)
+ }
+ 
+ // sub_572230 (manager in eax; event, kind, result pushed; slot 128): the result info of the event
+-// (new from the pool for a new event). eax: the address of the insert's result (a stack address)
+-// for a new event, else the info.
++// (new from the pool for a new event). Both paths return the stored event record.
+ BOOL QuestMgr_SetEventResultInfo(CGObjPC_QuestManager* pMgr, DWORD dwArg1, DWORD dwArg2,
+                                  DWORD dwArg3)
+ {
+@@ -1182,11 +1175,15 @@ BOOL QuestMgr_SetEventResultInfo(CGObjPC_QuestManager* pMgr, DWORD dwArg1, DWORD
+     if (mapInfo.find(dwArg1) == mapInfo.end())
+     {
+         sEventResult* pResult = EventResult_New();
++        if (!pResult)
++            return FALSE;
+         pResult->m_byResult = (BYTE)dwArg3;
+         pResult->m_byKind = (BYTE)dwArg2;
+         std::pair<CGObjPC_QuestManager::EventResultMap::iterator, bool> res =
+             mapInfo.insert(CGObjPC_QuestManager::EventResultMap::value_type(dwArg1, pResult));
+-        return (BOOL)(INT_PTR)&res;
++        if (!res.second)
++            EventResult_Delete(&pResult);
++        return (BOOL)(INT_PTR)res.first->second;
+     }
+     mapInfo[dwArg1]->m_byKind = (BYTE)dwArg2;
+     sEventResult* pResult = mapInfo[dwArg1];
+diff --git a/SilkroadOnline/Server/SR_GameServer/GameServer_2.cpp b/SilkroadOnline/Server/SR_GameServer/GameServer_2.cpp
+index 29aaa34..bfa0bf1 100644
+--- a/SilkroadOnline/Server/SR_GameServer/GameServer_2.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/GameServer_2.cpp
+@@ -131,7 +131,7 @@ int Quest::CQuestManager::Sub580150(DWORD dwArg1, DWORD dwArg2)
+             return BSAssertFail();
+         std::pair<Quest::CQuestManager::ValueMap::iterator, bool> result =
+             map.insert(Quest::CQuestManager::ValueMap::value_type(dwArg1, dwArg2));
+-        return (int)(INT_PTR)&result;
++        return (int)(INT_PTR)&result.first->second;
+     }
+     DWORD& dwValue = map[dwArg1];
+     dwValue += dwArg2;
+diff --git a/SilkroadOnline/Server/SR_GameServer/QuestGameServer.cpp b/SilkroadOnline/Server/SR_GameServer/QuestGameServer.cpp
+index 1b90acd..7b07616 100644
+--- a/SilkroadOnline/Server/SR_GameServer/QuestGameServer.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/QuestGameServer.cpp
+@@ -272,9 +272,7 @@ int SpotMgr_RegisterSpot(DWORD dwArg1, CGObjPC_SpotManager* pMgr, BYTE byKind, D
+     return (int)(INT_PTR)pSpot;
+ }
+ 
+-// sub_5798B0 (ID in ecx, manager pushed): the spot of the ID removed (0x30D7). eax: the list's
+-// head node when there is no such spot, else the address of the erase's iterator temporary (a
+-// stack address; the address of a local here).
++// sub_5798B0: retain the original nonzero result on removal and the head node on a miss.
+ BOOL SpotMgr_UnregisterSpot(DWORD dwSpotID, CGObjPC_SpotManager* pMgr)
+ {
+     CGObjPC_SpotManager::SpotList& list = pMgr->m_listSpot;
+@@ -285,8 +283,8 @@ BOOL SpotMgr_UnregisterSpot(DWORD dwSpotID, CGObjPC_SpotManager* pMgr)
+             continue;
+         SpotMgr_SendRemoved(pMgr, pSpot);
+         Spot_Delete(&pSpot);
+-        CGObjPC_SpotManager::SpotList::iterator itNext = list.erase(it);
+-        return (BOOL)(INT_PTR)&itNext;
++        list.erase(it);
++        return TRUE;
+     }
+     return (BOOL)(INT_PTR)list.end()._Mynode();
+ }
+diff --git a/SilkroadOnline/Server/SR_GameServer/QuestManager.h b/SilkroadOnline/Server/SR_GameServer/QuestManager.h
+index 937183c..bca9a0e 100644
+--- a/SilkroadOnline/Server/SR_GameServer/QuestManager.h
++++ b/SilkroadOnline/Server/SR_GameServer/QuestManager.h
+@@ -94,8 +94,8 @@ public:
+     // sub_580130 (quest ID in eax, manager pushed): slot 8 of the quest, 0 without one.
+     int Sub580130(DWORD dwArg1);                            // 0x580130
+     // sub_580150 (manager in eax; key, value pushed): adds the value to the key's DWORD (+0x20); a
+-    // new key needs a positive value (else asserted). Returns the address of the value / of the
+-    // insert result (a stack address in the original) / the assert's result.
++    // new key needs a positive value (else asserted). Both success paths return the stored
++    // value's address, valid until the entry is erased. Invalid input returns the assert result.
+     int Sub580150(DWORD dwArg1, DWORD dwArg2);              // 0x580150
+     // sub_5801E0 (manager in eax, key pushed): the key's DWORD, 0 without one.
+     int Sub5801E0(DWORD dwArg1);                            // 0x5801E0

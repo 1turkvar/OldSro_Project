@@ -247,7 +247,9 @@ public:
     // purchase (tab, count, package item, the item mall name of operation 0x18, the cart limit
     // of a trade good, the empty slots, the stock quantity and period, the price and the
     // conditions to sell the package item).
-    WORD CheckBuy(CGObjPC* pPC, CGStorage* pStorage, int nFirst, STORAGE_UPDATE* pUpdate); // 0x617A50
+    WORD CheckBuy(CGObjPC* pPC, CGStorage* pStorage, int nFirst, STORAGE_UPDATE* pUpdate,
+                  bool toItemChest = false); // 0x617A50
+    WORD BuyToItemChest(CGObjPC* player, STORAGE_UPDATE* update, const GUID& requestID);
     // sub_617EC0 (shop in eax, item in ecx, player pushed): the treat item conditions of the
     // _RefShop row for the item.
     WORD CheckTreatItem(CGObjPC* pPC, CGItem* pItem);                       // 0x617EC0

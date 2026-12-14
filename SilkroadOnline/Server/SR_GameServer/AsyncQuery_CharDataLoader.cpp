@@ -1,4 +1,5 @@
 #include "SR_GameServer/AsyncQuery_CharDataLoader.h"
+#include "SR_GameServer/ItemChest.h"
 #include "SR_GameServer/MessengerMgr.h"          // CMessengerMgr::FindMessenger (the memo load)
 
 #include "BSLib/Util/DateTimeUtil.h"
@@ -800,6 +801,8 @@ bool AQ_CharDataLoader::Execute()
             m_Data.m_pRecord = TakeSingleRecord(listRow);
 
             // The inventory and the avatar inventory.
+            if (!ItemChest::DeliverAtLogin(m_dwJID,m_dwCharID))
+                LogPrintf(0x2000000, "Item Chest delivery could not be confirmed [CharID: %u]",m_dwCharID);
             if (!m_Data.LoadStorage(CHAR_STORAGE_INVENTORY, m_dwCharID))
             {
                 LogPrintf(0x2000000, "LOADTARGET_CHARDATA_N_INVENTORY(PC Inventory) Failed (%d)",

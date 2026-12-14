@@ -58,11 +58,18 @@ CWicket::~CWicket()
 // CWicket::vf02
 void CWicket::Init(const DWORD* pdwWorldKey, DWORD dwArg, const sGameWorldCreateParam* pParam)
 {
+    TryInit(pdwWorldKey, dwArg, pParam);
+}
+
+bool CWicket::TryInit(const DWORD* pdwWorldKey, DWORD dwArg, const sGameWorldCreateParam* pParam)
+{
     *(DWORD*)&m_Key = *pdwWorldKey;
     m_dw0C = dwArg;
     pParam->CopyTo(m_Param);
-    CollectMembers();
+    if (CollectMembers() == (DWORD)-1)
+        return false;
     EnterMembers();
+    return true;
 }
 
 // CWicket::vf03
@@ -218,6 +225,14 @@ BYTE CWicket::EnterInstance(CGObjChar* pChar, BYTE byActivated)
     return 0;
 }
 
+bool CWicket::HasRequiredParty(const sGameWorldCreateParam& param)
+{
+    if (param.m_b4 != 4 || GetSingleton_CPartyManager()->FindParty(param.m_dw8))
+        return true;
+    LogPrintf(0x2000000, "Wicket skipped: missing party %u", param.m_dw8);
+    return false;
+}
+
 // CWicket::vf10: the list gets the JIDs of the wicket's kind (m_Param.m_b4); returns the size
 // of the list. Kind 3 only looks the guild up; kind 8 tells the siege fortress manager; kind 9
 // spawns the structure of the item (m_Param.m_dw8) in front of the player (m_Param.m_dw0) and
@@ -241,8 +256,9 @@ DWORD CWicket::CollectMembers()
         return (DWORD)m_listJID.size();
     case 4:
     {
-        // BUG(GS-2311): the party is not checked: an unknown party ID is a NULL dereference.
         CParty* pParty = GetSingleton_CPartyManager()->FindParty(m_Param.m_dw8);
+        if (!pParty)
+            return (DWORD)-1;
         for (PartyMemberList::iterator it = pParty->m_listMember.begin();
              it != pParty->m_listMember.end(); ++it)
         {
@@ -500,7 +516,14 @@ BYTE CBoxOffice::CreateWicket(const DWORD* pdwKey, DWORD dwArg,
         return 0;
     }
     CWicket* pWicket = PoolObject_Alloc<CWicket>();
-    pWicket->Init(pdwKey, dwArg, pParam);
+    if (!pWicket)
+        return 0;
+    if (!pWicket->TryInit(pdwKey, dwArg, pParam))
+    {
+        pWicket->Reset();
+        PoolObject_FreePtr(pWicket);
+        return 0;
+    }
     m_mapWicket.insert(WicketMap::value_type(*pdwKey, pWicket));
     return 1;
 }

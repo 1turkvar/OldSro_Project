@@ -272,9 +272,7 @@ int SpotMgr_RegisterSpot(DWORD dwArg1, CGObjPC_SpotManager* pMgr, BYTE byKind, D
     return (int)(INT_PTR)pSpot;
 }
 
-// sub_5798B0 (ID in ecx, manager pushed): the spot of the ID removed (0x30D7). eax: the list's
-// head node when there is no such spot, else the address of the erase's iterator temporary (a
-// stack address; the address of a local here).
+// sub_5798B0: retain the original nonzero result on removal and the head node on a miss.
 BOOL SpotMgr_UnregisterSpot(DWORD dwSpotID, CGObjPC_SpotManager* pMgr)
 {
     CGObjPC_SpotManager::SpotList& list = pMgr->m_listSpot;
@@ -285,8 +283,8 @@ BOOL SpotMgr_UnregisterSpot(DWORD dwSpotID, CGObjPC_SpotManager* pMgr)
             continue;
         SpotMgr_SendRemoved(pMgr, pSpot);
         Spot_Delete(&pSpot);
-        CGObjPC_SpotManager::SpotList::iterator itNext = list.erase(it);
-        return (BOOL)(INT_PTR)&itNext;
+        list.erase(it);
+        return TRUE;
     }
     return (BOOL)(INT_PTR)list.end()._Mynode();
 }

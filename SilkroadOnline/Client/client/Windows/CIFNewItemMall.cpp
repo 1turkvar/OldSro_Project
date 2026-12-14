@@ -1,4 +1,5 @@
 #include "CIFNewItemMall.h"
+#include "CIFItemChest.h"
 #include "ScriptText.h"                          // ParseDateTime
 #include "CIFEdit.h"
 #include "CIFNewItemSlotPopupWnd.h"
@@ -412,7 +413,7 @@ void CIFNewItemMall::PurchaseItems(int nCount, __int64 llTotal)
         PostItemOperationError(kTextMallNoSilk);
         return;
     }
-    if ( g_pCGInterface->GetMainPopup()->GetInventory()->CountEmptySlots() < nCount )
+    if ( !CIFItemChest::MallDelivery() && g_pCGInterface->GetMainPopup()->GetInventory()->CountEmptySlots() < nCount )
     {
         PostItemOperationError(kTextMallNoSlots);
         return;

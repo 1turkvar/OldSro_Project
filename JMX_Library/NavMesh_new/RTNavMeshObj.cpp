@@ -1066,7 +1066,7 @@ CRTNavCellTri* CRTNavMeshObj::FindEdgeCross(const Vector3* pFrom, CRTNavCellTri*
 
     SNavBuildRecord3C* pBest = NULL;
     float fBest = 0.0f;
-    Point2D ptBest;
+    Point2D ptBest = { pTo->x, pTo->z };
     Line2D segment;
     segment.p0.x = pTo->x;
     segment.p0.z = pTo->z;
@@ -2067,7 +2067,7 @@ CRTNavCellTri* CRTNavMeshObj::MoveAcrossCells(CRTNavCellTri* pCell, const Point2
     Line2D line;
     line.p0 = *pFrom;
     line.p1 = *pTo;
-    Point2D ptCross;
+    Point2D ptCross = line.p1;
     SNavBuildRecord3C* pEdge = NULL;
     int i;
     for (i = 0; i < 3; ++i)

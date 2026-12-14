@@ -1,0 +1,2124 @@
+diff --git a/JMX_CommonServers/GatewayServer/GatewayMainProcess.cpp b/JMX_CommonServers/GatewayServer/GatewayMainProcess.cpp
+index ab00750..fc192dc 100644
+--- a/JMX_CommonServers/GatewayServer/GatewayMainProcess.cpp
++++ b/JMX_CommonServers/GatewayServer/GatewayMainProcess.cpp
+@@ -346,7 +346,6 @@ void CGatewayMainProcess::OnMsg_6104(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
+     pReply->SendTo(pMsg->m_dwSessionID, FALSE);
+ }
+ 
+-// BUG(GW-001): an unknown shard ID writes through the NULL of the failed lookup.
+ void CGatewayMainProcess::OnMsg_6105(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
+ {
+     BYTE byCount;
+@@ -359,6 +358,17 @@ void CGatewayMainProcess::OnMsg_6105(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
+         *pMsg >> wUsers;
+         std::map<WORD, CERT_SHARD*>::iterator it = g_mapCertShard.find(wShardID);
+         CERT_SHARD* pShard = it == g_mapCertShard.end() ? NULL : it->second;
++        if (!pShard)
++        {
++            static DWORD lastWarning = 0;
++            const DWORD now = GetTickCount();
++            if (!lastWarning || now - lastWarning >= 60000)
++            {
++                LogPrintf(0x2000000, "Ignoring user count for unknown shard %u", (unsigned)wShardID);
++                lastWarning = now ? now : 1;
++            }
++            continue;
++        }
+         pShard->w557 = wUsers;
+     }
+ }
+diff --git a/JMX_CommonServers/GlobalManager/GlobalManagerJobs.cpp b/JMX_CommonServers/GlobalManager/GlobalManagerJobs.cpp
+index d11ac1d..807b137 100644
+--- a/JMX_CommonServers/GlobalManager/GlobalManagerJobs.cpp
++++ b/JMX_CommonServers/GlobalManager/GlobalManagerJobs.cpp
+@@ -282,16 +282,20 @@ bool COverlapJob_RefreshCommercialUser_Cash::OnComplete()
+             continue;
+         }
+         CMsg* pMsg = g_pBSNet->AllocMsg(FALSE);
++        if (!pMsg)
++        {
++            LogPrintf(0x2000000, "Cash refresh allocation failed for shard %u", (unsigned)pUser->wShardID);
++            continue;
++        }
+         pMsg->SetOpcode(0x6A00);
+         pMsg->WriteBytes(&pRow->Row.dwJID, 4);
+         pMsg->WriteBytes(&pRow->Row.dw8, 4);
+         pMsg->WriteBytes(&pRow->Row.dwC, 4);
+         pMsg->WriteBytes(&pRow->Row.by10, 1);
+         pMsg->WriteBytes(&pRow->Row.by11, 1);
+-        // BUG(GM-009): RelayMsgToBody_6008 releases the message in every case; it is released
+-        // a second time when the relay fails.
++        // Relay owns the input on every exit, including failure.
+         if (!RelayMsgToBody_6008(OwnerProcess(m_pOwner), pMsg, pShard->wManagerID, 0, 0, 0))
+-            g_pBSNet->ReleaseMsg(pMsg);
++            LogPrintf(0x2000000, "Cash refresh relay failed for shard %u", (unsigned)pUser->wShardID);
+     }
+     ReleaseRows();
+     return true;
+@@ -342,8 +346,10 @@ void COverlapJob_RefreshShardStatus::Init(CTask* pOwner)
+             item.byStatus = 2;
+         else if (nUp < nBodies)
+             item.byStatus = 1;
+-        // BUG(GM-010): a shard with the user limit 0 divides by zero.
+-        item.byRatio = (BYTE)(100 * pShard->w557 / pShard->w548);
++        // Keep availability separate from an unknown capacity. Never wrap the wire byte.
++        const unsigned limit = pShard->w548;
++        const unsigned ratio = limit ? 100u * pShard->w557 / limit : 0;
++        item.byRatio = (BYTE)(ratio > 255 ? 255 : ratio);
+         m_listShard.push_back(item);
+     }
+ }
+diff --git a/JMX_CommonServers/GlobalManager/GlobalManagerSlave.cpp b/JMX_CommonServers/GlobalManager/GlobalManagerSlave.cpp
+index 20cad95..0208d92 100644
+--- a/JMX_CommonServers/GlobalManager/GlobalManagerSlave.cpp
++++ b/JMX_CommonServers/GlobalManager/GlobalManagerSlave.cpp
+@@ -470,6 +470,22 @@ void CGlobalManagerSlave::SetSilkHistoryParam(CMsg* pMsg)
+         m_bSilkHistoryEnabled = TRUE;
+ }
+ 
++// PollSilkHistory runs only on the singleton slave thread. Keep retries
++// separate from the last successful poll and the purchase cursor.
++namespace
++{
++    struct SilkRetry
++    {
++        unsigned __int64 next;
++        DWORD delay;
++        void Fail(unsigned __int64 now)
++        {
++            delay = !delay ? 5000 : (delay >= 30000 ? 60000 : delay * 2);
++            next = now + delay;
++        }
++    };
++}
++
+ BOOL CGlobalManagerSlave::IsSilkHistoryDue()
+ {
+     LARGE_INTEGER* pliFrequency = GMSlave_GetPerfFrequency();
+@@ -484,6 +500,10 @@ void CGlobalManagerSlave::PollSilkHistory()
+ {
+     if (!m_pMainProcess || !IsSilkHistoryDue() || !g_pSilkDBSession)
+         return;
++    static SilkRetry retry = { 0, 0 };
++    if ((unsigned __int64)GMSlave_GetPerfCounterMs(GMSlave_GetPerfFrequency()) < retry.next)
++        return;
++    __int64 cursor = m_qwLastBuyNo;
+     SILK_POLL_ROW row;
+     memset(&row, 0, sizeof(row));
+     CDBQuery query;
+@@ -494,8 +514,6 @@ void CGlobalManagerSlave::PollSilkHistory()
+     query.m_pBuffer = (BYTE*)&row;
+     query.m_nRowSize = sizeof(row);
+     query.m_nBufferSize = sizeof(row);
+-    // BUG(GM-025): a failed query returns before m_qwLastSilkPoll is set; it is run again on
+-    // the next pass of the loop.
+     if (!m_qwLastSilkPoll)
+     {
+         char szQuery[0x2800] = { 0 };
+@@ -505,30 +523,42 @@ void CGlobalManagerSlave::PollSilkHistory()
+         {
+             LogPrintf(0x2000000,
+                       "You cannot support Silk History Function for User... (ErrCode:0xA8)");
++            retry.Fail(GMSlave_GetPerfCounterMs(GMSlave_GetPerfFrequency()));
+             return;
+         }
+-        m_qwLastBuyNo = row.dwSilkReason0;
++        cursor = row.dwSilkReason0;
+     }
+     char szQuery[0x2800] = { 0 };
+     strcpy_s(szQuery, sizeof(szQuery), s_szEncodedPollQuery);
+     DecodeText(szQuery);
+-    if (query.ExecuteFormat(szQuery, m_qwLastBuyNo, m_qwLastBuyNo, m_qwLastBuyNo, m_qwLastBuyNo)
++    if (query.ExecuteFormat(szQuery, cursor, cursor, cursor, cursor)
+         < 0)
+     {
+         LogPrintf(0x2000000,
+                   "You cannot support Silk History Function for User... (ErrCode:0x71)");
++        retry.Fail(GMSlave_GetPerfCounterMs(GMSlave_GetPerfFrequency()));
+         return;
+     }
+     CMsg* pMsg = g_pBSNet->AllocMsg(FALSE);
+     if (!pMsg)
++    {
++        retry.Fail(GMSlave_GetPerfCounterMs(GMSlave_GetPerfFrequency()));
+         return;
++    }
+     if (row.dwLastBuyNo)
+-        m_qwLastBuyNo = row.dwLastBuyNo;
+-    row.dwLastBuyNo = (DWORD)m_qwLastBuyNo;
++        cursor = row.dwLastBuyNo;
++    row.dwLastBuyNo = (DWORD)cursor;
+     pMsg->SetOpcode(0x231B);
+     pMsg->WriteBytes(&g_pSelfBody->byDivisionID, 1);
+     pMsg->WriteBytes(&row, sizeof(row));
+-    m_qwLastSilkPoll = GMSlave_GetPerfCounterMs(GMSlave_GetPerfFrequency());
+     if (!RelayMsgToBody_6008(m_pMainProcess, pMsg, g_pSelfBody->wParentID, 0, 0, 0))
++    {
+         LogPrintf(0x2000001, "RelayMsg Failed (%d) / %d", 346, 100);
++        retry.Fail(GMSlave_GetPerfCounterMs(GMSlave_GetPerfFrequency()));
++        return;
++    }
++    m_qwLastBuyNo = cursor;
++    m_qwLastSilkPoll = GMSlave_GetPerfCounterMs(GMSlave_GetPerfFrequency());
++    retry.next = 0;
++    retry.delay = 0;
+ }
+diff --git a/JMX_CommonServers/GlobalManager/PunishmentMgr.cpp b/JMX_CommonServers/GlobalManager/PunishmentMgr.cpp
+index 4804e0f..35ce175 100644
+--- a/JMX_CommonServers/GlobalManager/PunishmentMgr.cpp
++++ b/JMX_CommonServers/GlobalManager/PunishmentMgr.cpp
+@@ -274,18 +274,17 @@ BYTE CPunishmentMgr::GetActive(DWORD dwJID, BYTE* pOut)
+ void CPunishmentMgr::Tick()
+ {
+     FILETIME ftNow = Punishment_GetLocalFileTime();
+-    for (PunishmentMap::iterator it = m_mapPunishment.begin(); it != m_mapPunishment.end(); ++it)
++    PunishmentMap::iterator it = m_mapPunishment.begin();
++    while (it != m_mapPunishment.end())
+     {
+-        _Punishment_Info_Internal* pInfo = it->second;
++        PunishmentMap::iterator current = it++;
++        _Punishment_Info_Internal* pInfo = current->second;
+         if (pInfo->bActive == 1)
+         {
+             if (CompareFileTime(&pInfo->ftEnd, &ftNow) > 0)
+                 continue;
+             SendEnded(pInfo->dwJID, pInfo->byType);
+-            // BUG(GM-015): the loop goes on from the erased node (its iterator is incremented
+-            // after the erase).
+-            PunishmentMap::iterator itErased = it;
+-            m_mapPunishment.erase(itErased);
++            m_mapPunishment.erase(current);
+             pInfo->Release();
+         }
+         else if (CompareFileTime(&pInfo->ftBegin, &ftNow) <= 0)
+diff --git a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserData/PetWindow.cpp b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserData/PetWindow.cpp
+index 0a62f87..f6b954a 100644
+--- a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserData/PetWindow.cpp
++++ b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserData/PetWindow.cpp
+@@ -324,8 +324,6 @@ void CPetWindow::ReadPetData(CMassiveMsg* pMassive, BYTE byKind)
+         UserDataReadBytes(*pMassive, &wInventory, 2);
+         UserDataReadBytes(*pMassive, &wChest, 2);
+         DWORD dwCount = wInventory + wSummoned + wChest;
+-        // The state text is not reset between the rows.
+-        char szState[1024] = { 0 };
+         char szType[128];
+         for (DWORD i = 0; i < dwCount; ++i)
+         {
+@@ -359,19 +357,10 @@ void CPetWindow::ReadPetData(CMassiveMsg* pMassive, BYTE byKind)
+             UserDataReadBytes(*pMassive, &nExp, 8);
+             UserDataReadBytes(*pMassive, &wHGP, 2);
+             UserDataReadText(*pMassive, strRentEndTime);
+-            if (byState)
+-            {
+-                // BUG(SMCUD-032): without bit 0 the text is the previous row's (uninitialised on
+-                // the first one), and bit 1 formats the buffer into itself.
+-                if (byState & 1)
+-                    sprintf_s(szState, 0x400, "alive");
+-                if (byState & 2)
+-                    strcat_s(szState, sizeof(szState), " & summoned");
+-            }
+-            else
+-            {
+-                sprintf_s(szState, 0x400, "dead");
+-            }
++            const char* szState = byState == 0 ? "dead" :
++                                  (byState & 3) == 3 ? "alive & summoned" :
++                                  (byState & 1) ? "alive" :
++                                  (byState & 2) ? "summoned" : "unknown";
+ 
+             int nItem = (int)ListView_AppendItemText(m_hPetList, "", dwPetID);
+             ListView_SetItemTextF(m_hPetList, nItem, 0, "%d", dwPetID);
+@@ -379,8 +368,7 @@ void CPetWindow::ReadPetData(CMassiveMsg* pMassive, BYTE byKind)
+             ListView_SetItemTextF(m_hPetList, nItem, 2, "%s", strName.c_str());
+             ListView_SetItemTextF(m_hPetList, nItem, 3, "%s", szState);
+             ListView_SetItemTextF(m_hPetList, nItem, 4, "%d", byLevel);
+-            // BUG(SMCUD-033): "%ld" shows only the low 32 bits of the 64-bit exp.
+-            ListView_SetItemTextF(m_hPetList, nItem, 5, "%ld", (long)nExp);
++            ListView_SetItemTextF(m_hPetList, nItem, 5, "%I64d", nExp);
+             ListView_SetItemTextF(m_hPetList, nItem, 6, "%d", wHGP);
+             ListView_SetItemTextF(m_hPetList, nItem, 7, "%s", strRentEndTime.c_str());
+             const char* pszLocation;
+diff --git a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserData/RefDataMgr.cpp b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserData/RefDataMgr.cpp
+index 3a47816..9d45d01 100644
+--- a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserData/RefDataMgr.cpp
++++ b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserData/RefDataMgr.cpp
+@@ -15,8 +15,6 @@ CRefDataMgr* g_pRefDataMgr = NULL;  // 0x100BF39C
+ // 0x10029200 RefSkillMastery, 0x10029340 RefQuest, 0x10029480 RefMagicOption,
+ // 0x100295C0 RefMagicOptAssign, 0x10029730 RefLevelExpOffset, 0x10029860 RefSiegeFortress,
+ // 0x10029AE0 RefServerEventID, 0x100322A0 RefObjItem, 0x100323E0 RefObjChar, 0x10032540 RefSkill.
+-// BUG(SMCUD-055): the record of a row that cannot be read, and the record of an ID already in
+-// the map, are not deleted.
+ template <class T>
+ bool LoadRefData(const char* pszFile, CRefDataMap<T>& mapData)
+ {
+@@ -31,11 +29,13 @@ bool LoadRefData(const char* pszFile, CRefDataMap<T>& mapData)
+         T* pData = new T;
+         if (!pData->Parse(parser))
+         {
++            delete pData;
+             if (!BSAssertDialog(894, SR_GAMEREFDATA_H, "false"))
+                 DebugBreak();
+             return false;
+         }
+-        mapData.insert(typename CRefDataMap<T>::value_type(pData->GetRefDataKey(), pData));
++        if (!mapData.insert(typename CRefDataMap<T>::value_type(pData->GetRefDataKey(), pData)).second)
++            delete pData;
+     }
+     return true;
+ }
+@@ -43,17 +43,11 @@ bool LoadRefData(const char* pszFile, CRefDataMap<T>& mapData)
+ // An index file (ItemData.txt, CharacterData.txt, SkillData.txt) whose rows are the names of the
+ // part files, in the index's folder. The instances: 0x100310D0 RefObjItem, 0x100313A0 RefObjChar,
+ // 0x10031670 RefSkill.
+-// BUG(SMCUD-055): the parser is not deleted when the index cannot be read.
+ template <class T>
+ bool LoadRefDataIndex(std::string strFile, CRefDataMap<T>& mapData)
+ {
+-    CRefDataParser* pParser = new CRefDataParser;
+-    if (!pParser)
+-    {
+-        SMLog(SM_LOG_FATAL, "^2pParser is NULL");
+-        return false;
+-    }
+-    if (!pParser->Open(strFile.c_str()))
++    CRefDataParser parser;
++    if (!parser.Open(strFile.c_str()))
+     {
+         SMLog(SM_LOG_FATAL, "^2failed to load %s", strFile.c_str());
+         return false;
+@@ -66,9 +60,9 @@ bool LoadRefDataIndex(std::string strFile, CRefDataMap<T>& mapData)
+         SMLog(SM_LOG_FATAL, "2failed to load %s", strFile.c_str());
+         return false;
+     }
+-    while (pParser->IsValid())
++    while (parser.IsValid())
+     {
+-        const char* pszPart = pParser->ReadString(bFound);
++        const char* pszPart = parser.ReadString(bFound);
+         if (!bFound)
+             return false;
+         strFile = strFolder;
+@@ -79,7 +73,6 @@ bool LoadRefDataIndex(std::string strFile, CRefDataMap<T>& mapData)
+             return false;
+         }
+     }
+-    delete pParser;
+     return true;
+ }
+ 
+@@ -241,6 +234,16 @@ bool CRefDataMgr::GetMagicOptionGroup(BYTE byRace, std::set<WORD>& setOption)
+ // 0x10028820
+ void CRefDataMgr::MakeMagicOptionGroup()
+ {
++    m_mapMagicOptionGroup.clear();
++    typedef std::multimap<std::string, WORD> OptionIndex;
++    OptionIndex active;
++    for (CRefDataMap<RefMagicOption>::iterator it = m_mapMagicOption.begin();
++         it != m_mapMagicOption.end(); ++it)
++    {
++        RefMagicOption* opt = it->second;
++        if (opt->m_byService == 1 && opt->m_dwID <= 0xFFFF)
++            active.insert(OptionIndex::value_type(opt->m_strMOptName128, (WORD)opt->m_dwID));
++    }
+     for (CRefDataMap<RefMagicOptAssign>::iterator itAssign = m_mapMagicOptAssign.begin();
+          itAssign != m_mapMagicOptAssign.end(); ++itAssign)
+     {
+@@ -257,17 +260,11 @@ void CRefDataMgr::MakeMagicOptionGroup()
+         for (int i = 0; i < 25; ++i)
+         {
+             const std::string& strOption = pAssign->m_astrAvailMOpt[i];
+-            // The end mark can only match an empty name, so the 25 names are always walked.
+-            if (strOption.empty() && strOption == "xxx")
+-                break;
+-            // BUG(SMCUD-050): the name is never compared: every option in service goes into the
+-            // race's set.
+-            for (CRefDataMap<RefMagicOption>::iterator itOption = m_mapMagicOption.begin();
+-                 itOption != m_mapMagicOption.end(); ++itOption)
+-            {
+-                if (itOption->second->m_byService == 1)
+-                    setOption.insert((WORD)itOption->second->m_dwID);
+-            }
++            if (strOption.empty() || strOption == "xxx")
++                continue;
++            std::pair<OptionIndex::iterator, OptionIndex::iterator> range = active.equal_range(strOption);
++            for (OptionIndex::iterator option = range.first; option != range.second; ++option)
++                setOption.insert(option->second);
+         }
+     }
+ }
+diff --git a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserData/RefDataMgr.h b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserData/RefDataMgr.h
+index 703c961..38063a7 100644
+--- a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserData/RefDataMgr.h
++++ b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserData/RefDataMgr.h
+@@ -23,9 +23,7 @@
+ // GetRefDataMgr (global 0x100BF39C); its loaders come from the framework header
+ // d:\work2005\source\jmx_commonservers\tools\servicemanager\framework\SR_GameRefData.h.
+ 
+-// A map of ID to record that owns its records (12 bytes, a std::map). Its constructor deletes
+-// the records of the (empty) map, as the original's (0x1000A6D0, 0x1000AD50, 0x1000B1F0...); its
+-// destructor is the map's and does not delete them.
++// Each ID map owns its accepted records.
+ template <class T>
+ class CRefDataMap : public std::map<DWORD, T*>
+ {
+@@ -35,6 +33,12 @@ public:
+         DeleteAll();
+     }
+ 
++    ~CRefDataMap() { DeleteAll(); }
++
++private:
++    CRefDataMap(const CRefDataMap&);
++    CRefDataMap& operator=(const CRefDataMap&);
++public:
+     void DeleteAll()
+     {
+         for (typename std::map<DWORD, T*>::iterator it = this->begin(); it != this->end(); ++it)
+@@ -54,8 +58,6 @@ public:
+     // Text code (column 1 of the text tables) to text (column 8).
+     typedef stdext::hash_map<std::string, std::string> TextMap;
+ 
+-    // 0x1000A580 (members 0x1000A5D0) and destructor 0x10003C30 (delete 0x10003B80): the members'.
+-    // BUG(SMCUD-051): the destructor does not delete the records of the maps.
+ 
+     // 0x10028070: every reference file; false when one of them fails (the others are still
+     // read).
+diff --git a/SilkroadOnline/Client/client/Core/CGlobalDataManager.cpp b/SilkroadOnline/Client/client/Core/CGlobalDataManager.cpp
+index 0175048..ba0dee1 100644
+--- a/SilkroadOnline/Client/client/Core/CGlobalDataManager.cpp
++++ b/SilkroadOnline/Client/client/Core/CGlobalDataManager.cpp
+@@ -895,7 +895,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
+             {
+                 // Each tab joins its tab group (nRefTabID is the group's id).
+                 CRefShopTabData* pTab = new CRefShopTabData;
+-                int nID = pTab->Parse(pLine, &separators);
++                bool valid;
++                int nID = pTab->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
++                if (!valid)
++                {
++                    delete pTab;
++                    break;
++                }
+                 m_mapRefShopTab.insert(std::make_pair((DWORD)nID, pTab));
+                 LMap<DWORD, CRefShopTabGroupData*>::Type::iterator it =
+                     m_mapRefShopTabGroup.find((DWORD)pTab->GetData()->nRefTabID);
+@@ -910,7 +916,10 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
+                 // A row whose shop or tab group is unknown is skipped (the original does not test
+                 // the lookups).
+                 CRefMappingShopWithTabData mapping;
+-                int nShopID = mapping.Parse(pLine, &separators);
++                bool valid;
++                int nShopID = mapping.Parse(pLine, &separators, pszPath, dwRow + 1, valid);
++                if (!valid)
++                    break;
+                 LMap<DWORD, CRefShopdata*>::Type::iterator itShop = m_mapRefShop.find((DWORD)nShopID);
+                 LMap<DWORD, CRefShopTabGroupData*>::Type::iterator itGroup =
+                     m_mapRefShopTabGroup.find((DWORD)mapping.GetData()->nTabID);
+@@ -951,9 +960,14 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
+         case 41:
+             if ((BYTE)ReadIntColumn(pLine))
+             {
+-                // An unknown package gets no item (the original does not test the lookup).
+                 CRefScrapOfPackageItemData* pScrap = new CRefScrapOfPackageItemData;
+-                int nID = pScrap->Parse(pLine, &separators);
++                bool valid;
++                int nID = pScrap->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
++                if (!valid)
++                {
++                    delete pScrap;
++                    break;
++                }
+                 m_mapScrapOfPackageItem.insert(std::make_pair((DWORD)nID, pScrap));
+                 LMap<DWORD, CRefPackageItemData*>::Type::iterator itPackage =
+                     m_mapPackageItem.find((DWORD)pScrap->m_Data.nPackageID);
+@@ -965,9 +979,14 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
+         case 42:
+             if ((BYTE)ReadIntColumn(pLine))
+             {
+-                // An unknown package gets no price (the original does not test the lookup).
+                 CRefPricePolicyOfItem* pPrice = new CRefPricePolicyOfItem;
+-                int nID = pPrice->Parse(pLine, &separators);
++                bool valid;
++                int nID = pPrice->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
++                if (!valid)
++                {
++                    delete pPrice;
++                    break;
++                }
+                 m_mapPricePolicyOfItem.insert(std::make_pair((DWORD)nID, pPrice));
+                 LMap<DWORD, CRefPackageItemData*>::Type::iterator itPackage =
+                     m_mapPackageItem.find((DWORD)pPrice->GetData()->nPackageID);
+@@ -980,7 +999,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
+             if ((BYTE)ReadIntColumn(pLine))
+             {
+                 CRefAccessPermissionOfShop* pRecord = new CRefAccessPermissionOfShop;
+-                int nID = pRecord->Parse(pLine, &separators);
++                bool valid;
++                int nID = pRecord->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
++                if (!valid)
++                {
++                    delete pRecord;
++                    break;
++                }
+                 m_mapAccessPermissionOfShop.insert(std::make_pair((DWORD)nID, pRecord));
+             }
+             break;
+@@ -989,7 +1014,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
+             if ((BYTE)ReadIntColumn(pLine))
+             {
+                 CRefTreatItemOfShop* pRecord = new CRefTreatItemOfShop;
+-                int nID = pRecord->Parse(pLine, &separators);
++                bool valid;
++                int nID = pRecord->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
++                if (!valid)
++                {
++                    delete pRecord;
++                    break;
++                }
+                 m_mapTreatItemOfShop.insert(std::make_pair((DWORD)nID, pRecord));
+             }
+             break;
+@@ -998,7 +1029,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
+             if ((BYTE)ReadIntColumn(pLine))
+             {
+                 CRefRewardPolicyToBuyScrapItem* pRecord = new CRefRewardPolicyToBuyScrapItem;
+-                int nID = pRecord->Parse(pLine, &separators);
++                bool valid;
++                int nID = pRecord->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
++                if (!valid)
++                {
++                    delete pRecord;
++                    break;
++                }
+                 m_mapRewardPolicyToBuyScrapItem.insert(std::make_pair((DWORD)nID, pRecord));
+             }
+             break;
+@@ -1007,7 +1044,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
+             if ((BYTE)ReadIntColumn(pLine))
+             {
+                 CRefRewardPolicyToSellPackageItem* pRecord = new CRefRewardPolicyToSellPackageItem;
+-                int nID = pRecord->Parse(pLine, &separators);
++                bool valid;
++                int nID = pRecord->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
++                if (!valid)
++                {
++                    delete pRecord;
++                    break;
++                }
+                 m_mapRewardPolicyToSellPackageItem.insert(std::make_pair((DWORD)nID, pRecord));
+             }
+             break;
+@@ -1016,7 +1059,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
+             if ((BYTE)ReadIntColumn(pLine))
+             {
+                 CRefRewardPolicyToSellScrapItem* pRecord = new CRefRewardPolicyToSellScrapItem;
+-                int nID = pRecord->Parse(pLine, &separators);
++                bool valid;
++                int nID = pRecord->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
++                if (!valid)
++                {
++                    delete pRecord;
++                    break;
++                }
+                 m_mapRewardPolicyToSellScrapItem.insert(std::make_pair((DWORD)nID, pRecord));
+             }
+             break;
+@@ -1025,7 +1074,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
+             if ((BYTE)ReadIntColumn(pLine))
+             {
+                 CRefConditionToSellPackageItem* pRecord = new CRefConditionToSellPackageItem;
+-                int nID = pRecord->Parse(pLine, &separators);
++                bool valid;
++                int nID = pRecord->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
++                if (!valid)
++                {
++                    delete pRecord;
++                    break;
++                }
+                 m_mapConditionToSellPackageItem.insert(std::make_pair((DWORD)nID, pRecord));
+             }
+             break;
+@@ -1034,7 +1089,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
+             if ((BYTE)ReadIntColumn(pLine))
+             {
+                 CRefConditionToBuyScrapItem* pRecord = new CRefConditionToBuyScrapItem;
+-                int nID = pRecord->Parse(pLine, &separators);
++                bool valid;
++                int nID = pRecord->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
++                if (!valid)
++                {
++                    delete pRecord;
++                    break;
++                }
+                 m_mapConditionToBuyScrapItem.insert(std::make_pair((DWORD)nID, pRecord));
+             }
+             break;
+@@ -1043,7 +1104,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
+             if ((BYTE)ReadIntColumn(pLine))
+             {
+                 CRefConditionToSellScrapItem* pRecord = new CRefConditionToSellScrapItem;
+-                int nID = pRecord->Parse(pLine, &separators);
++                bool valid;
++                int nID = pRecord->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
++                if (!valid)
++                {
++                    delete pRecord;
++                    break;
++                }
+                 m_mapConditionToSellScrapItem.insert(std::make_pair((DWORD)nID, pRecord));
+             }
+             break;
+@@ -1052,7 +1119,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
+             if ((BYTE)ReadIntColumn(pLine))
+             {
+                 CShopItemStockQuantity* pStock = new CShopItemStockQuantity;
+-                WORD wKey = pStock->Parse(pLine, &separators);
++                bool valid;
++                WORD wKey = pStock->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
++                if (!valid)
++                {
++                    delete pStock;
++                    break;
++                }
+                 m_setStockQuantityKey.insert(wKey);
+                 m_mapStockQuantity.insert(std::make_pair(wKey, pStock));
+             }
+@@ -1451,7 +1524,13 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
+             if ((BYTE)ReadIntColumn(pLine))
+             {
+                 CShopItemStockPeriod* pPeriod = new CShopItemStockPeriod;
+-                int nID = pPeriod->Parse(pLine, &separators);
++                bool valid;
++                int nID = pPeriod->Parse(pLine, &separators, pszPath, dwRow + 1, valid);
++                if (!valid)
++                {
++                    delete pPeriod;
++                    break;
++                }
+                 m_mapStockPeriod.insert(std::make_pair((DWORD)nID, pPeriod));
+             }
+             break;
+@@ -2298,6 +2377,8 @@ void CGlobalDataManager::ReleaseAllData()
+     DeleteMapValues(m_mapPackageItem);
+     DeleteMapValues(m_mapScrapOfPackageItem);
+     DeleteMapValues(m_mapPricePolicyOfItem);
++    DeleteMapValues(m_mapStockQuantity);
++    m_setStockQuantityKey.clear();
+     DeleteMapValues(m_mapAccessPermissionOfShop);
+     DeleteMapValues(m_mapTreatItemOfShop);
+     DeleteMapValues(m_mapRewardPolicyToSellPackageItem);
+diff --git a/SilkroadOnline/Client/client/Data/CRefAccessPermissionOfShop.cpp b/SilkroadOnline/Client/client/Data/CRefAccessPermissionOfShop.cpp
+index 937effd..d3d11a8 100644
+--- a/SilkroadOnline/Client/client/Data/CRefAccessPermissionOfShop.cpp
++++ b/SilkroadOnline/Client/client/Data/CRefAccessPermissionOfShop.cpp
+@@ -1,3 +1,4 @@
++#include "ClientLog.h"
+ #include "Data/CRefAccessPermissionOfShop.h"
+ 
+ #include "gfx/gfxmainframe/StringProcessW.h"
+@@ -16,15 +17,25 @@ CRefAccessPermissionOfShop::~CRefAccessPermissionOfShop()
+ }
+ 
+ // 0x97FE30
+-int CRefAccessPermissionOfShop::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
++int CRefAccessPermissionOfShop::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid)
+ {
++    valid = false;
+     LWString strToken;
+ 
+     m_Data.nID = pLine->ReadInt(NULL, true);
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+-    // BUG(CL-SHOP-NULLDEREF): the shop lookup result is dereferenced without a null check.
+-    m_Data.nShopID = g_GlobalDataManager.FindShopByName(strToken)->GetData()->nID;
++    {
++        CRefShopdata* ref = g_GlobalDataManager.FindShopByName(strToken);
++        if (!ref)
++        {
++            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefShop key=%ls",
++                            path, row, strToken.c_str());
++            return 0;
++        }
++        m_Data.nShopID = ref->GetData()->nID;
++    }
+ 
+     m_Data.byType = (BYTE)pLine->ReadInt(NULL, true);
+     m_Data.nValue = pLine->ReadInt(NULL, true);
+@@ -36,5 +47,6 @@ int CRefAccessPermissionOfShop::Parse(CStringProcessW* pLine, STRING_SEPARATORS_
+         SetRefDataString(&m_Data.astrParamDesc[i], strToken.c_str(), REFDATA_FOLDER_NONE);
+     }
+ 
++    valid = true;
+     return m_Data.nShopID;
+ }
+diff --git a/SilkroadOnline/Client/client/Data/CRefAccessPermissionOfShop.h b/SilkroadOnline/Client/client/Data/CRefAccessPermissionOfShop.h
+index 90c5721..db65d16 100644
+--- a/SilkroadOnline/Client/client/Data/CRefAccessPermissionOfShop.h
++++ b/SilkroadOnline/Client/client/Data/CRefAccessPermissionOfShop.h
+@@ -41,7 +41,8 @@ public:
+ 
+     // 0x97FE30: reads the id, the shop code name (resolved to a shop id), the type/value and the
+     // four param/desc pairs. Returns the resolved shop id.
+-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
++    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid);
+ 
+ public:
+     SRefAccessPermissionOfShop m_Data;      // +04
+diff --git a/SilkroadOnline/Client/client/Data/CRefConditionToBuyScrapItem.cpp b/SilkroadOnline/Client/client/Data/CRefConditionToBuyScrapItem.cpp
+index 651f076..778872d 100644
+--- a/SilkroadOnline/Client/client/Data/CRefConditionToBuyScrapItem.cpp
++++ b/SilkroadOnline/Client/client/Data/CRefConditionToBuyScrapItem.cpp
+@@ -1,3 +1,4 @@
++#include "ClientLog.h"
+ #include "Data/CRefConditionToBuyScrapItem.h"
+ 
+ #include "gfx/gfxmainframe/StringProcessW.h"
+@@ -21,8 +22,10 @@ SRefConditionToBuyScrapItem* CRefConditionToBuyScrapItem::GetData()
+ }
+ 
+ // 0x980030
+-int CRefConditionToBuyScrapItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
++int CRefConditionToBuyScrapItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid)
+ {
++    valid = false;
+     LWString strToken;
+ 
+     m_Data.nID = pLine->ReadInt(NULL, true);
+@@ -31,8 +34,16 @@ int CRefConditionToBuyScrapItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS
+         m_Data.abyCond[i] = (BYTE)pLine->ReadInt(NULL, true);
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+-    // BUG(CL-SHOP-NULLDEREF): item lookup result dereferenced without a null check.
+-    m_Data.nItemID = g_GlobalDataManager.FindObjectRecordByCodeName(strToken)->dwID;
++    {
++        SObjectDefinition* ref = g_GlobalDataManager.FindObjectRecordByCodeName(strToken);
++        if (!ref)
++        {
++            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefObjCommon key=%ls",
++                            path, row, strToken.c_str());
++            return 0;
++        }
++        m_Data.nItemID = ref->dwID;
++    }
+ 
+     m_Data.byFlag = (BYTE)pLine->ReadInt(NULL, true);
+     m_Data.nValue = pLine->ReadInt(NULL, true);
+@@ -44,5 +55,6 @@ int CRefConditionToBuyScrapItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS
+         SetRefDataString(&m_Data.astrParamDesc[i], strToken.c_str(), REFDATA_FOLDER_NONE);
+     }
+ 
++    valid = true;
+     return m_Data.nItemID;
+ }
+diff --git a/SilkroadOnline/Client/client/Data/CRefConditionToBuyScrapItem.h b/SilkroadOnline/Client/client/Data/CRefConditionToBuyScrapItem.h
+index 495e12f..39bdf3a 100644
+--- a/SilkroadOnline/Client/client/Data/CRefConditionToBuyScrapItem.h
++++ b/SilkroadOnline/Client/client/Data/CRefConditionToBuyScrapItem.h
+@@ -47,7 +47,8 @@ public:
+     SRefConditionToBuyScrapItem* GetData();
+     // 0x980030: id, five condition bytes, an item code name (resolved to an item id), a flag,
+     // a value and four param/desc pairs. Returns the resolved item id.
+-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
++    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid);
+ 
+ public:
+     SRefConditionToBuyScrapItem m_Data;     // +04
+diff --git a/SilkroadOnline/Client/client/Data/CRefConditionToSellPackageItem.cpp b/SilkroadOnline/Client/client/Data/CRefConditionToSellPackageItem.cpp
+index f221f9d..8d17ecd 100644
+--- a/SilkroadOnline/Client/client/Data/CRefConditionToSellPackageItem.cpp
++++ b/SilkroadOnline/Client/client/Data/CRefConditionToSellPackageItem.cpp
+@@ -1,3 +1,4 @@
++#include "ClientLog.h"
+ #include "Data/CRefConditionToSellPackageItem.h"
+ 
+ #include "gfx/gfxmainframe/StringProcessW.h"
+@@ -15,15 +16,25 @@ CRefConditionToSellPackageItem::~CRefConditionToSellPackageItem()
+ }
+ 
+ // 0x9802B0
+-int CRefConditionToSellPackageItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
++int CRefConditionToSellPackageItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid)
+ {
++    valid = false;
+     LWString strToken;
+ 
+     m_Data.nID = pLine->ReadInt(NULL, true);
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+-    // BUG(CL-SHOP-NULLDEREF): package lookup result dereferenced without a null check.
+-    m_Data.nPackageID = g_GlobalDataManager.FindPackageByName(strToken)->GetData()->nID;
++    {
++        CRefPackageItemData* ref = g_GlobalDataManager.FindPackageByName(strToken);
++        if (!ref)
++        {
++            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefPackageItem key=%ls",
++                            path, row, strToken.c_str());
++            return 0;
++        }
++        m_Data.nPackageID = ref->GetData()->nID;
++    }
+ 
+     m_Data.byType = (BYTE)pLine->ReadInt(NULL, true);
+     m_Data.nValue = pLine->ReadInt(NULL, true);
+@@ -35,5 +46,6 @@ int CRefConditionToSellPackageItem::Parse(CStringProcessW* pLine, STRING_SEPARAT
+         SetRefDataString(&m_Data.astrParamDesc[i], strToken.c_str(), REFDATA_FOLDER_NONE);
+     }
+ 
++    valid = true;
+     return m_Data.nPackageID;
+ }
+diff --git a/SilkroadOnline/Client/client/Data/CRefConditionToSellPackageItem.h b/SilkroadOnline/Client/client/Data/CRefConditionToSellPackageItem.h
+index 6a6ba83..c441584 100644
+--- a/SilkroadOnline/Client/client/Data/CRefConditionToSellPackageItem.h
++++ b/SilkroadOnline/Client/client/Data/CRefConditionToSellPackageItem.h
+@@ -40,7 +40,8 @@ public:
+ 
+     // 0x9802B0: id, package code name (resolved to a package id), type/value and four param/desc
+     // pairs. Returns the resolved package id.
+-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
++    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid);
+ 
+ public:
+     SRefConditionToSellPackageItem m_Data;  // +04
+diff --git a/SilkroadOnline/Client/client/Data/CRefConditionToSellScrapItem.cpp b/SilkroadOnline/Client/client/Data/CRefConditionToSellScrapItem.cpp
+index dd3d6fb..801ff2e 100644
+--- a/SilkroadOnline/Client/client/Data/CRefConditionToSellScrapItem.cpp
++++ b/SilkroadOnline/Client/client/Data/CRefConditionToSellScrapItem.cpp
+@@ -1,3 +1,4 @@
++#include "ClientLog.h"
+ #include "Data/CRefConditionToSellScrapItem.h"
+ 
+ #include "gfx/gfxmainframe/StringProcessW.h"
+@@ -15,8 +16,10 @@ CRefConditionToSellScrapItem::~CRefConditionToSellScrapItem()
+ }
+ 
+ // 0x9804B0
+-int CRefConditionToSellScrapItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
++int CRefConditionToSellScrapItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid)
+ {
++    valid = false;
+     LWString strToken;
+ 
+     m_Data.nID = pLine->ReadInt(NULL, true);
+@@ -25,8 +28,16 @@ int CRefConditionToSellScrapItem::Parse(CStringProcessW* pLine, STRING_SEPARATOR
+         m_Data.abyCond[i] = (BYTE)pLine->ReadInt(NULL, true);
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+-    // BUG(CL-SHOP-NULLDEREF): item lookup result dereferenced without a null check.
+-    m_Data.nItemID = g_GlobalDataManager.FindObjectRecordByCodeName(strToken)->dwID;
++    {
++        SObjectDefinition* ref = g_GlobalDataManager.FindObjectRecordByCodeName(strToken);
++        if (!ref)
++        {
++            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefObjCommon key=%ls",
++                            path, row, strToken.c_str());
++            return 0;
++        }
++        m_Data.nItemID = ref->dwID;
++    }
+ 
+     m_Data.byType = (BYTE)pLine->ReadInt(NULL, true);
+     m_Data.nValue = pLine->ReadInt(NULL, true);
+@@ -38,5 +49,6 @@ int CRefConditionToSellScrapItem::Parse(CStringProcessW* pLine, STRING_SEPARATOR
+         SetRefDataString(&m_Data.astrParamDesc[i], strToken.c_str(), REFDATA_FOLDER_NONE);
+     }
+ 
++    valid = true;
+     return m_Data.nItemID;
+ }
+diff --git a/SilkroadOnline/Client/client/Data/CRefConditionToSellScrapItem.h b/SilkroadOnline/Client/client/Data/CRefConditionToSellScrapItem.h
+index a010ab8..5464f66 100644
+--- a/SilkroadOnline/Client/client/Data/CRefConditionToSellScrapItem.h
++++ b/SilkroadOnline/Client/client/Data/CRefConditionToSellScrapItem.h
+@@ -45,7 +45,8 @@ public:
+ 
+     // 0x9804B0: id, five condition bytes, an item code name (resolved to an item id), type/value
+     // and four param/desc pairs. Returns the resolved item id.
+-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
++    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid);
+ 
+ public:
+     SRefConditionToSellScrapItem m_Data;    // +04
+diff --git a/SilkroadOnline/Client/client/Data/CRefMappingShopWithTabData.cpp b/SilkroadOnline/Client/client/Data/CRefMappingShopWithTabData.cpp
+index f3d8f6f..4fcf324 100644
+--- a/SilkroadOnline/Client/client/Data/CRefMappingShopWithTabData.cpp
++++ b/SilkroadOnline/Client/client/Data/CRefMappingShopWithTabData.cpp
+@@ -1,3 +1,4 @@
++#include "ClientLog.h"
+ #include "Data/CRefMappingShopWithTabData.h"
+ 
+ #include "gfx/gfxmainframe/StringProcessW.h"
+@@ -22,19 +23,38 @@ SRefMappingShopWithTabData* CRefMappingShopWithTabData::GetData()
+ }
+ 
+ // 0x980890
+-int CRefMappingShopWithTabData::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
++int CRefMappingShopWithTabData::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid)
+ {
++    valid = false;
+     LWString strToken;
+ 
+     m_Data.nID = pLine->ReadInt(NULL, true);
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+-    // BUG(CL-SHOP-NULLDEREF): shop lookup result dereferenced without a null check.
+-    m_Data.nShopID = g_GlobalDataManager.FindShopByName(strToken)->GetData()->nID;
++    {
++        CRefShopdata* ref = g_GlobalDataManager.FindShopByName(strToken);
++        if (!ref)
++        {
++            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefShop key=%ls",
++                            path, row, strToken.c_str());
++            return 0;
++        }
++        m_Data.nShopID = ref->GetData()->nID;
++    }
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+-    // BUG(CL-SHOP-NULLDEREF): tab lookup result dereferenced without a null check.
+-    m_Data.nTabID = g_GlobalDataManager.FindShopTabGroupByName(strToken)->GetData()->nID;
+-
++    {
++        CRefShopTabGroupData* ref = g_GlobalDataManager.FindShopTabGroupByName(strToken);
++        if (!ref)
++        {
++            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefShopTabGroup key=%ls",
++                            path, row, strToken.c_str());
++            return 0;
++        }
++        m_Data.nTabID = ref->GetData()->nID;
++    }
++
++    valid = true;
+     return m_Data.nShopID;
+ }
+diff --git a/SilkroadOnline/Client/client/Data/CRefMappingShopWithTabData.h b/SilkroadOnline/Client/client/Data/CRefMappingShopWithTabData.h
+index 5eb8efd..a1c1d8e 100644
+--- a/SilkroadOnline/Client/client/Data/CRefMappingShopWithTabData.h
++++ b/SilkroadOnline/Client/client/Data/CRefMappingShopWithTabData.h
+@@ -36,7 +36,8 @@ public:
+     SRefMappingShopWithTabData* GetData();
+     // 0x980890: id, a shop code name (resolved to a shop id) and a tab code name (resolved to a
+     // tab id). Returns the resolved shop id.
+-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
++    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid);
+ 
+ public:
+     SRefMappingShopWithTabData m_Data;      // +04
+diff --git a/SilkroadOnline/Client/client/Data/CRefPricePolicyOfItem.cpp b/SilkroadOnline/Client/client/Data/CRefPricePolicyOfItem.cpp
+index 7bcec53..cca1842 100644
+--- a/SilkroadOnline/Client/client/Data/CRefPricePolicyOfItem.cpp
++++ b/SilkroadOnline/Client/client/Data/CRefPricePolicyOfItem.cpp
+@@ -1,3 +1,4 @@
++#include "ClientLog.h"
+ #include "Data/CRefPricePolicyOfItem.h"
+ 
+ #include "gfx/gfxmainframe/StringProcessW.h"
+@@ -27,15 +28,25 @@ SRefPricePolicyOfItem* CRefPricePolicyOfItem::GetData()
+ }
+ 
+ // 0x981BA0
+-int CRefPricePolicyOfItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
++int CRefPricePolicyOfItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid)
+ {
++    valid = false;
+     LWString strToken;
+ 
+     m_Data.nID = pLine->ReadInt(NULL, true);
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+-    // BUG(CL-SHOP-NULLDEREF): package lookup result dereferenced without a null check.
+-    m_Data.nPackageID = g_GlobalDataManager.FindPackageByName(strToken)->GetData()->nID;
++    {
++        CRefPackageItemData* ref = g_GlobalDataManager.FindPackageByName(strToken);
++        if (!ref)
++        {
++            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefPackageItem key=%ls",
++                            path, row, strToken.c_str());
++            return 0;
++        }
++        m_Data.nPackageID = ref->GetData()->nID;
++    }
+ 
+     m_Data.nPaymentDevice = pLine->ReadInt(NULL, true);
+     // quirk: the previous cost is a 32-bit ReadInt sign-extended into the __int64; only the cost
+@@ -51,5 +62,6 @@ int CRefPricePolicyOfItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pS
+         pLine->ReadToken(&strToken, pSeparators, true, false);
+     }
+ 
++    valid = true;
+     return m_Data.nPackageID;
+ }
+diff --git a/SilkroadOnline/Client/client/Data/CRefPricePolicyOfItem.h b/SilkroadOnline/Client/client/Data/CRefPricePolicyOfItem.h
+index a31e60a..1e4bf57 100644
+--- a/SilkroadOnline/Client/client/Data/CRefPricePolicyOfItem.h
++++ b/SilkroadOnline/Client/client/Data/CRefPricePolicyOfItem.h
+@@ -41,7 +41,8 @@ public:
+     SRefPricePolicyOfItem* GetData();
+     // 0x981BA0: id, package code name (resolved to a package id), payment device, previous cost
+     // and cost. Returns the resolved package id.
+-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
++    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid);
+ 
+ public:
+     SRefPricePolicyOfItem m_Data;   // +08 (the owner+4 is an 8-align gap)
+diff --git a/SilkroadOnline/Client/client/Data/CRefRewardPolicyToBuyScrapItem.cpp b/SilkroadOnline/Client/client/Data/CRefRewardPolicyToBuyScrapItem.cpp
+index 044db11..9caa29a 100644
+--- a/SilkroadOnline/Client/client/Data/CRefRewardPolicyToBuyScrapItem.cpp
++++ b/SilkroadOnline/Client/client/Data/CRefRewardPolicyToBuyScrapItem.cpp
+@@ -1,3 +1,4 @@
++#include "ClientLog.h"
+ #include "Data/CRefRewardPolicyToBuyScrapItem.h"
+ 
+ #include "gfx/gfxmainframe/StringProcessW.h"
+@@ -21,8 +22,10 @@ SRefRewardPolicyToBuyScrapItem* CRefRewardPolicyToBuyScrapItem::GetData()
+ }
+ 
+ // 0x981CE0
+-int CRefRewardPolicyToBuyScrapItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
++int CRefRewardPolicyToBuyScrapItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid)
+ {
++    valid = false;
+     LWString strToken;
+ 
+     m_Data.nID = pLine->ReadInt(NULL, true);
+@@ -31,8 +34,16 @@ int CRefRewardPolicyToBuyScrapItem::Parse(CStringProcessW* pLine, STRING_SEPARAT
+         m_Data.abyCond[i] = (BYTE)pLine->ReadInt(NULL, true);
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+-    // BUG(CL-SHOP-NULLDEREF): item lookup result dereferenced without a null check.
+-    m_Data.nItemID = g_GlobalDataManager.FindObjectRecordByCodeName(strToken)->dwID;
++    {
++        SObjectDefinition* ref = g_GlobalDataManager.FindObjectRecordByCodeName(strToken);
++        if (!ref)
++        {
++            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefObjCommon key=%ls",
++                            path, row, strToken.c_str());
++            return 0;
++        }
++        m_Data.nItemID = ref->dwID;
++    }
+ 
+     m_Data.byType = (BYTE)pLine->ReadInt(NULL, true);
+     m_Data.nValue = pLine->ReadInt(NULL, true);
+@@ -44,5 +55,6 @@ int CRefRewardPolicyToBuyScrapItem::Parse(CStringProcessW* pLine, STRING_SEPARAT
+         SetRefDataString(&m_Data.astrParamDesc[i], strToken.c_str(), REFDATA_FOLDER_NONE);
+     }
+ 
++    valid = true;
+     return m_Data.nItemID;
+ }
+diff --git a/SilkroadOnline/Client/client/Data/CRefRewardPolicyToBuyScrapItem.h b/SilkroadOnline/Client/client/Data/CRefRewardPolicyToBuyScrapItem.h
+index 27916cc..f7e6470 100644
+--- a/SilkroadOnline/Client/client/Data/CRefRewardPolicyToBuyScrapItem.h
++++ b/SilkroadOnline/Client/client/Data/CRefRewardPolicyToBuyScrapItem.h
+@@ -45,7 +45,8 @@ public:
+     SRefRewardPolicyToBuyScrapItem* GetData();
+     // 0x981CE0: id, five condition bytes, an item code name (resolved to an item id), type/value
+     // and four param/desc pairs. Returns the resolved item id.
+-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
++    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid);
+ 
+ public:
+     SRefRewardPolicyToBuyScrapItem m_Data;      // +04
+diff --git a/SilkroadOnline/Client/client/Data/CRefRewardPolicyToSellPackageItem.cpp b/SilkroadOnline/Client/client/Data/CRefRewardPolicyToSellPackageItem.cpp
+index 66b38dc..3e39f98 100644
+--- a/SilkroadOnline/Client/client/Data/CRefRewardPolicyToSellPackageItem.cpp
++++ b/SilkroadOnline/Client/client/Data/CRefRewardPolicyToSellPackageItem.cpp
+@@ -1,3 +1,4 @@
++#include "ClientLog.h"
+ #include "Data/CRefRewardPolicyToSellPackageItem.h"
+ 
+ #include "gfx/gfxmainframe/StringProcessW.h"
+@@ -21,15 +22,25 @@ SRefRewardPolicyToSellPackageItem* CRefRewardPolicyToSellPackageItem::GetData()
+ }
+ 
+ // 0x981F40
+-int CRefRewardPolicyToSellPackageItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
++int CRefRewardPolicyToSellPackageItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid)
+ {
++    valid = false;
+     LWString strToken;
+ 
+     m_Data.nID = pLine->ReadInt(NULL, true);
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+-    // BUG(CL-SHOP-NULLDEREF): package lookup result dereferenced without a null check.
+-    m_Data.nPackageID = g_GlobalDataManager.FindPackageByName(strToken)->GetData()->nID;
++    {
++        CRefPackageItemData* ref = g_GlobalDataManager.FindPackageByName(strToken);
++        if (!ref)
++        {
++            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefPackageItem key=%ls",
++                            path, row, strToken.c_str());
++            return 0;
++        }
++        m_Data.nPackageID = ref->GetData()->nID;
++    }
+ 
+     m_Data.byType = (BYTE)pLine->ReadInt(NULL, true);
+     m_Data.nValue = pLine->ReadInt(NULL, true);
+@@ -41,5 +52,6 @@ int CRefRewardPolicyToSellPackageItem::Parse(CStringProcessW* pLine, STRING_SEPA
+         SetRefDataString(&m_Data.astrParamDesc[i], strToken.c_str(), REFDATA_FOLDER_NONE);
+     }
+ 
++    valid = true;
+     return m_Data.nPackageID;
+ }
+diff --git a/SilkroadOnline/Client/client/Data/CRefRewardPolicyToSellPackageItem.h b/SilkroadOnline/Client/client/Data/CRefRewardPolicyToSellPackageItem.h
+index 72583b6..b316ed2 100644
+--- a/SilkroadOnline/Client/client/Data/CRefRewardPolicyToSellPackageItem.h
++++ b/SilkroadOnline/Client/client/Data/CRefRewardPolicyToSellPackageItem.h
+@@ -42,7 +42,8 @@ public:
+     SRefRewardPolicyToSellPackageItem* GetData();
+     // 0x981F40: id, package code name (resolved to a package id), type/value and four param/desc
+     // pairs. Returns the resolved package id.
+-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
++    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid);
+ 
+ public:
+     SRefRewardPolicyToSellPackageItem m_Data;   // +04
+diff --git a/SilkroadOnline/Client/client/Data/CRefRewardPolicyToSellScrapItem.cpp b/SilkroadOnline/Client/client/Data/CRefRewardPolicyToSellScrapItem.cpp
+index 4f5f4f6..2f1aeee 100644
+--- a/SilkroadOnline/Client/client/Data/CRefRewardPolicyToSellScrapItem.cpp
++++ b/SilkroadOnline/Client/client/Data/CRefRewardPolicyToSellScrapItem.cpp
+@@ -1,3 +1,4 @@
++#include "ClientLog.h"
+ #include "Data/CRefRewardPolicyToSellScrapItem.h"
+ 
+ #include "gfx/gfxmainframe/StringProcessW.h"
+@@ -15,16 +16,27 @@ CRefRewardPolicyToSellScrapItem::~CRefRewardPolicyToSellScrapItem()
+ }
+ 
+ // 0x982150
+-int CRefRewardPolicyToSellScrapItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
++int CRefRewardPolicyToSellScrapItem::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid)
+ {
++    valid = false;
+     LWString strToken;
+ 
+     m_Data.nID = pLine->ReadInt(NULL, true);
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+     // quirk: this "SellScrap" record resolves its code name against the PACKAGE map (0x926880),
+-    // not an item map. BUG(CL-SHOP-NULLDEREF): result dereferenced without a null check.
+-    m_Data.nPackageID = g_GlobalDataManager.FindPackageByName(strToken)->GetData()->nID;
++    // not an item map.
++    {
++        CRefPackageItemData* ref = g_GlobalDataManager.FindPackageByName(strToken);
++        if (!ref)
++        {
++            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefPackageItem key=%ls",
++                            path, row, strToken.c_str());
++            return 0;
++        }
++        m_Data.nPackageID = ref->GetData()->nID;
++    }
+ 
+     m_Data.byType = (BYTE)pLine->ReadInt(NULL, true);
+     m_Data.nValue = pLine->ReadInt(NULL, true);
+@@ -36,5 +48,6 @@ int CRefRewardPolicyToSellScrapItem::Parse(CStringProcessW* pLine, STRING_SEPARA
+         SetRefDataString(&m_Data.astrParamDesc[i], strToken.c_str(), REFDATA_FOLDER_NONE);
+     }
+ 
++    valid = true;
+     return m_Data.nPackageID;
+ }
+diff --git a/SilkroadOnline/Client/client/Data/CRefRewardPolicyToSellScrapItem.h b/SilkroadOnline/Client/client/Data/CRefRewardPolicyToSellScrapItem.h
+index 9b79f10..a3c9aaf 100644
+--- a/SilkroadOnline/Client/client/Data/CRefRewardPolicyToSellScrapItem.h
++++ b/SilkroadOnline/Client/client/Data/CRefRewardPolicyToSellScrapItem.h
+@@ -40,7 +40,8 @@ public:
+ 
+     // 0x982150: id, a code name resolved through the PACKAGE lookup (quirk: this "scrap" class
+     // uses FindPackageByName), type/value and four param/desc pairs. Returns the resolved id.
+-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
++    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid);
+ 
+ public:
+     SRefRewardPolicyToSellScrapItem m_Data;     // +04
+diff --git a/SilkroadOnline/Client/client/Data/CRefScrapOfPackageItemData.cpp b/SilkroadOnline/Client/client/Data/CRefScrapOfPackageItemData.cpp
+index 5878366..273fccb 100644
+--- a/SilkroadOnline/Client/client/Data/CRefScrapOfPackageItemData.cpp
++++ b/SilkroadOnline/Client/client/Data/CRefScrapOfPackageItemData.cpp
+@@ -1,3 +1,4 @@
++#include "ClientLog.h"
+ #include "Data/CRefScrapOfPackageItemData.h"
+ 
+ #include <string.h>                 // memset
+@@ -18,20 +19,34 @@ CRefScrapOfPackageItemData::~CRefScrapOfPackageItemData()
+ }
+ 
+ // 0x9824E0
+-int CRefScrapOfPackageItemData::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
++int CRefScrapOfPackageItemData::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid)
+ {
++    valid = false;
+     LWString strToken;
+ 
+     m_Data.nID = pLine->ReadInt(NULL, true);
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+-    // BUG(CL-SHOP-NULLDEREF): package lookup result dereferenced without a null check.
+-    m_Data.nPackageID = g_GlobalDataManager.FindPackageByName(strToken)->GetData()->nID;
++    {
++        CRefPackageItemData* ref = g_GlobalDataManager.FindPackageByName(strToken);
++        if (!ref)
++        {
++            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefPackageItem key=%ls",
++                            path, row, strToken.c_str());
++            return 0;
++        }
++        m_Data.nPackageID = ref->GetData()->nID;
++    }
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+     SObjectDefinition* pItem = g_GlobalDataManager.FindObjectRecordByCodeName(strToken);
+     if (!pItem)
+-        return 0;   // quirk: item lookup failed -> record is left half-filled and the line unread.
++    {
++        ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefObjCommon key=%ls",
++                        path, row, strToken.c_str());
++        return 0;
++    }
+     m_Data.nScrapItemID = pItem->dwID;
+ 
+     m_Data.byField = (BYTE)pLine->ReadInt(NULL, true);
+@@ -48,5 +63,6 @@ int CRefScrapOfPackageItemData::Parse(CStringProcessW* pLine, STRING_SEPARATORS_
+     if (strToken != L"xxx")         // "xxx" means empty -> leave strText untouched
+         m_Data.strText = strToken;
+ 
++    valid = true;
+     return m_Data.nScrapItemID;
+ }
+diff --git a/SilkroadOnline/Client/client/Data/CRefScrapOfPackageItemData.h b/SilkroadOnline/Client/client/Data/CRefScrapOfPackageItemData.h
+index e0c16f2..6c6d147 100644
+--- a/SilkroadOnline/Client/client/Data/CRefScrapOfPackageItemData.h
++++ b/SilkroadOnline/Client/client/Data/CRefScrapOfPackageItemData.h
+@@ -51,7 +51,8 @@ public:
+     // 0x9824E0: id, a package code name (resolved) and a scrap-item code name (resolved), then
+     // several numeric columns, a 12-entry __int64 array and an optional text column. Returns the
+     // resolved scrap-item id, or 0 if the item lookup fails.
+-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
++    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid);
+ 
+ public:
+     SRefScrapOfPackageItemData m_Data;      // +08 (the owner+4 is an 8-align gap)
+diff --git a/SilkroadOnline/Client/client/Data/CRefShopTabData.cpp b/SilkroadOnline/Client/client/Data/CRefShopTabData.cpp
+index 7e2cc62..0aab398 100644
+--- a/SilkroadOnline/Client/client/Data/CRefShopTabData.cpp
++++ b/SilkroadOnline/Client/client/Data/CRefShopTabData.cpp
+@@ -1,3 +1,4 @@
++#include "ClientLog.h"
+ #include "Data/CRefShopTabData.h"
+ 
+ #include "gfx/gfxmainframe/StringProcessW.h"
+@@ -38,8 +39,10 @@ SRefShopTabData* CRefShopTabData::GetData()
+ }
+ 
+ // 0x985060
+-int CRefShopTabData::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
++int CRefShopTabData::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid)
+ {
++    valid = false;
+     LWString strToken;
+ 
+     m_Data.nService = pLine->ReadInt(NULL, true);
+@@ -49,25 +52,42 @@ int CRefShopTabData::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparat
+     SetRefDataString(&m_Data.strCodeName, strToken.c_str(), REFDATA_FOLDER_NONE);
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+-    // BUG(CL-SHOP-NULLDEREF): reference-tab lookup result dereferenced without a null check.
+-    m_Data.nRefTabID = g_GlobalDataManager.FindShopTabGroupByName(strToken)->GetData()->nID;
++    {
++        CRefShopTabGroupData* ref = g_GlobalDataManager.FindShopTabGroupByName(strToken);
++        if (!ref)
++        {
++            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefShopTabGroup key=%ls",
++                            path, row, strToken.c_str());
++            return 0;
++        }
++        m_Data.nRefTabID = ref->GetData()->nID;
++    }
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+     SetRefDataString(&m_Data.strNameStrID, strToken.c_str(), REFDATA_FOLDER_NONE);
+ 
++    valid = true;
+     return m_Data.nID;
+ }
+ 
+ // 0x985590
+ void CRefShopTabData::SetGoodsSlot(CRefPackageItemData* pPackage, BYTE bySlot)
+ {
++    if (!pPackage || bySlot >= m_Data.vecGoods.size())
++        return;
+     void* pBlock = MemCacheAlloc(sizeof(CSOPackageItem));
+     CSOPackageItem* pItem = pBlock ? new (pBlock) CSOPackageItem : NULL;
+ 
+-    // BUG(CL-SHOP-NULLDEREF): no null check -- if the allocation failed these call on a NULL item.
++    if (!pItem)
++        return;
+     pItem->SelectPackage((DWORD)pPackage->GetData()->nID);
+     pItem->BuildItems();
+ 
+-    // quirk: an item already in this slot is overwritten without being freed (leak).
++    CSOPackageItem* old = m_Data.vecGoods[bySlot];
++    if (old)
++    {
++        old->~CSOPackageItem();
++        MemCacheFree(old);
++    }
+     m_Data.vecGoods[bySlot] = pItem;
+ }
+diff --git a/SilkroadOnline/Client/client/Data/CRefShopTabData.h b/SilkroadOnline/Client/client/Data/CRefShopTabData.h
+index 934bcf7..3e4a72e 100644
+--- a/SilkroadOnline/Client/client/Data/CRefShopTabData.h
++++ b/SilkroadOnline/Client/client/Data/CRefShopTabData.h
+@@ -47,7 +47,8 @@ public:
+     SRefShopTabData* GetData();
+     // 0x985060: service, id, code name, a reference-tab code name (resolved to a tab id) and the
+     // name-string key. Returns the id.
+-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
++    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid);
+     // 0x985590: builds a CSOPackageItem for the package and stores it in goods slot bySlot.
+     void SetGoodsSlot(CRefPackageItemData* pPackage, BYTE bySlot);
+ 
+diff --git a/SilkroadOnline/Client/client/Data/CRefTreatItemOfShop.cpp b/SilkroadOnline/Client/client/Data/CRefTreatItemOfShop.cpp
+index 2e56e54..9363afc 100644
+--- a/SilkroadOnline/Client/client/Data/CRefTreatItemOfShop.cpp
++++ b/SilkroadOnline/Client/client/Data/CRefTreatItemOfShop.cpp
+@@ -1,3 +1,4 @@
++#include "ClientLog.h"
+ #include "Data/CRefTreatItemOfShop.h"
+ 
+ #include "gfx/gfxmainframe/StringProcessW.h"
+@@ -15,22 +16,40 @@ CRefTreatItemOfShop::~CRefTreatItemOfShop()
+ }
+ 
+ // 0x986700
+-int CRefTreatItemOfShop::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
++int CRefTreatItemOfShop::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid)
+ {
++    valid = false;
+     LWString strToken;
+ 
+     m_Data.nID = pLine->ReadInt(NULL, true);
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+-    // BUG(CL-SHOP-NULLDEREF): shop lookup result dereferenced without a null check.
+-    m_Data.nShopID = g_GlobalDataManager.FindShopByName(strToken)->GetData()->nID;
++    {
++        CRefShopdata* ref = g_GlobalDataManager.FindShopByName(strToken);
++        if (!ref)
++        {
++            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefShop key=%ls",
++                            path, row, strToken.c_str());
++            return 0;
++        }
++        m_Data.nShopID = ref->GetData()->nID;
++    }
+ 
+     for (int i = 0; i < 5; ++i)
+         m_Data.abyCond[i] = (BYTE)pLine->ReadInt(NULL, true);
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+-    // BUG(CL-SHOP-NULLDEREF): item lookup result dereferenced without a null check.
+-    m_Data.nItemID = g_GlobalDataManager.FindObjectRecordByCodeName(strToken)->dwID;
++    {
++        SObjectDefinition* ref = g_GlobalDataManager.FindObjectRecordByCodeName(strToken);
++        if (!ref)
++        {
++            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefObjCommon key=%ls",
++                            path, row, strToken.c_str());
++            return 0;
++        }
++        m_Data.nItemID = ref->dwID;
++    }
+ 
+     m_Data.byFlag = (BYTE)pLine->ReadInt(NULL, true);
+     m_Data.nValue = pLine->ReadInt(NULL, true);
+@@ -42,5 +61,6 @@ int CRefTreatItemOfShop::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSep
+         SetRefDataString(&m_Data.astrParamDesc[i], strToken.c_str(), REFDATA_FOLDER_NONE);
+     }
+ 
++    valid = true;
+     return m_Data.nItemID;
+ }
+diff --git a/SilkroadOnline/Client/client/Data/CRefTreatItemOfShop.h b/SilkroadOnline/Client/client/Data/CRefTreatItemOfShop.h
+index f29ee2f..378318a 100644
+--- a/SilkroadOnline/Client/client/Data/CRefTreatItemOfShop.h
++++ b/SilkroadOnline/Client/client/Data/CRefTreatItemOfShop.h
+@@ -49,7 +49,8 @@ public:
+ 
+     // 0x986700: id, a shop code name (resolved to a shop id), five condition bytes, an item code
+     // name (resolved to an item id), a flag, a value and four param/desc pairs. Returns the item id.
+-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
++    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid);
+ 
+ public:
+     SRefTreatItemOfShop m_Data;     // +04
+diff --git a/SilkroadOnline/Client/client/Data/CShopItemStockPeriod.cpp b/SilkroadOnline/Client/client/Data/CShopItemStockPeriod.cpp
+index cc302e6..1fa0461 100644
+--- a/SilkroadOnline/Client/client/Data/CShopItemStockPeriod.cpp
++++ b/SilkroadOnline/Client/client/Data/CShopItemStockPeriod.cpp
+@@ -1,3 +1,4 @@
++#include "ClientLog.h"
+ #include "Data/CShopItemStockPeriod.h"
+ 
+ #include <string.h>                 // memset
+@@ -56,19 +57,37 @@ SShopItemStockPeriod* CShopItemStockPeriod::GetData()
+ }
+ 
+ // 0x9869F0
+-int CShopItemStockPeriod::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
++int CShopItemStockPeriod::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid)
+ {
++    valid = false;
+     LWString strToken;
+ 
+     m_Data.nID = pLine->ReadInt(NULL, true);
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+-    // BUG(CL-SHOP-NULLDEREF): mapping lookup result dereferenced without a null check.
+-    m_Data.wGroupID = g_GlobalDataManager.FindShopGroupByName(strToken)->GetData()->wGroupID;
++    {
++        CRefShopGroupData* ref = g_GlobalDataManager.FindShopGroupByName(strToken);
++        if (!ref)
++        {
++            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefShopGroup key=%ls",
++                            path, row, strToken.c_str());
++            return 0;
++        }
++        m_Data.wGroupID = ref->GetData()->wGroupID;
++    }
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+-    // BUG(CL-SHOP-NULLDEREF): package lookup result dereferenced without a null check.
+-    m_Data.nPackageID = g_GlobalDataManager.FindPackageByName(strToken)->GetData()->nID;
++    {
++        CRefPackageItemData* ref = g_GlobalDataManager.FindPackageByName(strToken);
++        if (!ref)
++        {
++            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefPackageItem key=%ls",
++                            path, row, strToken.c_str());
++            return 0;
++        }
++        m_Data.nPackageID = ref->GetData()->nID;
++    }
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+     ParseStockDate(strToken, m_Data.tmBegin);
+@@ -76,5 +95,6 @@ int CShopItemStockPeriod::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSe
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+     ParseStockDate(strToken, m_Data.tmEnd);
+ 
++    valid = true;
+     return m_Data.nPackageID;
+ }
+diff --git a/SilkroadOnline/Client/client/Data/CShopItemStockPeriod.h b/SilkroadOnline/Client/client/Data/CShopItemStockPeriod.h
+index 5aa07bb..40bbda3 100644
+--- a/SilkroadOnline/Client/client/Data/CShopItemStockPeriod.h
++++ b/SilkroadOnline/Client/client/Data/CShopItemStockPeriod.h
+@@ -43,7 +43,8 @@ public:
+     SShopItemStockPeriod* GetData();
+     // 0x9869F0: id, a mapping code name (resolved to a group id), a package code name (resolved to
+     // a package id) and the begin/end date-time strings. Returns the resolved package id.
+-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
++    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid);
+ 
+ public:
+     SShopItemStockPeriod m_Data;    // +04
+diff --git a/SilkroadOnline/Client/client/Data/CShopItemStockQuantity.cpp b/SilkroadOnline/Client/client/Data/CShopItemStockQuantity.cpp
+index 9b3b332..7a65b13 100644
+--- a/SilkroadOnline/Client/client/Data/CShopItemStockQuantity.cpp
++++ b/SilkroadOnline/Client/client/Data/CShopItemStockQuantity.cpp
+@@ -1,3 +1,4 @@
++#include "ClientLog.h"
+ #include "Data/CShopItemStockQuantity.h"
+ 
+ #include "gfx/gfxmainframe/StringProcessW.h"
+@@ -15,21 +16,40 @@ CShopItemStockQuantity::~CShopItemStockQuantity()
+ }
+ 
+ // 0x986E20
+-WORD CShopItemStockQuantity::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
++WORD CShopItemStockQuantity::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid)
+ {
++    valid = false;
+     LWString strToken;
+ 
+     m_Data.nID = pLine->ReadInt(NULL, true);
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+-    // BUG(CL-SHOP-NULLDEREF): mapping lookup result dereferenced without a null check.
+-    m_Data.wGroupID = g_GlobalDataManager.FindShopGroupByName(strToken)->GetData()->wGroupID;
++    {
++        CRefShopGroupData* ref = g_GlobalDataManager.FindShopGroupByName(strToken);
++        if (!ref)
++        {
++            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefShopGroup key=%ls",
++                            path, row, strToken.c_str());
++            return 0;
++        }
++        m_Data.wGroupID = ref->GetData()->wGroupID;
++    }
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+-    // BUG(CL-SHOP-NULLDEREF): package lookup result dereferenced without a null check.
+-    m_Data.nPackageID = g_GlobalDataManager.FindPackageByName(strToken)->GetData()->nID;
++    {
++        CRefPackageItemData* ref = g_GlobalDataManager.FindPackageByName(strToken);
++        if (!ref)
++        {
++            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefPackageItem key=%ls",
++                            path, row, strToken.c_str());
++            return 0;
++        }
++        m_Data.nPackageID = ref->GetData()->nID;
++    }
+ 
+     m_Data.wQuantity = (WORD)pLine->ReadInt(NULL, true);
+ 
++    valid = true;
+     return m_Data.wGroupID;
+ }
+diff --git a/SilkroadOnline/Client/client/Data/CShopItemStockQuantity.h b/SilkroadOnline/Client/client/Data/CShopItemStockQuantity.h
+index 9f78d9f..8f08d10 100644
+--- a/SilkroadOnline/Client/client/Data/CShopItemStockQuantity.h
++++ b/SilkroadOnline/Client/client/Data/CShopItemStockQuantity.h
+@@ -37,7 +37,8 @@ public:
+ 
+     // 0x986E20: id, a mapping code name (resolved to a group id), a package code name (resolved to
+     // a package id) and a quantity. Returns the resolved group id (WORD).
+-    WORD Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
++    WORD Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
++        const char* path, DWORD row, bool& valid);
+ 
+ public:
+     SShopItemStockQuantity m_Data;  // +04
+diff --git a/SilkroadOnline/Client/client/Windows/CIFCASRequestHelp.cpp b/SilkroadOnline/Client/client/Windows/CIFCASRequestHelp.cpp
+index da55de2..1b02b8b 100644
+--- a/SilkroadOnline/Client/client/Windows/CIFCASRequestHelp.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFCASRequestHelp.cpp
+@@ -273,8 +273,8 @@ void CIFCASRequestHelp::ValidateAndSubmitRequest()
+     if ( wcslen(m_strContents.c_str()) > CONTENTS_MAX || wcslen(m_strEmail.c_str()) > EMAIL_MAX
+          || wcslen(m_strCharName.c_str()) > CHAR_NAME_MAX )
+     {
+-        // BUG(CL-2192): the over-long input is reported, but the confirm box still opens below.
+         ShowInputError(L"UIIT_MSG_CAS_CUSTOMER_CENTER_ERR_INPUTERR");
++        return;
+     }
+     ShowRequestConfirmation();
+ }
+diff --git a/SilkroadOnline/Client/client/Windows/CIFInventory.cpp b/SilkroadOnline/Client/client/Windows/CIFInventory.cpp
+index 744872d..772441d 100644
+--- a/SilkroadOnline/Client/client/Windows/CIFInventory.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFInventory.cpp
+@@ -190,6 +190,17 @@ namespace
+         return IsSingleUnitScroll(pRecord) ? 1 : (int)pItem->GetOverlapCount();
+     }
+ 
++    const char* const s_szStorageSourceCount = "StorageSourceCount";
++
++    bool ValidStorageSlot(CIFStorageRoom* room, int page, int slot)
++    {
++        if (!room || page < 0 || page >= room->m_nTabCount ||
++            slot < 0 || slot >= STORAGE_SLOTS_PER_PAGE)
++            return false;
++        const int index = page * STORAGE_SLOTS_PER_PAGE + slot;
++        return index < room->m_nSlotCount && index < (int)room->m_vecItems.size();
++    }
++
+     // The quantity a confirmed dialog moves: a single-unit scroll moves its whole stack.
+     int MovedQuantity(CSOItem* pItem, __int64 nTyped)
+     {
+@@ -494,24 +505,28 @@ void CIFInventory::OpenStorageDepositDialog(CIFSlotWithHelp* pSlot, CIFSlotWithH
+     if ( !pItem )
+         return;
+ 
++    SItemRecord* pRecord = pItem->GetRefObjData();
++    if (!pRecord || !pItem->IsValid() || pSlot->GetSlotKind() != (DWORD)AREA_INVENTORY)
++        return;
++    const DWORD kind = pTarget->GetSlotKind();
++    if (kind != AREA_STORAGE && kind != AREA_GUILD_STORAGE)
++        return;
++    CIFStorageRoom* room = static_cast<CIFStorageRoom*>(
++        InterfaceWindow(kind == AREA_STORAGE ? WND_STORAGE : WND_GUILD_STORAGE));
++    if (!room || !ValidStorageSlot(room, room->m_nCurTab, pTarget->GetSourceIndex()))
++        return;
++
+     CreateItemDialog();
+     m_pItemDialog->SwitchBoxType(CIFMessageBox::LAYOUT_STORE_CONFIRM);
+-    SItemRecord* pRecord = pItem->GetRefObjData();
+     m_pItemDialog->m_dwItemRefId = pItem->m_dwRefItemId;
+-    if ( pSlot->GetSlotKind() != (DWORD)AREA_INVENTORY )
+-    {
+-        DestroyItemDialog();
+-        return;
+-    }
+ 
+     // The keeping fee: per item, halved (at least 1) in the guild storage.
+     const int nCount = (int)pItem->GetOverlapCount() >= 1 ? (int)pItem->GetOverlapCount() : 1;
+     __int64 n64Fee;
+     if ( pTarget->GetSlotKind() == (DWORD)AREA_STORAGE )
+     {
+-        CIFStorageRoom* pStorage = static_cast<CIFStorageRoom*>(InterfaceWindow(WND_STORAGE));
+         m_pItemDialog->SetParam(s_szDraggedItemIndex, pSlot->GetSourceIndex());
+-        m_pItemDialog->SetParam(s_szStorageRoomPage, pStorage->m_nCurTab);
++        m_pItemDialog->SetParam(s_szStorageRoomPage, room->m_nCurTab);
+         m_pItemDialog->SetParam(s_szDroppedItemIndex, pTarget->GetSourceIndex());
+         m_pItemDialog->SetMessageType(CIFMessageBox::STOREMSG_DEPOSIT);
+         m_pItemDialog->SetUnitPrice((__int64)pRecord->qwPrice);
+@@ -522,9 +537,8 @@ void CIFInventory::OpenStorageDepositDialog(CIFSlotWithHelp* pSlot, CIFSlotWithH
+     }
+     else if ( pTarget->GetSlotKind() == (DWORD)AREA_GUILD_STORAGE )
+     {
+-        CIFStorageRoom* pStorage = static_cast<CIFStorageRoom*>(InterfaceWindow(WND_GUILD_STORAGE));
+         m_pItemDialog->SetParam(s_szDraggedItemIndex, pSlot->GetSourceIndex());
+-        m_pItemDialog->SetParam(s_szStorageRoomPage, pStorage->m_nCurTab);
++        m_pItemDialog->SetParam(s_szStorageRoomPage, room->m_nCurTab);
+         m_pItemDialog->SetParam(s_szDroppedItemIndex, pTarget->GetSourceIndex());
+         m_pItemDialog->SetMessageType(CIFMessageBox::STOREMSG_DEPOSIT2);
+         m_pItemDialog->SetUnitPrice((__int64)pRecord->qwPrice);
+@@ -554,6 +568,7 @@ void CIFInventory::OpenStorageDepositDialog(CIFSlotWithHelp* pSlot, CIFSlotWithH
+     const bool bExpendable = STypeID(pRecord->wTypeBits).IsExpendable();
+     if ( !bExpendable )
+         pItem->SetQuantity(1);
++    m_pItemDialog->SetParam(s_szStorageSourceCount, pItem->GetOverlapCount());
+     m_pItemDialog->SetInputMode(bExpendable ? 2 : 3);
+ 
+     wchar_t szBuffer[256];
+@@ -579,15 +594,7 @@ void CIFInventory::OpenStorageDepositDialog(CIFSlotWithHelp* pSlot, CIFSlotWithH
+     // An expendable dropped on a stack of the same item may only fill that stack up.
+     if ( !bExpendable )
+         return;
+-    CIFWnd* pStorageWnd;
+-    if ( pTarget->GetSlotKind() == (DWORD)AREA_STORAGE )
+-        pStorageWnd = m_pStorageRoom;
+-    else if ( pTarget->GetSlotKind() == (DWORD)AREA_GUILD_STORAGE )
+-        pStorageWnd = m_pGuildStorage;
+-    else
+-        return;
+-    CIFStorageRoom* pStorageRoom = static_cast<CIFStorageRoom*>(pStorageWnd);
+-    CSOItem* pTargetItem = pStorageRoom->GetItem(pStorageRoom->m_nCurTab, pTarget->GetSourceIndex());
++    CSOItem* pTargetItem = room->GetItem(room->m_nCurTab, pTarget->GetSourceIndex());
+     if ( !pTargetItem || !pTargetItem->IsValid() || !pTargetItem->IsSameItem(pItem) )
+         return;
+     const int nMaxStack = (int)pRecord->dwExt1C0;
+@@ -612,20 +619,19 @@ void CIFInventory::OpenStorageWithdrawDialog(CIFSlotWithHelp* pSlot, CIFSlotWith
+     if ( !pItem )
+         return;
+ 
++    SItemRecord* pRecord = pItem->GetRefObjData();
++    const DWORD kind = pSlot->GetSlotKind();
++    if (!pRecord || !pItem->IsValid() || (kind != AREA_STORAGE && kind != AREA_GUILD_STORAGE))
++        return;
++    CIFStorageRoom* pStorage = static_cast<CIFStorageRoom*>(
++        InterfaceWindow(kind == AREA_STORAGE ? WND_STORAGE : WND_GUILD_STORAGE));
++    if (!pStorage || !ValidStorageSlot(pStorage, pStorage->m_nDragTab, pSlot->GetSourceIndex()))
++        return;
++
+     CreateItemDialog();
+     m_pItemDialog->SwitchBoxType(CIFMessageBox::LAYOUT_STORE_CONFIRM);
+-    SItemRecord* pRecord = pItem->GetRefObjData();
+     wchar_t szBuffer[256];
+     swprintf_s(szBuffer, 256, L"%d", 0);
+-
+-    // BUG(CL-2131): a slot of neither storage reads the target slot as the storage window.
+-    CIFStorageRoom* pStorage;
+-    if ( pSlot->GetSlotKind() == (DWORD)AREA_STORAGE )
+-        pStorage = static_cast<CIFStorageRoom*>(InterfaceWindow(WND_STORAGE));
+-    else if ( pSlot->GetSlotKind() == (DWORD)AREA_GUILD_STORAGE )
+-        pStorage = static_cast<CIFStorageRoom*>(InterfaceWindow(WND_GUILD_STORAGE));
+-    else
+-        pStorage = reinterpret_cast<CIFStorageRoom*>(pTarget);
+     m_pItemDialog->SetParam(s_szDraggedPage, pStorage->m_nDragTab);
+     m_pItemDialog->SetParam(s_szDraggedItemIndex, pSlot->GetSourceIndex());
+     m_pItemDialog->SetParam(s_szDroppedItemIndex, pTarget->GetSourceIndex());
+@@ -661,6 +667,7 @@ void CIFInventory::OpenStorageWithdrawDialog(CIFSlotWithHelp* pSlot, CIFSlotWith
+     }
+     pEdit->SetClampToMin(0);
+     pEdit->SetClampToMax(1);
++    m_pItemDialog->SetParam(s_szStorageSourceCount, pItem->GetOverlapCount());
+     m_pItemDialog->SimulateAcceptKey();
+ }
+ 
+@@ -1657,6 +1664,46 @@ int CIFInventory::OnItemDialogResult(CIFMessageBox* pBox, int nResult)
+     const int  nMode         = m_pItemDialog->m_nTotalMode;
+     CGInterface* pInterface  = g_pCGInterface;
+ 
++    const bool withdraw = nMode == CIFMessageBox::STOREMSG_WITHDRAW ||
++                          nMode == CIFMessageBox::STOREMSG_WITHDRAW2;
++    const bool deposit = nMode == CIFMessageBox::STOREMSG_DEPOSIT ||
++                         nMode == CIFMessageBox::STOREMSG_DEPOSIT2;
++    if ((withdraw || deposit) && (pBox->m_byLayout == CIFMessageBox::LAYOUT_STORE ||
++                                  pBox->m_byLayout == CIFMessageBox::LAYOUT_STORE_CONFIRM))
++    {
++        const bool guild = nMode == CIFMessageBox::STOREMSG_WITHDRAW2 ||
++                           nMode == CIFMessageBox::STOREMSG_DEPOSIT2;
++        CIFStorageRoom* room = static_cast<CIFStorageRoom*>(
++            InterfaceWindow(guild ? WND_GUILD_STORAGE : WND_STORAGE));
++        const int page = withdraw ? nDraggedPage : nStoragePage;
++        const int slot = withdraw ? nDraggedIndex : nDroppedIndex;
++        bool sent = false;
++        if (nResult == 1 && nQuantity > 0 && ValidStorageSlot(room, page, slot))
++        {
++            const int index = page * STORAGE_SLOTS_PER_PAGE + slot;
++            CSOItem* source = withdraw ? room->GetItem(page, slot) : GetItemAt(nDraggedIndex);
++            if (source && source->IsValid() && source->m_dwRefItemId == m_pItemDialog->m_dwItemRefId &&
++                source->GetOverlapCount() == m_pItemDialog->GetParam(s_szStorageSourceCount))
++            {
++                const int count = MovedQuantity(source, nQuantity);
++                if (count > 0 && count <= (int)source->GetOverlapCount())
++                {
++                    if (withdraw)
++                        pInterface->SendItemMovePacket(guild ? AREA_GUILD_STORAGE : AREA_STORAGE,
++                            index, AREA_INVENTORY, nDroppedIndex, count, 0);
++                    else
++                        pInterface->SendItemMovePacket(AREA_INVENTORY, nDraggedIndex,
++                            guild ? AREA_GUILD_STORAGE : AREA_STORAGE, index, count, 0);
++                    sent = true;
++                }
++            }
++        }
++        if (!sent)
++            CIFSlotWithHelp::ResetAllSlotAlpha();
++        DestroyItemDialog();
++        return 1;
++    }
++
+     switch ( pBox->m_byLayout )
+     {
+     case CIFMessageBox::LAYOUT_STORE:
+@@ -1676,28 +1723,6 @@ int CIFInventory::OnItemDialogResult(CIFMessageBox* pBox, int nResult)
+             pInterface->SendItemMovePacket(AREA_INVENTORY, nDraggedIndex, AREA_NPC_SHOP, -1,
+                 MovedQuantity(MainInventory()->GetItemAt(nDraggedIndex), nQuantity), 0);
+             break;
+-        case CIFMessageBox::STOREMSG_DEPOSIT:
+-            pInterface->SendItemMovePacket(AREA_INVENTORY, nDraggedIndex, AREA_STORAGE,
+-                nDroppedIndex + STORAGE_SLOTS_PER_PAGE * nStoragePage,
+-                MovedQuantity(MainInventory()->GetItemAt(nDraggedIndex), nQuantity), 0);
+-            break;
+-        case CIFMessageBox::STOREMSG_DEPOSIT2:
+-            // BUG(CL-2133): the single-unit count is worked out and dropped; the typed quantity is sent.
+-            MovedQuantity(MainInventory()->GetItemAt(nDraggedIndex), nQuantity);
+-            pInterface->SendItemMovePacket(AREA_INVENTORY, nDraggedIndex, AREA_GUILD_STORAGE,
+-                nDroppedIndex + STORAGE_SLOTS_PER_PAGE * nStoragePage, (int)nQuantity, 0);
+-            break;
+-        case CIFMessageBox::STOREMSG_WITHDRAW:
+-            // BUG(CL-2133): the single-unit test reads the inventory item at the storage index.
+-            pInterface->SendItemMovePacket(AREA_STORAGE, nDraggedIndex + STORAGE_SLOTS_PER_PAGE * nDraggedPage,
+-                AREA_INVENTORY, nDroppedIndex,
+-                MovedQuantity(MainInventory()->GetItemAt(nDraggedIndex), nQuantity), 0);
+-            break;
+-        case CIFMessageBox::STOREMSG_WITHDRAW2:
+-            pInterface->SendItemMovePacket(AREA_GUILD_STORAGE, nDraggedIndex + STORAGE_SLOTS_PER_PAGE * nDraggedPage,
+-                AREA_INVENTORY, nDroppedIndex,
+-                MovedQuantity(MainInventory()->GetItemAt(nDraggedIndex), nQuantity), 0);
+-            break;
+         case CIFMessageBox::STOREMSG_CONFIRM:
+             pInterface->SendItemMovePacket(AREA_INVENTORY, nDraggedIndex, AREA_EXCHANGE, -1,
+                 MovedQuantity(MainInventory()->GetItemAt(nDraggedIndex), nQuantity), 0);
+@@ -1765,26 +1790,6 @@ int CIFInventory::OnItemDialogResult(CIFMessageBox* pBox, int nResult)
+         case CIFMessageBox::STOREMSG_REBUY:
+             pInterface->SendItemBuyBack(byRestoreIdx);
+             break;
+-        case CIFMessageBox::STOREMSG_DEPOSIT:
+-            pInterface->SendItemMovePacket(AREA_INVENTORY, nDraggedIndex, AREA_STORAGE,
+-                nDroppedIndex + STORAGE_SLOTS_PER_PAGE * nStoragePage,
+-                MovedQuantity(MainInventory()->GetItemAt(nDraggedIndex), nQuantity), 0);
+-            break;
+-        case CIFMessageBox::STOREMSG_DEPOSIT2:
+-            pInterface->SendItemMovePacket(AREA_INVENTORY, nDraggedIndex, AREA_GUILD_STORAGE,
+-                nDroppedIndex + STORAGE_SLOTS_PER_PAGE * nStoragePage,
+-                MovedQuantity(MainInventory()->GetItemAt(nDraggedIndex), nQuantity), 0);
+-            break;
+-        case CIFMessageBox::STOREMSG_WITHDRAW:
+-            pInterface->SendItemMovePacket(AREA_STORAGE, nDraggedIndex + STORAGE_SLOTS_PER_PAGE * nDraggedPage,
+-                AREA_INVENTORY, nDroppedIndex,
+-                MovedQuantity(MainInventory()->GetItemAt(nDraggedIndex), nQuantity), 0);
+-            break;
+-        case CIFMessageBox::STOREMSG_WITHDRAW2:
+-            pInterface->SendItemMovePacket(AREA_GUILD_STORAGE, nDraggedIndex + STORAGE_SLOTS_PER_PAGE * nDraggedPage,
+-                AREA_INVENTORY, nDroppedIndex,
+-                MovedQuantity(MainInventory()->GetItemAt(nDraggedIndex), nQuantity), 0);
+-            break;
+         }
+         break;
+     }
+diff --git a/SilkroadOnline/Server/SR_GameServer/BattleArenaInfoFlag.cpp b/SilkroadOnline/Server/SR_GameServer/BattleArenaInfoFlag.cpp
+index 2f124d9..1abbf45 100644
+--- a/SilkroadOnline/Server/SR_GameServer/BattleArenaInfoFlag.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/BattleArenaInfoFlag.cpp
+@@ -294,7 +294,7 @@ void CBattleArenaInfoFlag::Initialize()
+     if (!pRefWorld)
+     {
+         LogPrintf(0x2000000, "Invalid RefGameWorld in Battle Arena %d!!", *pwWorld);
+-        BSAssertFail();
++        return;
+     }
+     GameReferenceData_GetParamFloat("BATTLE_ARENA_REWARD_WIN", GetSingleton_CGameReferenceData(),
+                                     pRefWorld + 0x34, &m_afRate[0]);
+@@ -302,7 +302,7 @@ void CBattleArenaInfoFlag::Initialize()
+                                     pRefWorld + 0x34, &m_afRate[1]);
+     GameReferenceData_GetParamFloat("BATTLE_ARENA_REWARD_DRAW", GetSingleton_CGameReferenceData(),
+                                     pRefWorld + 0x34, &m_afRate[2]);
+-    int nDropRate;
++    int nDropRate = 0;
+     GameReferenceData_GetParamInt("BATTLE_ARENA_TICKET_DROP_RATE",
+                                   GetSingleton_CGameReferenceData(), pRefWorld + 0x34, &nDropRate);
+     m_byTicketDropRate = (BYTE)nDropRate;
+@@ -311,8 +311,9 @@ void CBattleArenaInfoFlag::Initialize()
+             GetSingleton_CGameReferenceData(), *(const std::string*)(pRefWorld + 4));
+     if (!pNPCs)
+     {
+-        LogPrintf(0x2000000, "No NPC Data in Battle Arena %s!!", *(const DWORD*)(pRefWorld + 4));
+-        BSAssertFail();
++        LogPrintf(0x2000000, "No NPC Data in Battle Arena %s!!",
++                  ((const std::string*)(pRefWorld + 4))->c_str());
++        return;
+     }
+     for (std::vector<SBattleArenaNPCData>::const_iterator it = pNPCs->begin();
+          it != pNPCs->end(); ++it)
+@@ -1601,7 +1602,23 @@ void CBattleArenaManager::SetArenaLevel(CMsg* pMsg)
+     LogPrintf(0, "BattleArena : Level Info %d, LV %d", awWorldLayer[0], byLevel);
+     CBattleArenaInfo* pArena = FindArena(MAKELONG(awWorldLayer[0], awWorldLayer[1]));
+     if (pArena)
++    {
++        if (pArena->Get32() == 1 || pArena->Get32() == 2)
++        {
++            const BYTE* world = (const BYTE*)pArena->GetGameWorldID();
++            if (!world || !GameReferenceData_FindAA4ByName(GetSingleton_CGameReferenceData(),
++                                                          *(const std::string*)(world + 4)))
++            {
++                LogPrintf(0x2000000, "Arena cancelled: world=%u layer=%u name=%s",
++                          (unsigned)awWorldLayer[0], (unsigned)awWorldLayer[1],
++                          world ? ((const std::string*)(world + 4))->c_str() : "<missing>");
++                m_hmArena.erase(MAKELONG(awWorldLayer[0], awWorldLayer[1]));
++                delete pArena;
++                return;
++            }
++        }
+         pArena->SetTeamAndInitialize(byLevel);
++    }
+     else
+         BSAssertFail();
+ }
+diff --git a/SilkroadOnline/Server/SR_GameServer/BattleArenaInfoPoint.cpp b/SilkroadOnline/Server/SR_GameServer/BattleArenaInfoPoint.cpp
+index c3e80b3..aa52f26 100644
+--- a/SilkroadOnline/Server/SR_GameServer/BattleArenaInfoPoint.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/BattleArenaInfoPoint.cpp
+@@ -312,7 +312,7 @@ void CBattleArenaInfoPoint::Initialize()
+     if (!pRefWorld)
+     {
+         LogPrintf(0x2000000, "Invalid RefGameWorld in Battle Arena %d!!", *pwWorld);
+-        BSAssertFail();
++        return;
+     }
+     GameReferenceData_GetParamFloat("BATTLE_ARENA_REWARD_WIN", GetSingleton_CGameReferenceData(),
+                                     pRefWorld + 0x34, &m_afRate[0]);
+@@ -331,8 +331,7 @@ void CBattleArenaInfoPoint::Initialize()
+     if (!pNPCs)
+     {
+         LogPrintf(0x2000000, "No NPC Data in Battle Arena %s!!", strWorld.c_str());
+-        // BUG(GS-3393): the missing vector is read below (NULL dereference).
+-        BSAssertFail();
++        return;
+     }
+     std::vector<SBattleArenaNPCData>::const_iterator itEnd = pNPCs->end();
+     for (std::vector<SBattleArenaNPCData>::const_iterator it = pNPCs->begin(); it != itEnd; ++it)
+diff --git a/SilkroadOnline/Server/SR_GameServer/BoxOffice.cpp b/SilkroadOnline/Server/SR_GameServer/BoxOffice.cpp
+index 362a069..2f98d8f 100644
+--- a/SilkroadOnline/Server/SR_GameServer/BoxOffice.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/BoxOffice.cpp
+@@ -57,12 +57,19 @@ CWicket::~CWicket()
+ 
+ // CWicket::vf02
+ void CWicket::Init(const DWORD* pdwWorldKey, DWORD dwArg, const sGameWorldCreateParam* pParam)
++{
++    TryInit(pdwWorldKey, dwArg, pParam);
++}
++
++bool CWicket::TryInit(const DWORD* pdwWorldKey, DWORD dwArg, const sGameWorldCreateParam* pParam)
+ {
+     *(DWORD*)&m_Key = *pdwWorldKey;
+     m_dw0C = dwArg;
+     pParam->CopyTo(m_Param);
+-    CollectMembers();
++    if (CollectMembers() == (DWORD)-1)
++        return false;
+     EnterMembers();
++    return true;
+ }
+ 
+ // CWicket::vf03
+@@ -218,6 +225,14 @@ BYTE CWicket::EnterInstance(CGObjChar* pChar, BYTE byActivated)
+     return 0;
+ }
+ 
++bool CWicket::HasRequiredParty(const sGameWorldCreateParam& param)
++{
++    if (param.m_b4 != 4 || GetSingleton_CPartyManager()->FindParty(param.m_dw8))
++        return true;
++    LogPrintf(0x2000000, "Wicket skipped: missing party %u", param.m_dw8);
++    return false;
++}
++
+ // CWicket::vf10: the list gets the JIDs of the wicket's kind (m_Param.m_b4); returns the size
+ // of the list. Kind 3 only looks the guild up; kind 8 tells the siege fortress manager; kind 9
+ // spawns the structure of the item (m_Param.m_dw8) in front of the player (m_Param.m_dw0) and
+@@ -241,8 +256,9 @@ DWORD CWicket::CollectMembers()
+         return (DWORD)m_listJID.size();
+     case 4:
+     {
+-        // BUG(GS-2311): the party is not checked: an unknown party ID is a NULL dereference.
+         CParty* pParty = GetSingleton_CPartyManager()->FindParty(m_Param.m_dw8);
++        if (!pParty)
++            return (DWORD)-1;
+         for (PartyMemberList::iterator it = pParty->m_listMember.begin();
+              it != pParty->m_listMember.end(); ++it)
+         {
+@@ -500,7 +516,14 @@ BYTE CBoxOffice::CreateWicket(const DWORD* pdwKey, DWORD dwArg,
+         return 0;
+     }
+     CWicket* pWicket = PoolObject_Alloc<CWicket>();
+-    pWicket->Init(pdwKey, dwArg, pParam);
++    if (!pWicket)
++        return 0;
++    if (!pWicket->TryInit(pdwKey, dwArg, pParam))
++    {
++        pWicket->Reset();
++        PoolObject_FreePtr(pWicket);
++        return 0;
++    }
+     m_mapWicket.insert(WicketMap::value_type(*pdwKey, pWicket));
+     return 1;
+ }
+diff --git a/SilkroadOnline/Server/SR_GameServer/BoxOffice.h b/SilkroadOnline/Server/SR_GameServer/BoxOffice.h
+index 721aa51..58e7174 100644
+--- a/SilkroadOnline/Server/SR_GameServer/BoxOffice.h
++++ b/SilkroadOnline/Server/SR_GameServer/BoxOffice.h
+@@ -101,11 +101,13 @@ public:
+     // cleared. 1 when posted; 0 without the world / layer (asserted), a start position or when
+     // the post fails (the job back to its pool).
+     virtual BYTE EnterInstance(CGObjChar* pChar, BYTE byActivated);         // 9
++    static bool HasRequiredParty(const sGameWorldCreateParam& param);
++    bool TryInit(const DWORD* pdwWorldKey, DWORD dwArg, const sGameWorldCreateParam* pParam);
+     // CWicket::vf10 (0x601EB0): the JIDs of the wicket by its kind (+0x14): 1 none (the object
+     // and a layer other than 1 asserted), 2 the object +0x10, 4 the members of the party +0x18,
+     // 6 the parameter vector; 3 looks the guild +0x18 up, 8 tells the siege fortress manager
+     // (OnDungeonCreated), 9 SpawnItemStruct; others assert. The count of the list; 0 when kind
+-    // 9 fails.
++    // 9 fails, DWORD(-1) for a missing party.
+     virtual DWORD CollectMembers();                                         // 10
+     // CWicket::vf11 (0x602410): by the wicket's state (+0x1C): 1 / 4 every player of the list
+     // enters (slot 9, flag: state 1); 2 / 3 the object +0x10 enters (slot 9, 1) and every other
+diff --git a/SilkroadOnline/Server/SR_GameServer/DisplayWindow.cpp b/SilkroadOnline/Server/SR_GameServer/DisplayWindow.cpp
+index 0857b99..00e682e 100644
+--- a/SilkroadOnline/Server/SR_GameServer/DisplayWindow.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/DisplayWindow.cpp
+@@ -1042,11 +1042,8 @@ void CDisplayWindow::DrawAI(DISPLAY_DRAWER* pDrawer)
+         }
+ 
+         std::vector<DWORD>& vecNear = pTactics->m_vec80;
+-        DWORD dwNear = vecNear.size();
+-        std::vector<DWORD>::iterator itNear = vecNear.begin();
+-        // BUG(GS-1093): the iterator never moves: every line goes to the first monster.
+-        // BUG(GS-1094): a BYTE counter: more than 255 monsters never end the loop.
+-        for (BYTE byNear = 0; byNear < dwNear; ++byNear)
++        for (std::vector<DWORD>::const_iterator itNear = vecNear.begin();
++             itNear != vecNear.end(); ++itNear)
+         {
+             CGObjChar* pNear = CGame::FindObjectByID(*itNear);
+             if (!pNear)
+diff --git a/SilkroadOnline/Server/SR_GameServer/EventArg.cpp b/SilkroadOnline/Server/SR_GameServer/EventArg.cpp
+index 2542c60..4d5e104 100644
+--- a/SilkroadOnline/Server/SR_GameServer/EventArg.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/EventArg.cpp
+@@ -635,13 +635,16 @@ void CGameWorldMgr::OnMsgBC10(CMsg* pMsg)
+             *pMsg >> dwInstanceID;
+             *pMsg >> dw14;
+             param.ReadFromMsg(pMsg);
++            if (!CWicket::HasRequiredParty(param))
++                continue;
+             BYTE byResult = 1;
+             CGameWorldLayer* pLayer = pWorld->CreateLayer(dwInstanceID, wLayerID, &dw14, &param,
+                                                           &byResult);
+             if (wWorldID == 0xFFFF)
+                 BSAssertFail();
+             DWORD dwKey = MAKELONG(wWorldID, wLayerID);
+-            GetBoxOffice()->CreateWicket(&dwKey, dwInstanceID, &param);
++            if (!GetBoxOffice()->CreateWicket(&dwKey, dwInstanceID, &param))
++                continue;
+             if (byResult != 1)
+                 continue;
+             pLayer->CreateEventZoneObjects();
+@@ -1958,6 +1961,8 @@ void CGameWorldMgr::OnMsg3C15(CMsg* pMsg)
+             BSAssertFail();
+             return;
+         }
++        if (!CWicket::HasRequiredParty(param))
++            return;
+         BYTE byResult = 1;
+         CGameWorldLayer* pLayer = pWorld->CreateLayer(dwInstanceID, awKey[1], &dw14, &param,
+                                                       &byResult);
+diff --git a/SilkroadOnline/Server/SR_GameServer/GameTriggerAction.cpp b/SilkroadOnline/Server/SR_GameServer/GameTriggerAction.cpp
+index 54b7aa6..2984953 100644
+--- a/SilkroadOnline/Server/SR_GameServer/GameTriggerAction.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/GameTriggerAction.cpp
+@@ -50,15 +50,20 @@ CGameTriggerAction::~CGameTriggerAction()
+     CGameTriggerAction::Clear();
+ }
+ 
+-// CGameTriggerAction::vf01: the map nodes are freed (_Erase), the values stay allocated.
++static void DeleteActionParams(GameTriggerParamMap& params)
++{
++    for (GameTriggerParamMap::iterator it = params.begin(); it != params.end(); ++it)
++        delete it->second;
++    params.clear();
++}
++
+ void CGameTriggerAction::Clear()
+ {
+     CGameTriggerCommon::Clear();
+     m_dwDelay = 0;
+     m_strParamGroup.clear();
+     m_pTrigger = NULL;
+-    // BUG(GS-2331): the parameters of the map (operator new in LoadParams) are never deleted.
+-    m_mapParam.clear();
++    DeleteActionParams(m_mapParam);
+ }
+ 
+ // CGameTriggerAction::vf01_wrap (0x683170): slot 1 of CREATEOBJECT_STRUCT and SWITCH_TELEPORT.
+@@ -903,8 +908,7 @@ int CGameTriggerAction::Init(const RefTriggerAction* pRef, CGameTrigger* pTrigge
+ }
+ 
+ // sub_685AE0: the range of the group in the multimap +0xC30 of the reference data (the end
+-// first: upper_bound, then lower_bound). A duplicate ValueCodeName128 keeps the first entry
+-// (the copy of the second leaks).
++// first: upper_bound, then lower_bound). The first entry owns a duplicate key.
+ BOOL CGameTriggerAction::LoadParams(const std::string& strGroup)
+ {
+     CReferenceData::RefTriggerActionParamMap& mmapParam = reinterpret_cast<CReferenceData*>(
+@@ -917,11 +921,12 @@ BOOL CGameTriggerAction::LoadParams(const std::string& strGroup)
+         CGameTriggerParam* pParam = pRow ? new CGameTriggerParam(*pRow) : NULL;
+         if (!pParam)
+         {
+-            m_mapParam.clear();
++            DeleteActionParams(m_mapParam);
+             BSAssertFail();
+             return FALSE;
+         }
+-        m_mapParam.insert(GameTriggerParamMap::value_type(pParam->m_strName, pParam));
++        if (!m_mapParam.insert(GameTriggerParamMap::value_type(pParam->m_strName, pParam)).second)
++            delete pParam;
+     }
+     return TRUE;
+ }
+diff --git a/SilkroadOnline/Server/SR_GameServer/GameTriggerAction.h b/SilkroadOnline/Server/SR_GameServer/GameTriggerAction.h
+index fe327e1..224b819 100644
+--- a/SilkroadOnline/Server/SR_GameServer/GameTriggerAction.h
++++ b/SilkroadOnline/Server/SR_GameServer/GameTriggerAction.h
+@@ -30,7 +30,7 @@ public:
+     // CGameTriggerAction::dtor (0x67D880): Clear (directly), the map, the string, the base.
+     virtual ~CGameTriggerAction();
+     // CGameTriggerAction::vf01 (0x67D920): the base's Clear, the delay, the group name, the
+-    // trigger and the map nodes (BUG(GS-2331): the parameters are not deleted).
++    // trigger and all owned parameter copies.
+     virtual void Clear();                                                   // 1
+     // Slot 3: the action runs for the event of the type (every leaf takes the two arguments;
+     // CREATEOBJECT_TELEPORT 0x6838A0 reads the world / layer from the argument).
+diff --git a/SilkroadOnline/Server/SR_ShardManager/AQDBLoaders.cpp b/SilkroadOnline/Server/SR_ShardManager/AQDBLoaders.cpp
+index 136876f..1c051e4 100644
+--- a/SilkroadOnline/Server/SR_ShardManager/AQDBLoaders.cpp
++++ b/SilkroadOnline/Server/SR_ShardManager/AQDBLoaders.cpp
+@@ -376,8 +376,7 @@ BYTE AQ_DB_LoadCharTrainingCamp(CDBRecordList* pMembers, CDBRecordList* pBuffs,
+     }
+     if (!pBuffTable->SelectWhere(szClause, 4, pBuffs, 1))
+     {
+-        // BUG(SM-309): the buff records go back through the member table.
+-        CDBObjectList_DetachAndClear(pBuffs, pMemberTable);
++        CDBObjectList_DetachAndClear(pBuffs, pBuffTable);
+         LogPrintf(0, "There are no member buff status in this user camp. ( char name : %s)",
+                   strCharName.c_str());
+     }
+diff --git a/SilkroadOnline/Server/SR_ShardManager/AQServerEvent.cpp b/SilkroadOnline/Server/SR_ShardManager/AQServerEvent.cpp
+index dd22b5a..55207c3 100644
+--- a/SilkroadOnline/Server/SR_ShardManager/AQServerEvent.cpp
++++ b/SilkroadOnline/Server/SR_ShardManager/AQServerEvent.cpp
+@@ -170,7 +170,7 @@ AQ_ServerEventLog::AQ_ServerEventLog()
+ void AQ_ServerEventLog::ReleaseId()
+ {
+     AQ_Base::ReleaseId();
+-    // BUG(SM-315): m_strDesc is not cleared; the next request appends to it.
++    m_strDesc.clear();
+     m_strQuery.clear();
+ }
+ 
+@@ -235,6 +235,7 @@ void AQ_ServerEventLog::BuildLogTypeFilter(std::string* pstrFilter)
+ 
+ void AQ_ServerEventLog::BuildDescription()
+ {
++    m_strDesc.clear();
+     m_strDesc.append(" [ServerEvent]", 0xE);
+     switch (m_byLogType)
+     {
+diff --git a/SilkroadOnline/Server/SR_ShardManager/MainProcessServer.cpp b/SilkroadOnline/Server/SR_ShardManager/MainProcessServer.cpp
+index 4bf6efc..c42dc38 100644
+--- a/SilkroadOnline/Server/SR_ShardManager/MainProcessServer.cpp
++++ b/SilkroadOnline/Server/SR_ShardManager/MainProcessServer.cpp
+@@ -36,7 +36,8 @@ T* Asserted(T* p)
+ CMsg* AllocMsg(WORD wOpcode)
+ {
+     CMsg* pMsg = g_pBSNet->AllocMsg(FALSE);
+-    pMsg->SetOpcode(wOpcode);
++    if (pMsg)
++        pMsg->SetOpcode(wOpcode);
+     return pMsg;
+ }
+ 
+@@ -793,9 +794,13 @@ void CMainProcess::OnMsg_B11C(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
+     DWORD dwSession = 0;
+     pMsg->Read(dwSession);
+     CMsg* pOut = AllocMsg(0xB11B);
++    if (!pOut)
++    {
++        pMsg->SkipRemaining();
++        return;
++    }
+     pOut->CopyPayloadFrom(pMsg, 1);
+-    // BUG(SM-433): the message is sent but never released.
+-    g_pBSNet->SendMsg(dwSession, pOut);
++    SendAndRelease(dwSession, pOut);
+ }
+ 
+ // 0xA31A {DWORD request, DWORD session, DWORD, DWORD, ...}: 0xB11B {DWORD, DWORD, ...} to the

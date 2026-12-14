@@ -1,4 +1,7 @@
+#include "SR_GameServer/ConsignmentMgr.h"
 #include "SR_GameServer/Game.h"
+#include "SR_GameServer/ItemChest.h"
+#include "SR_GameServer/GameLog.h"
 
 #include "ServerFramework/MonitorGraph.h"          // MonitorGraph_AddCounterLocked
 
@@ -925,6 +928,46 @@ void CGame::OnUnhandledMsg(CMsg* pMsg)
         case 0x74D1:
             GetSingleton_CBattleArenaManager()->OnJoinCheckReq(pMsg);
             break;
+        case 0x7550:
+        case ItemChest::Request:
+        {
+            // The agent appends the account. Keep GM gifts in the normal PC command queue.
+            if (pMsg->GetOpcode()==ItemChest::Request && pMsg->GetUnreadSize()==212+sizeof(DWORD))
+            {
+                m_CmdDispatcher.Dispatch(pMsg);
+                break;
+            }
+            if (pMsg->GetUnreadSize()<=sizeof(DWORD)) { pMsg->SkipRemaining(); break; }
+            DWORD jid=0;
+            pMsg->PopBack(jid);
+            pMsg->m_bReadForward=1;
+            CGObjPC* pc=FindPCByJID(jid);
+            if (!pc || !pc->GetCmdSource() || m_CmdDispatcher.Find(jid)!=pc->GetCmdSource())
+            {
+                pMsg->SkipRemaining();
+                break;
+            }
+            GameLog_Write(GLOG_INFO,"Chest","char=%lu opcode=%04X bytes=%u",pc->GetCharID(),pMsg->GetOpcode(),pMsg->GetUnreadSize());
+            const BYTE operation=pMsg->m_pData[pMsg->m_wReadPos];
+            if (pc->FilterMsg(pMsg)==TRUE)
+                pc->OnItemChestReq(pMsg);
+            else
+            {
+                GameLog_Write(GLOG_WARN,"Chest","char=%lu state rejected request",pc->GetCharID());
+                const bool book=pMsg->GetOpcode()==0x7550;
+                CMsg* reply=pc->AllocMsgForPeer(book ? 0xB550 : ItemChest::Answer);
+                if (reply)
+                {
+                    BYTE failure[7]={0};
+                    if (!book && (operation==ItemChest::Claim || operation==ItemChest::ClaimAll))
+                        failure[0]=operation;
+                    reply->WriteBytes(failure,book ? 1 : 7);
+                    pc->SendMsgToPeer(reply);
+                }
+            }
+            pMsg->SkipRemaining();
+            break;
+        }
         case 0x780B:
             OnGMCommand(pMsg);
             break;
@@ -3084,6 +3127,7 @@ void CGame::OnTimer_1s()
     }
     s_dwLastTick = dwNow;
     m_OverlappedJobMgr.Update();
+    Consignment::Tick();
 }
 
 // 0x414100

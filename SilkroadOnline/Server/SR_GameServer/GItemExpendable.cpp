@@ -43,6 +43,8 @@
 #include "SR_GameServer/GItemEquip.h"
 #include "SR_GameServer/GItemMonsterCapsule.h"
 #include "SR_GameServer/GObjChar.h"
+#include "SR_GameServer/GObjMob.h"
+#include <float.h>
 #include "SR_GameServer/GObjPC.h"
 #include "SR_GameServer/GObjSiegeObject.h"
 #include "SR_GameServer/GObjSiegeStruct.h"
@@ -1230,6 +1232,9 @@ void CGItemExpendable::UseSummonOrScroll(CMsg* pMsg, WORD* pwResult, DWORD dwArg
     case 11:
         SummonSiegeMonster(pwResult);
         return;
+    case 20:
+        UseSummonFlower(pMsg, pwResult);
+        return;
     default:
         return;
     }
@@ -1546,6 +1551,96 @@ void CGItemExpendable::SummonSiegeObject(CMsg* pMsg, WORD* pwResult)
     pFortress->SpawnGuard(&target.vPos, pPC, pPC->GetGuildID(),
                              *(const DWORD*)(pObj + 8), *(const DWORD*)(pObj + 0x19C),
                              target.wRegionID, 0.0f, byLevel);
+}
+
+void CGItemExpendable::UseSummonFlower(CMsg* pMsg, WORD* pwResult)
+{
+    *pwResult = 1;
+    CGObjPC* pPC = OwnerPC();
+    CGObj* pOwner = GObj_Cast(pPC);
+    const RefObjItem* pRef = static_cast<const RefObjItem*>(GetRecord()->m_pRefObj);
+    if (!pRef)
+    {
+        *pwResult = 2;
+        return;
+    }
+
+    if (!pPC || !pMsg || (pMsg->GetUnreadSize() && pMsg->GetUnreadSize()!=14))
+    {
+        if (pMsg) pMsg->SkipRemaining();
+        *pwResult=2;
+        return;
+    }
+    // Read optional ground target coordinates (wRegionID + x, y, z = 14 bytes).
+    GOBJ_PLACE place = *Place(pOwner);
+    bool bHasTargetPos = false;
+    if (pMsg && pMsg->GetUnreadSize() >= 14)
+    {
+        WORD wTargetRegion = 0;
+        Vector3 vTargetPos = { 0.0f, 0.0f, 0.0f };
+        pMsg->Read(wTargetRegion);
+        pMsg->Read(vTargetPos.x);
+        pMsg->Read(vTargetPos.y);
+        pMsg->Read(vTargetPos.z);
+        if (!wTargetRegion || !_finite(vTargetPos.x) || !_finite(vTargetPos.y) || !_finite(vTargetPos.z))
+        {
+            *pwResult=2;
+            return;
+        }
+        if (wTargetRegion != 0)
+        {
+            place.wRegionID = wTargetRegion;
+            place.x = vTargetPos.x;
+            place.y = vTargetPos.y;
+            place.z = vTargetPos.z;
+            bHasTargetPos = true;
+        }
+    }
+
+    const BYTE* region=pOwner->m_pRegion ?
+        *(const BYTE* const*)((const BYTE*)pOwner->m_pRegion + 0x10) : NULL;
+    if (!region || !region[2])
+    {
+        *pwResult = 0x18D9;
+        return;
+    }
+
+    // Disallow in Fortress War worlds.
+    GOBJ_POSITION pos;
+    if (GetSingleton_CGameWorldMgr()->IsSiegeWorld(pOwner->GetWorldID(&pos)->wGameWorldID))
+    {
+        *pwResult = 0x18D9;
+        return;
+    }
+
+    // Validate range and navmesh reachability when ground-targeted.
+    if (bHasTargetPos)
+    {
+        SIEGE_ITEM_TARGET target;
+        target.dwFortressID = 0;
+        target.wRegionID = place.wRegionID;
+        target.vPos.x = place.x;
+        target.vPos.y = place.y;
+        target.vPos.z = place.z;
+        if (!CheckSiegeTarget(pOwner, target, pRef, pwResult))
+            return;
+    }
+
+    // Resolve STRUCTURE_SUMMON_FLOWER_0x from Params[0].Desc (Desc1_128).
+    const BYTE* pObj = FindParamObj(pRef, pwResult);
+    if (!pObj)
+        return;
+
+    DWORD dwWorldRegion = WorldRegion(pOwner);
+    CGObj* pSpawned = (CGObj*)GetSingleton_CGameWorldMgr()->SpawnMonster(
+        &place, dwWorldRegion, (int)pOwner, pObj, 0, 0,
+        0.0f, 0.0f, 0, 0, 0, 0.0f, 0);
+    if (!pSpawned || pSpawned->GetLifeState() != 1)
+    {
+        *pwResult = 0x18D9;
+        return;
+    }
+    *pwResult = 1;
 }
 
 void CGItemExpendable::UseFortressStructItem(CMsg* pMsg, WORD* pwResult)

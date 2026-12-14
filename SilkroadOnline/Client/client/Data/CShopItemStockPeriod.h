@@ -43,7 +43,8 @@ public:
     SShopItemStockPeriod* GetData();
     // 0x9869F0: id, a mapping code name (resolved to a group id), a package code name (resolved to
     // a package id) and the begin/end date-time strings. Returns the resolved package id.
-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
+    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
+        const char* path, DWORD row, bool& valid);
 
 public:
     SShopItemStockPeriod m_Data;    // +04

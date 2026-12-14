@@ -23,9 +23,7 @@
 // GetRefDataMgr (global 0x100BF39C); its loaders come from the framework header
 // d:\work2005\source\jmx_commonservers\tools\servicemanager\framework\SR_GameRefData.h.
 
-// A map of ID to record that owns its records (12 bytes, a std::map). Its constructor deletes
-// the records of the (empty) map, as the original's (0x1000A6D0, 0x1000AD50, 0x1000B1F0...); its
-// destructor is the map's and does not delete them.
+// Each ID map owns its accepted records.
 template <class T>
 class CRefDataMap : public std::map<DWORD, T*>
 {
@@ -35,6 +33,12 @@ public:
         DeleteAll();
     }
 
+    ~CRefDataMap() { DeleteAll(); }
+
+private:
+    CRefDataMap(const CRefDataMap&);
+    CRefDataMap& operator=(const CRefDataMap&);
+public:
     void DeleteAll()
     {
         for (typename std::map<DWORD, T*>::iterator it = this->begin(); it != this->end(); ++it)
@@ -54,8 +58,6 @@ public:
     // Text code (column 1 of the text tables) to text (column 8).
     typedef stdext::hash_map<std::string, std::string> TextMap;
 
-    // 0x1000A580 (members 0x1000A5D0) and destructor 0x10003C30 (delete 0x10003B80): the members'.
-    // BUG(SMCUD-051): the destructor does not delete the records of the maps.
 
     // 0x10028070: every reference file; false when one of them fails (the others are still
     // read).

@@ -38,6 +38,7 @@
 #include "SR_GameServer/GObjChar.h"
 #include "SR_GameServer/GObjCOS.h"
 #include "SR_GameServer/GObjExtern.h"              // GameReferenceData_GetLevelData
+#include "SR_GameServer/GObjMob.h"
 #include "SR_GameServer/GObjPC.h"                  // CGObjPC::GetParty
 #include "SR_GameServer/GObjPCState.h"             // CGObjPC::UpdateExpRates
 #include "SR_GameServer/GObjSiegeObject.h"
@@ -2426,28 +2427,73 @@ DWORD SkillArea_CollectParty(CGObjChar* pCaster, CGObjChar* pExcluded, const CSk
                              BYTE* pTargetBlock, const SKILL_AREA* pArea, BYTE byFlag)
 {
     CGObj* pCasterObj = GObj_Cast(pCaster);
-    if (!pCasterObj->IsPC())
+    CGObjPC* pPartyOwner = NULL;
+    if (pCasterObj->IsPC())
+    {
+        pPartyOwner = static_cast<CGObjPC*>(pCasterObj);
+    }
+    else if (pCasterObj->IsMonster() && static_cast<CGObjMob*>(pCaster)->IsSummonFlower())
+    {
+        DWORD dwSummonerID = static_cast<CGObjMob*>(pCaster)->GetSummonerGameID();
+        CGObjChar* pSummoner = dwSummonerID ? CGame::FindObjectByID(dwSummonerID) : NULL;
+        if (!pSummoner || !GObj_Cast(pSummoner)->IsPC())
+            return 0;
+        pPartyOwner = static_cast<CGObjPC*>(pSummoner);
+    }
+    else
+    {
         return 0;
+    }
     SkillTargetVector& vec = TargetsOf(pTargetBlock);
     if (pArea->dwFlags & SKILL_AREA_CASTER)
     {
-        SKILLOBJ_TARGET target;
-        target.dwGameID = pCasterObj->m_dwGameID;
-        target.by04 = byFlag;
-        target.by05 = 100;
-        vec.push_back(target);
+        if (pCasterObj->IsPC())
+        {
+            SKILLOBJ_TARGET target;
+            target.dwGameID = pCasterObj->m_dwGameID;
+            target.by04 = byFlag;
+            target.by05 = 100;
+            vec.push_back(target);
+        }
+        else if (GObj_Cast(pPartyOwner)->GetLifeState() == 1)
+        {
+            WORD wOwnerRegion, wFlowerRegion;
+            const WORD* pOwnerRegion = GObj_Cast(pPartyOwner)->GetRegionID(&wOwnerRegion);
+            const WORD* pFlowerRegion = pCasterObj->GetRegionID(&wFlowerRegion);
+            GOBJ_POSITION posFlower, posOwner;
+            if (RegionID::IsNear(pFlowerRegion, pOwnerRegion) &&
+                *(DWORD*)pCasterObj->GetWorldID(&posFlower) ==
+                *(DWORD*)GObj_Cast(pPartyOwner)->GetWorldID(&posOwner))
+            {
+                Vector3 vTo = { PlaceOf(GObj_Cast(pPartyOwner))->x,
+                                PlaceOf(GObj_Cast(pPartyOwner))->y,
+                                PlaceOf(GObj_Cast(pPartyOwner))->z };
+                Vector3 vFrom = { PlaceOf(pCasterObj)->x, PlaceOf(pCasterObj)->y,
+                                  PlaceOf(pCasterObj)->z };
+                Vector3 vOffset;
+                RegionID::GetOffset(&vOffset, &vTo, &vFrom, pFlowerRegion, pOwnerRegion);
+                if ((double)pArea->dwRadius >= vOffset.Length())
+                {
+                    SKILLOBJ_TARGET target;
+                    target.dwGameID = GObj_Cast(pPartyOwner)->m_dwGameID;
+                    target.by04 = byFlag;
+                    target.by05 = 100;
+                    vec.push_back(target);
+                }
+            }
+        }
     }
-    if (!static_cast<CGObjPC*>(pCasterObj)->GetPartyID())
+    if (!pPartyOwner->GetParty() || !pPartyOwner->GetPartyID())
         return 0;
     typedef std::list<BYTE*> PartyMemberList;
-    PartyMemberList& members = *(PartyMemberList*)(static_cast<CGObjPC*>(pCaster)->GetParty() + 0x14);
+    PartyMemberList& members = *(PartyMemberList*)(pPartyOwner->GetParty() + 0x14);
     for (PartyMemberList::iterator it = members.begin(); it != members.end(); ++it)
     {
         CGObjPC* pMember = CGame::FindPCByJID(*(DWORD*)(*it + 4));
         if (!pMember)
             continue;
         CGObj* pMemberObj = GObj_Cast(pMember);
-        if (pMemberObj == pCasterObj)
+        if (pMemberObj == GObj_Cast(pPartyOwner))
             continue;
         if (!SkillData_Ptr(pSkill, SKILLPTR_resu) && pMemberObj->GetLifeState() != 1)
             continue;
@@ -2480,7 +2526,7 @@ DWORD SkillArea_CollectParty(CGObjChar* pCaster, CGObjChar* pExcluded, const CSk
             vec.push_back(target);
         }
     }
-    return *(DWORD*)(static_cast<CGObjPC*>(pCaster)->GetParty() + 0x18);
+    return *(DWORD*)(pPartyOwner->GetParty() + 0x18);
 }
 
 // sub_58AF60: the x87 order of the original is kept (the squares, the sums, the float stores).
@@ -5734,7 +5780,27 @@ BOOL CGCharSkillBlock::IsPartyMember(CGObjChar* pChar)
 {
     CGObjChar* pOwner = m_pOwner;
     if (!GObj_Cast(pOwner)->IsPC() || !pChar || !GObj_Cast(pChar)->IsPC())
+    {
+        // Summon Flower (TypeID 1-2-1-8): match its summoner PC and summoner's party.
+        if (GObj_Cast(pOwner)->IsMonster() &&
+            static_cast<CGObjMob*>(pOwner)->IsSummonFlower())
+        {
+            DWORD dwSummonerID = static_cast<CGObjMob*>(pOwner)->GetSummonerGameID();
+            if (!dwSummonerID || !pChar || !GObj_Cast(pChar)->IsPC())
+                return FALSE;
+            if (GObj_Cast(pChar)->m_dwGameID == dwSummonerID)
+                return TRUE;
+            CGObjChar* pSummoner = CGame::FindObjectByID(dwSummonerID);
+            if (!pSummoner || !GObj_Cast(pSummoner)->IsPC())
+                return FALSE;
+            if (!static_cast<CGObjPC*>(pSummoner)->GetParty() ||
+                !static_cast<CGObjPC*>(pChar)->GetParty())
+                return FALSE;
+            return static_cast<CGObjPC*>(pSummoner)->GetPartyID() ==
+                   static_cast<CGObjPC*>(pChar)->GetPartyID();
+        }
         return FALSE;
+    }
     if (!static_cast<CGObjPC*>(pOwner)->GetParty() || !static_cast<CGObjPC*>(pChar)->GetParty())
         return FALSE;
     DWORD dwPartyID = static_cast<CGObjPC*>(GObj_Cast(pOwner))->GetPartyID();

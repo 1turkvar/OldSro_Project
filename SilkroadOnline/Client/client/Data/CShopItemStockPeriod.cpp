@@ -1,3 +1,4 @@
+#include "ClientLog.h"
 #include "Data/CShopItemStockPeriod.h"
 
 #include <string.h>                 // memset
@@ -56,19 +57,37 @@ SShopItemStockPeriod* CShopItemStockPeriod::GetData()
 }
 
 // 0x9869F0
-int CShopItemStockPeriod::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators)
+int CShopItemStockPeriod::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
+        const char* path, DWORD row, bool& valid)
 {
+    valid = false;
     LWString strToken;
 
     m_Data.nID = pLine->ReadInt(NULL, true);
 
     pLine->ReadToken(&strToken, pSeparators, true, false);
-    // BUG(CL-SHOP-NULLDEREF): mapping lookup result dereferenced without a null check.
-    m_Data.wGroupID = g_GlobalDataManager.FindShopGroupByName(strToken)->GetData()->wGroupID;
+    {
+        CRefShopGroupData* ref = g_GlobalDataManager.FindShopGroupByName(strToken);
+        if (!ref)
+        {
+            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefShopGroup key=%ls",
+                            path, row, strToken.c_str());
+            return 0;
+        }
+        m_Data.wGroupID = ref->GetData()->wGroupID;
+    }
 
     pLine->ReadToken(&strToken, pSeparators, true, false);
-    // BUG(CL-SHOP-NULLDEREF): package lookup result dereferenced without a null check.
-    m_Data.nPackageID = g_GlobalDataManager.FindPackageByName(strToken)->GetData()->nID;
+    {
+        CRefPackageItemData* ref = g_GlobalDataManager.FindPackageByName(strToken);
+        if (!ref)
+        {
+            ClientLog_Write(CLOG_ERR, "SHOP", "file=%s row=%u missing=RefPackageItem key=%ls",
+                            path, row, strToken.c_str());
+            return 0;
+        }
+        m_Data.nPackageID = ref->GetData()->nID;
+    }
 
     pLine->ReadToken(&strToken, pSeparators, true, false);
     ParseStockDate(strToken, m_Data.tmBegin);
@@ -76,5 +95,6 @@ int CShopItemStockPeriod::Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSe
     pLine->ReadToken(&strToken, pSeparators, true, false);
     ParseStockDate(strToken, m_Data.tmEnd);
 
+    valid = true;
     return m_Data.nPackageID;
 }

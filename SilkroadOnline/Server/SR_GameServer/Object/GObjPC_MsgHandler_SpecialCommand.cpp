@@ -1,3 +1,4 @@
+#include "SR_GameServer/ConsignmentMgr.h"
 #include "SR_GameServer/Object/GObjPC_MsgHandler_SpecialCommand.h"
 #include "EngineCommon/EngineMath.h"
 
@@ -1037,8 +1038,22 @@ void CGObjPC::OnGMCommandReq(CMsg* pMsg)
         // manager; kind 6 adds the party ID (mode 1), the guild ID (mode 2) or the MaxLevel.
         BYTE byKind;
         BYTE byMode;
+        if (pMsg->GetUnreadSize()<2)
+        {
+            pMsg->SkipRemaining();
+            WriteResult(pAck,2,wCommand);
+            break;
+        }
         *pMsg >> byKind;
         *pMsg >> byMode;
+        if (byKind==Consignment::GMKind)
+        {
+            bool ok=pMsg->GetUnreadSize()==0 && Consignment::Control(this,byMode);
+            pMsg->SkipRemaining();
+            WriteResult(pAck,ok ? 1 : 2,wCommand);
+            GMFormat(szLog, GM_LOG_SIZE, "Consignment action %u by %s",byMode,GetCharName());
+            break;
+        }
         if (byMode >= 4)
         {
             pMsg->SkipRemaining();

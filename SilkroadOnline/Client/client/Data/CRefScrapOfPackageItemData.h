@@ -51,7 +51,8 @@ public:
     // 0x9824E0: id, a package code name (resolved) and a scrap-item code name (resolved), then
     // several numeric columns, a 12-entry __int64 array and an optional text column. Returns the
     // resolved scrap-item id, or 0 if the item lookup fails.
-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
+    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
+        const char* path, DWORD row, bool& valid);
 
 public:
     SRefScrapOfPackageItemData m_Data;      // +08 (the owner+4 is an 8-align gap)

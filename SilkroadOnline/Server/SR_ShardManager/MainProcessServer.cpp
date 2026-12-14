@@ -36,7 +36,8 @@ T* Asserted(T* p)
 CMsg* AllocMsg(WORD wOpcode)
 {
     CMsg* pMsg = g_pBSNet->AllocMsg(FALSE);
-    pMsg->SetOpcode(wOpcode);
+    if (pMsg)
+        pMsg->SetOpcode(wOpcode);
     return pMsg;
 }
 
@@ -793,9 +794,13 @@ void CMainProcess::OnMsg_B11C(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
     DWORD dwSession = 0;
     pMsg->Read(dwSession);
     CMsg* pOut = AllocMsg(0xB11B);
+    if (!pOut)
+    {
+        pMsg->SkipRemaining();
+        return;
+    }
     pOut->CopyPayloadFrom(pMsg, 1);
-    // BUG(SM-433): the message is sent but never released.
-    g_pBSNet->SendMsg(dwSession, pOut);
+    SendAndRelease(dwSession, pOut);
 }
 
 // 0xA31A {DWORD request, DWORD session, DWORD, DWORD, ...}: 0xB11B {DWORD, DWORD, ...} to the

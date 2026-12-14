@@ -231,6 +231,7 @@ public:
     void SendFriendRequestReply(DWORD dwRequestA, DWORD dwRequestB, BYTE bAccept);
     // The mail box (CNIFLetter), in address order:
     // 0x820C10 (index SendPacket730B): request 0x730B, the letter list.
+    void SendConsignment(DWORD npc);
     bool SendGori(WORD op, DWORD npc, BYTE slot, DWORD source, DWORD target);
     void SendLetterListRequest();
     // 0x820CB0 (index SendPacket7308): request 0x7308 {byIndex}, the text of the letter byIndex.

@@ -104,17 +104,17 @@ BOOL QuestRecord_SetColumnEax(CInstanceQuest* pRecord, V InstanceQuestData::* pC
     return (BOOL)(INT_PTR)pRecord;
 }
 
-// What sub_44A360 (std::vector<DWORD>::push_back) leaves in eax: the new end when there was
-// room, else the address of the iterator temporary of its insert (a stack address; the address
-// of a local here).
+// The current end is a non-owning EAX value. Recompute it after any reallocation.
+inline int VectorEndEax(std::vector<DWORD>& vec)
+{
+    return (int)(INT_PTR)vec.end()._Myptr;
+}
+
+// sub_44A360: keep the same end-pointer convention with and without spare capacity.
 int VectorPushBackEax(std::vector<DWORD>& vec, DWORD dwValue)
 {
-    BOOL bRoom = vec.size() < vec.capacity();
     vec.push_back(dwValue);
-    if (bRoom)
-        return (int)(INT_PTR)(&vec.front() + vec.size());
-    int nTemp = 0;
-    return (int)(INT_PTR)&nTemp;
+    return VectorEndEax(vec);
 }
 
 // The 0x30D5 quest update {2 or 1, quest ID, slot 10 << 4 | achievement count, sub_580AB0, the
@@ -575,6 +575,7 @@ BOOL QuestMgr_UpdateTimeLimit(DWORD dwArg1, DWORD dwArg3, CGObjPC_QuestManager* 
     {
         int nDays = nHours / 24;
         const DWORD dwHourBits = (((DWORD)nHours + 8u * (DWORD)nDays) << 15) & 0xF8000;
+        nEax = (BOOL)dwHourBits;
         pData->m_dwTimeLimit = dwHourBits |
                                (((nDays & 0x1F) | (((int)dwArg3 & 0x3F) << 10)) << 10);
     }
@@ -712,12 +713,6 @@ BYTE QuestMgr_GetQuestStatus(DWORD dwQuestID, CGObjPC_QuestManager* pMgr)
 
 namespace
 {
-
-// What a vector find leaves in eax when the value is not there: the end pointer.
-inline int VectorEndEax(std::vector<DWORD>& vec)
-{
-    return (int)(INT_PTR)vec.end()._Myptr;
-}
 
 // sub_570CB0 / sub_570F10 / sub_571170: 1 when the player has the quest. Else a new _CHARQUEST
 // record of table 10 (InitData; the character ID (slot 224) and the quest ID, start and end time
@@ -1148,7 +1143,7 @@ int QuestMgr_IsInteractionAble(CGObjPC_QuestManager* pMgr, DWORD dwArg1)
 }
 
 // sub_572150 (manager in eax; key, value pushed; slot 126): the instance dungeon info of the key.
-// eax: the address of the insert's result (a stack address) for a new key, else the value's.
+// Both paths return the address of the stored value, never the insert temporary.
 BOOL QuestMgr_SetInsDungeonInfo(CGObjPC_QuestManager* pMgr, DWORD dwArg1, DWORD dwArg2)
 {
     CGObjPC_QuestManager::InsDungeonMap& mapInfo = pMgr->m_mapInsDungeon;
@@ -1156,7 +1151,7 @@ BOOL QuestMgr_SetInsDungeonInfo(CGObjPC_QuestManager* pMgr, DWORD dwArg1, DWORD 
     {
         std::pair<CGObjPC_QuestManager::InsDungeonMap::iterator, bool> res =
             mapInfo.insert(CGObjPC_QuestManager::InsDungeonMap::value_type(dwArg1, dwArg2));
-        return (BOOL)(INT_PTR)&res;
+        return (BOOL)(INT_PTR)&res.first->second;
     }
     DWORD& dwValue = mapInfo[dwArg1];
     dwValue = dwArg2;
@@ -1173,8 +1168,7 @@ int QuestMgr_GetInsDungeonInfo(CGObjPC_QuestManager* pMgr, DWORD dwArg1)
 }
 
 // sub_572230 (manager in eax; event, kind, result pushed; slot 128): the result info of the event
-// (new from the pool for a new event). eax: the address of the insert's result (a stack address)
-// for a new event, else the info.
+// (new from the pool for a new event). Both paths return the stored event record.
 BOOL QuestMgr_SetEventResultInfo(CGObjPC_QuestManager* pMgr, DWORD dwArg1, DWORD dwArg2,
                                  DWORD dwArg3)
 {
@@ -1182,11 +1176,15 @@ BOOL QuestMgr_SetEventResultInfo(CGObjPC_QuestManager* pMgr, DWORD dwArg1, DWORD
     if (mapInfo.find(dwArg1) == mapInfo.end())
     {
         sEventResult* pResult = EventResult_New();
+        if (!pResult)
+            return FALSE;
         pResult->m_byResult = (BYTE)dwArg3;
         pResult->m_byKind = (BYTE)dwArg2;
         std::pair<CGObjPC_QuestManager::EventResultMap::iterator, bool> res =
             mapInfo.insert(CGObjPC_QuestManager::EventResultMap::value_type(dwArg1, pResult));
-        return (BOOL)(INT_PTR)&res;
+        if (!res.second)
+            EventResult_Delete(&pResult);
+        return (BOOL)(INT_PTR)res.first->second;
     }
     mapInfo[dwArg1]->m_byKind = (BYTE)dwArg2;
     sEventResult* pResult = mapInfo[dwArg1];

@@ -324,8 +324,6 @@ void CPetWindow::ReadPetData(CMassiveMsg* pMassive, BYTE byKind)
         UserDataReadBytes(*pMassive, &wInventory, 2);
         UserDataReadBytes(*pMassive, &wChest, 2);
         DWORD dwCount = wInventory + wSummoned + wChest;
-        // The state text is not reset between the rows.
-        char szState[1024] = { 0 };
         char szType[128];
         for (DWORD i = 0; i < dwCount; ++i)
         {
@@ -359,19 +357,10 @@ void CPetWindow::ReadPetData(CMassiveMsg* pMassive, BYTE byKind)
             UserDataReadBytes(*pMassive, &nExp, 8);
             UserDataReadBytes(*pMassive, &wHGP, 2);
             UserDataReadText(*pMassive, strRentEndTime);
-            if (byState)
-            {
-                // BUG(SMCUD-032): without bit 0 the text is the previous row's (uninitialised on
-                // the first one), and bit 1 formats the buffer into itself.
-                if (byState & 1)
-                    sprintf_s(szState, 0x400, "alive");
-                if (byState & 2)
-                    strcat_s(szState, sizeof(szState), " & summoned");
-            }
-            else
-            {
-                sprintf_s(szState, 0x400, "dead");
-            }
+            const char* szState = byState == 0 ? "dead" :
+                                  (byState & 3) == 3 ? "alive & summoned" :
+                                  (byState & 1) ? "alive" :
+                                  (byState & 2) ? "summoned" : "unknown";
 
             int nItem = (int)ListView_AppendItemText(m_hPetList, "", dwPetID);
             ListView_SetItemTextF(m_hPetList, nItem, 0, "%d", dwPetID);
@@ -379,8 +368,7 @@ void CPetWindow::ReadPetData(CMassiveMsg* pMassive, BYTE byKind)
             ListView_SetItemTextF(m_hPetList, nItem, 2, "%s", strName.c_str());
             ListView_SetItemTextF(m_hPetList, nItem, 3, "%s", szState);
             ListView_SetItemTextF(m_hPetList, nItem, 4, "%d", byLevel);
-            // BUG(SMCUD-033): "%ld" shows only the low 32 bits of the 64-bit exp.
-            ListView_SetItemTextF(m_hPetList, nItem, 5, "%ld", (long)nExp);
+            ListView_SetItemTextF(m_hPetList, nItem, 5, "%I64d", nExp);
             ListView_SetItemTextF(m_hPetList, nItem, 6, "%d", wHGP);
             ListView_SetItemTextF(m_hPetList, nItem, 7, "%s", strRentEndTime.c_str());
             const char* pszLocation;

@@ -1,3 +1,4 @@
+#include "SR_GameServer/ItemChest.h"
 #include "SR_GameServer/FleaMarket.h"
 #include "SR_GameServer/FMarketManager.h"
 
@@ -834,13 +835,19 @@ void CFleaMarket::OnBought()
             DWORD dwResult = 0;
             if (rand() % 1000 == 1 && pBuyer)
             {
-                pBuyer->CreateItemByCodeName(0, "ITEM_ETC_WARENETWORK_EVENT", 1, &dwResult,
-                                            5, 0, 0, 0, 0, 1, 0, 0);
+                if (ItemChest::Event((CGObjPC*)pBuyer, "ITEM_ETC_WARENETWORK_EVENT", 1, 7))
+                    dwResult=1;
+                else
+                    pBuyer->CreateItemByCodeName(0, "ITEM_ETC_WARENETWORK_EVENT", 1, &dwResult,
+                                                5, 0, 0, 0, 0, 1, 0, 0);
             }
             if (rand() % 1000 == 1)
             {
-                pSeller->CreateItemByCodeName(0, "ITEM_ETC_WARENETWORK_EVENT", 1,
-                                            &dwResult, 5, 0, 0, 0, 0, 1, 0, 0);
+                if (ItemChest::Event((CGObjPC*)pSeller, "ITEM_ETC_WARENETWORK_EVENT", 1, 7))
+                    dwResult=1;
+                else
+                    pSeller->CreateItemByCodeName(0, "ITEM_ETC_WARENETWORK_EVENT", 1,
+                                                &dwResult, 5, 0, 0, 0, 0, 1, 0, 0);
             }
         }
     }

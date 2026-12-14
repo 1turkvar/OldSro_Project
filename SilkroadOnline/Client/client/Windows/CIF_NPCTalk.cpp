@@ -1,3 +1,4 @@
+#include "../../../ConsignmentTrade.h"
 #include "NavMesh_new/RegionManagerBody.h"         // g_pRegionManager (winsock2.h before windows.h)
 #include "CIFMainPopup.h"
 #include "CIFEquipment.h"
@@ -787,6 +788,7 @@ int CIF_NPCTalk::AddMenuOption(int nIndex, DWORD dwOption, BYTE bySub)
     case OPTION_JOB_OUTCOME:            pszKey = L"UIIT_STT_NPC_CHATTING_HUNTERMENU_OUTCOME"; break;
     case OPTION_JOB_INFO_OLD:           pszKey = L"UIIT_STT_NPC_CHATTING_JOBINFO_OLD"; break;
     case OPTION_GACHA_MACHINE:          pszKey = L"SN_TALK_CH_GACHA_MACHINE_2"; break;
+    case OPTION_CT: strLine.append(L"Consignment Trade - deposit first box stack"); break;
     case OPTION_GORI_ITEM: pszKey = L"UIIT_STT_ITEM_CHANGE"; break;
     case OPTION_GORI_EQUIP: pszKey = L"UIIT_STT_CHARGE_GOLD_APPRAISAL_GEMSTONE"; break;
     case OPTION_GACHA_OPERATOR:         pszKey = L"SN_TALK_CH_GACHA_OPERATOR_2"; break;
@@ -1824,6 +1826,9 @@ int CIF_NPCTalk::BuildNpcMenu()
         nIndex = AddMenuOption(nIndex, OPTION_XMAS_EVENT_CHANGE, 0);
     if ( HasFunction(FUNC_WITHDRAW_SKILL) )
         nIndex = AddMenuOption(nIndex, OPTION_WITHDRAW_SKILL, 0);
+    if (GetNpcWindow()->GetNpcRefObjId()==Consignment::SpecialTrader ||
+        HasFunction(FUNC_JOB_HUNTER) || HasFunction(FUNC_JOB_THIEF))
+        nIndex=AddMenuOption(nIndex, OPTION_CT, 0);
     if ( HasFunction(FUNC_JOB_TRADER) )
         nIndex = AddJobMenuOptions(nIndex, 1);
     if ( HasFunction(FUNC_JOB_HUNTER) )
@@ -2362,6 +2367,10 @@ char CIF_NPCTalk::OnSelectOption()
     case OPTION_GACHA_MACHINE:
         g_pCGInterface->m_dwTalkNpcId = dwNpcId;   // inlined 0x7789E0
         SendNpcRequest(OPCODE_NPC_SELECT, dwNpcId, SELECT_GACHA_MACHINE);
+        break;
+
+    case OPTION_CT:
+        g_InterfaceNetSender.SendConsignment(dwNpcId);
         break;
 
     case OPTION_GORI_ITEM:

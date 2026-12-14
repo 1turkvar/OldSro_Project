@@ -1,3 +1,4 @@
+#include "../../../ConsignmentTrade.h"
 #include "NavMesh_new/RegionManagerBody.h"   // (winsock2.h before windows.h, as the other CIGIDObject users)
 #include "CInterfaceNetSender.h"
 #include "../../../GoriExchange.h"
@@ -1007,6 +1008,27 @@ void CInterfaceNetSender::SendFriendRequestReply(DWORD dwRequestA, DWORD dwReque
 }
 
 // 0x820C10
+void CInterfaceNetSender::SendConsignment(DWORD npc)
+{
+    CIFMainPopup* popup=g_pCGInterface->GetMainPopup();
+    CIFInventory* inv=popup ? popup->GetInventory() : NULL;
+    if (!inv) return;
+    for (int i=0;i<inv->GetItemListSize() && i<99;++i)
+    {
+        CSOItem* item=inv->GetItemAt(i);
+        if (!item || !item->IsValid() || item->GetRefItemId()!=Consignment::Box) continue;
+        DWORD count=item->GetOverlapCount();
+        if (!count || count>5) continue;
+        if (!BeginNetRequest(Consignment::InvestRequest,FALSE)) return;
+        CMsgStreamBuffer msg(Consignment::InvestRequest);
+        msg.BeginWrite();
+        msg << npc << (BYTE)(13+i) << (WORD)count;
+        Send(msg);
+        return;
+    }
+    g_pCGInterface->ShowSystemMessageByType(0,L"Specialty Goods Box required.");
+}
+
 bool CInterfaceNetSender::SendGori(WORD op, DWORD npc, BYTE slot, DWORD source, DWORD target)
 {
     WORD quantity = 0;

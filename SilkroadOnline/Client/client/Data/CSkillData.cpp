@@ -2264,6 +2264,11 @@ void BindSkillParameterPointers(CSkillData* pSkill)
                 ++pCursor;
             }
         }
+        else if (dwCode == 'tmc')
+        {
+            nIndex += 2;
+            pCursor += 2;
+        }
         else if (const SParamBinding* pBinding = FindParamBinding(dwCode))
         {
             params.*(pBinding->pSlot) = &pCursor[1];

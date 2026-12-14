@@ -1543,6 +1543,16 @@ WORD CGObjPC::StorageOp_BuySilkmallItem(STORAGE_UPDATE* pUpdate)
     return wResult;
 }
 
+WORD CGObjPC::BuySilkmallToItemChest(STORAGE_UPDATE* update, const GUID& requestID)
+{
+    if (!g_pShopFactory) return 2;
+    CShopApp* app=g_pShopFactory->FindShopApp(update->m_w12,update->m_by14);
+    if (!app) return 2;
+    CGShop* shop=ShopApp_AsGShop(app);
+    const WORD result=shop->CheckAccess(this);
+    return result==1 ? shop->BuyToItemChest(this,update,requestID) : result;
+}
+
 // Operations 8 / 0x2B (into the inventory) and 0x13 (into the cart): a purchase from the shop
 // of the NPC the player talks to, while the server runs (state 5).
 WORD CGObjPC::StorageOp_BuyItem(STORAGE_UPDATE* pUpdate)

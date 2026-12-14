@@ -1,0 +1,14 @@
+:ON ERROR EXIT
+IF DB_NAME()<>'SRO_VT_SHARD' OR @@TRANCOUNT<>0 THROW 51002,'Wrong shard',1;
+SET XACT_ABORT ON;
+BEGIN TRAN;
+IF NOT EXISTS(SELECT 1 FROM dbo._RefObjCommon o JOIN dbo._RefObjItem i ON i.ID=o.Link
+ WHERE o.ID=38025 AND o.CodeName128='ITEM_TRADE_SPECIAL_BOX' AND i.MaxStack=5 AND o.TypeID1=3 AND o.TypeID2=3 AND o.TypeID3=8 AND o.TypeID4=3)
+ THROW 51003,'Box mismatch',1;
+GO
+:r Schema.sql
+GO
+UPDATE dbo._RefObjCommon SET Service=1 WHERE ID=38025 AND Service=0;
+COMMIT;
+SELECT * FROM CT.Settings;
+GO

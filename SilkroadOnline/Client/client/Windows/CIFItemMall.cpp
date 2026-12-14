@@ -1,4 +1,5 @@
 #include "CIFItemMall.h"
+#include "CIFItemChest.h"
 #include "CIFItemMallShop.h"
 #include "CIFMallEventPopup.h"
 #include "CIFSilkRecieveList.h"
@@ -704,7 +705,7 @@ void CIFItemMall::BeginPurchase()
         PostItemOperationError(kTextMallNoSilk);
         return;
     }
-    if ( g_pCGInterface->GetMainPopup()->GetInventory()->CountEmptySlots() < nPackages )
+    if ( !CIFItemChest::MallDelivery() && g_pCGInterface->GetMainPopup()->GetInventory()->CountEmptySlots() < nPackages )
     {
         PostItemOperationError(kTextMallNoSlots);
         return;

@@ -7,6 +7,8 @@
 #include "CIFQuestInfoGuide.h"
 #include "CIFLetterAlarmGuide.h"
 #include "CIFDecoratedStatic.h"
+#include "CIFItemChestGuide.h"
+#include "CIFRollBookGuide.h"
 #include "CGInterface.h"
 #include "CUIWindowSwitch.h"
 #include "CTextStringManager.h"
@@ -26,19 +28,19 @@ namespace
     const int GUIDE_STEP_Y    = 44;
     const int GUIDES_PER_ROW  = 4;
 
-    class CIFMacroGuide : public CIFDecoratedStatic
+    class CIFMenuGuide : public CIFDecoratedStatic
     {
     public:
-        static CIFMacroGuide* CreateObject()
+        static CIFMenuGuide* CreateObject()
         {
-            void* p = MemCacheAlloc(sizeof(CIFMacroGuide));
-            return p ? new (p) CIFMacroGuide() : NULL;
+            void* p = MemCacheAlloc(sizeof(CIFMenuGuide));
+            return p ? new (p) CIFMenuGuide() : NULL;
         }
-        static void DestroyObject(CIFMacroGuide* p)
+        static void DestroyObject(CIFMenuGuide* p)
         {
             if (p)
             {
-                p->~CIFMacroGuide();
+                p->~CIFMenuGuide();
                 MemCacheFree(p);
             }
         }
@@ -51,7 +53,7 @@ namespace
             SetDecorationTexture(LString("icon\\etc\\mecro_0.ddj"));
             RebuildGeometry();
             const LWString* text=g_TextStringManager.GetText(L"UIIT_OLDSRO_MACRO_GUIDE_TOOLTIP");
-            const LWString tip(text && !text->empty() ? text->c_str() : L"Macro men\u00fcs\u00fc");
+            const LWString tip((text && !text->empty() ? text->c_str() : L"Macro men\u00fcs\u00fc"));
             SetTooltipText(&tip);
             AddStyle(STYLE_TOOLTIP);
             return 1;
@@ -86,10 +88,10 @@ namespace
         }
     };
 
-    SGWndRuntimeClass macroGuideClass("CIFMacroGuide", CIFMacroGuide::CreateObject,
-        CIFMacroGuide::DestroyObject, &g_CIFDecoratedStaticRuntimeClass, sizeof(CIFMacroGuide), 0);
-    void* CIFMacroGuide::GetClassMetadataAddress() { return &macroGuideClass; }
-    int CIFMacroGuide::GetClassMetadataValue() { return (int)macroGuideClass.pParent; }
+    SGWndRuntimeClass menuGuideClass("CIFMenuGuide", CIFMenuGuide::CreateObject,
+        CIFMenuGuide::DestroyObject, &g_CIFDecoratedStaticRuntimeClass, sizeof(CIFMenuGuide), 0);
+    void* CIFMenuGuide::GetClassMetadataAddress() { return &menuGuideClass; }
+    int CIFMenuGuide::GetClassMetadataValue() { return (int)menuGuideClass.pParent; }
 
 }
 
@@ -199,7 +201,9 @@ CIFWnd* CAlramGuideMgrWnd::GetOrCreateGuideWindow(UINT nControlId)
     SGWndRuntimeClass* pClass = NULL;
     switch ( nControlId )
     {
-    case GUIDE_MACRO:               pClass = &macroGuideClass;                         break;
+    case GUIDE_ROLLBOOK: pClass = &g_CIFRollBookGuideRuntimeClass; break;
+    case GUIDE_ITEM_CHEST: pClass = &g_CIFItemChestGuideRuntimeClass; break;
+    case GUIDE_MACRO:               pClass = &menuGuideClass;                          break;
     case GUIDE_SERVER_EVENT:        pClass = &g_CIFServerEventGuideRuntimeClass;       break;
     case GUIDE_OPEN_MARKET:         pClass = &g_CIFOpenMarketAlramGuideRuntimeClass;   break;
     case GUIDE_EVENT_SECOND:        pClass = &g_CIFEventGuideSecondRuntimeClass;       break;
@@ -226,6 +230,10 @@ void CAlramGuideMgrWnd::ArrangeGuideWindows(int x, int y)
         GetOrCreateGuideWindow(GUIDE_MACRO);
     else if (!showMacro && hasMacro)
         RemoveGuideWindow(GUIDE_MACRO);
+    if (!HasGuideWindow(GUIDE_ITEM_CHEST))
+        GetOrCreateGuideWindow(GUIDE_ITEM_CHEST);
+    if (!HasGuideWindow(GUIDE_ROLLBOOK))
+        GetOrCreateGuideWindow(GUIDE_ROLLBOOK);
     else
         LayoutGuideWindows();
 }

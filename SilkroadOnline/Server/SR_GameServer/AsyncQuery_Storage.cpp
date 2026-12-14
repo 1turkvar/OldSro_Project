@@ -487,7 +487,7 @@ BOOL AQ_StorageUpdater::Init(STORAGE_UPDATE* pUpdate)
     CGame::FindObjectByID(m_dwOwnerID);
     DWORD dwJID = GObj_Cast(pPC)->GetJID();
 
-    BOOL bResult;
+    BOOL bResult = FALSE;
     switch (m_Update.m_byOperation)
     {
     case 0:

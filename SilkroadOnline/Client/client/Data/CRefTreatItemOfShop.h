@@ -49,7 +49,8 @@ public:
 
     // 0x986700: id, a shop code name (resolved to a shop id), five condition bytes, an item code
     // name (resolved to an item id), a flag, a value and four param/desc pairs. Returns the item id.
-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
+    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
+        const char* path, DWORD row, bool& valid);
 
 public:
     SRefTreatItemOfShop m_Data;     // +04

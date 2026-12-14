@@ -282,16 +282,20 @@ bool COverlapJob_RefreshCommercialUser_Cash::OnComplete()
             continue;
         }
         CMsg* pMsg = g_pBSNet->AllocMsg(FALSE);
+        if (!pMsg)
+        {
+            LogPrintf(0x2000000, "Cash refresh allocation failed for shard %u", (unsigned)pUser->wShardID);
+            continue;
+        }
         pMsg->SetOpcode(0x6A00);
         pMsg->WriteBytes(&pRow->Row.dwJID, 4);
         pMsg->WriteBytes(&pRow->Row.dw8, 4);
         pMsg->WriteBytes(&pRow->Row.dwC, 4);
         pMsg->WriteBytes(&pRow->Row.by10, 1);
         pMsg->WriteBytes(&pRow->Row.by11, 1);
-        // BUG(GM-009): RelayMsgToBody_6008 releases the message in every case; it is released
-        // a second time when the relay fails.
+        // Relay owns the input on every exit, including failure.
         if (!RelayMsgToBody_6008(OwnerProcess(m_pOwner), pMsg, pShard->wManagerID, 0, 0, 0))
-            g_pBSNet->ReleaseMsg(pMsg);
+            LogPrintf(0x2000000, "Cash refresh relay failed for shard %u", (unsigned)pUser->wShardID);
     }
     ReleaseRows();
     return true;
@@ -342,8 +346,10 @@ void COverlapJob_RefreshShardStatus::Init(CTask* pOwner)
             item.byStatus = 2;
         else if (nUp < nBodies)
             item.byStatus = 1;
-        // BUG(GM-010): a shard with the user limit 0 divides by zero.
-        item.byRatio = (BYTE)(100 * pShard->w557 / pShard->w548);
+        // Keep availability separate from an unknown capacity. Never wrap the wire byte.
+        const unsigned limit = pShard->w548;
+        const unsigned ratio = limit ? 100u * pShard->w557 / limit : 0;
+        item.byRatio = (BYTE)(ratio > 255 ? 255 : ratio);
         m_listShard.push_back(item);
     }
 }

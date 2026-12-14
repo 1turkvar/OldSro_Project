@@ -19,6 +19,24 @@
 
 | Bileşen | Hata | Durum ve çözüm tarihi | Doğrulama |
 | --- | --- | --- | --- |
+| GlobalManager · P1 | Astra [C01](FixReport/2026-12-13_Astra_C01_C18.md#C01) · Relay giriş mesajının çift bırakılması | **Çözüldü · 2026-12-13** | Çevrimdışı kontrol geçti. Canlı test bekliyor. |
+| GlobalManager · P1 | Astra [C02](FixReport/2026-12-13_Astra_C01_C18.md#C02) · Ceza bitiminde silinen iterator | **Çözüldü · 2026-12-13** | Çevrimdışı kontrol geçti. Canlı test bekliyor. |
+| GatewayServer · P1 | Astra [C03](FixReport/2026-12-13_Astra_C01_C18.md#C03) · Bilinmeyen shard sayacı | **Çözüldü · 2026-12-13** | Çevrimdışı kontrol geçti. Canlı test bekliyor. |
+| GlobalManager · P1 | Astra [C04](FixReport/2026-12-13_Astra_C01_C18.md#C04) · Sıfır kapasite ile doluluk hesabı | **Çözüldü · 2026-12-13** | Çevrimdışı kontrol geçti. Canlı test bekliyor. |
+| GameServer · P1 | Astra [C05](FixReport/2026-12-13_Astra_C01_C18.md#C05) · Eksik partiyle dünya girişi | **Çözüldü · 2026-12-13** | Çevrimdışı kontrol geçti. Canlı test bekliyor. |
+| GameServer · P1 | Astra [C06](FixReport/2026-12-13_Astra_C01_C18.md#C06) · Point ve Flag arena referansları | **Çözüldü · 2026-12-13** | Çevrimdışı kontrol geçti. Canlı test bekliyor. |
+| Client · P1 | Astra [C07](FixReport/2026-12-13_Astra_C01_C18.md#C07) · Mağaza tablo bağlantıları | **Çözüldü · 2026-12-13** | Çevrimdışı kontrol geçti. Canlı test bekliyor. |
+| Client · P2 | Astra [C08](FixReport/2026-12-13_Astra_C01_C18.md#C08) · Kişisel ve lonca deposu miktarı | **Çözüldü · 2026-12-13** | Çevrimdışı kontrol geçti. Canlı test bekliyor. |
+| GlobalManager · P2 | Astra [C09](FixReport/2026-12-13_Astra_C01_C18.md#C09) · Silk sorgusunda sık yeniden deneme | **Çözüldü · 2026-12-13** | Çevrimdışı kontrol geçti. Canlı test bekliyor. |
+| ShardManager · P2 | Astra [C10](FixReport/2026-12-13_Astra_C01_C18.md#C10) · Shard yanıtının yerel referansı | **Çözüldü · 2026-12-13** | Çevrimdışı kontrol geçti. Canlı test bekliyor. |
+| GameServer · P2 | Astra [C11](FixReport/2026-12-13_Astra_C01_C18.md#C11) · Trigger eyleminin parametre sahipliği | **Çözüldü · 2026-12-13** | Çevrimdışı kontrol geçti. Canlı test bekliyor. |
+| ShardManager · P2 | Astra [C12](FixReport/2026-12-13_Astra_C01_C18.md#C12) · Akademi buff kaydının yanlış tabloya iadesi | **Çözüldü · 2026-12-13** | Çevrimdışı kontrol geçti. Canlı test bekliyor. |
+| SR_UserData · P2 | Astra [C13](FixReport/2026-12-13_Astra_C01_C18.md#C13) · Referans yükleyicisinin erken dönüşleri | **Çözüldü · 2026-12-13** | Çevrimdışı kontrol geçti. Canlı test bekliyor. |
+| ShardManager · P3 | Astra [C14](FixReport/2026-12-13_Astra_C01_C18.md#C14) · Olay günlüğünde eski açıklama | **Çözüldü · 2026-12-13** | Çevrimdışı kontrol geçti. Canlı test bekliyor. |
+| GameServer · P3 | Astra [C15](FixReport/2026-12-13_Astra_C01_C18.md#C15) · Yakın hedef çiziminde ilk nesnenin tekrarı | **Çözüldü · 2026-12-13** | Çevrimdışı kontrol geçti. Canlı test bekliyor. |
+| SR_UserData · P3 | Astra [C16](FixReport/2026-12-13_Astra_C01_C18.md#C16) · Pet durum metni ve 64 bit deneyim | **Çözüldü · 2026-12-13** | Çevrimdışı kontrol geçti. Canlı test bekliyor. |
+| SR_UserData · P3 | Astra [C17](FixReport/2026-12-13_Astra_C01_C18.md#C17) · Irk bazında seçenek grupları | **Çözüldü · 2026-12-13** | Çevrimdışı kontrol geçti. Canlı test bekliyor. |
+| Client · P3 | Astra [C18](FixReport/2026-12-13_Astra_C01_C18.md#C18) · Destek formunda uyarı sonrası onay | **Çözüldü · 2026-12-13** | Çevrimdışı kontrol geçti. Canlı test bekliyor. |
 | İstemci · Kaynak | Astra `B01` · Model yüklenemeyince assert ile kapanma | **Çözüldü · 2026-12-13** | Dosya, dizin, arşiv ve aşama logu. Harp ana modeline dönüş. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Astra_B01_B12.md) |
 | GameServer · Mastery | Astra `B02` · Kuyruk reddinde seviye ve SP ayrışması | **Çözüldü · 2026-12-13** | Başarı yanıtında tek uygulama. Ret, tekrar ve gecikme kontrolü. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Astra_B01_B12.md) |
 | İstemci · Mastery | Astra `B03` · Artış ve iadede eksik yerel kayıt | **Çözüldü · 2026-12-13** | İki işleyicide eksik ve mevcut kayıt sınandı. Canlı test bekliyor. [FixReport](FixReport/2026-12-13_Astra_B01_B12.md) |

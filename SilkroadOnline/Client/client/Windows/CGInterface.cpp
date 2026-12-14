@@ -58,6 +58,9 @@
 #include "CIFGameGuide.h"                       // the game guide (32): SetSidePanelState
 #include "CIFGuildNotifyWrite.h"                 // the notice editor (47)
 #include "CIFGori.h"
+#include "CIFItemChest.h"
+#include "CIFRollBook.h"
+#include "CNIFGiftlist.h"
 #include "CIFQuestReward.h"                      // the quest reward window (38)
 #include "CIFDelayGaugeBoard.h"
 #include "CIFTargetWindow.h"                     // the target window (16)
@@ -1306,6 +1309,32 @@ void CGInterface::FocusServerEventWnd()
 }
 
 // 0x79A7E0
+CIFRollBook* CGInterface::GetRollBookWnd()
+{
+    enum { CTRL_ROLLBOOK_WND = 30051 };
+    CGWnd* pExisting = GetChildById(CTRL_ROLLBOOK_WND);
+    if ( pExisting )
+        return static_cast<CIFRollBook*>(pExisting);
+    RECT rc = { 0, 0, 597, 422 };
+    return static_cast<CIFRollBook*>(CGWnd::CreateWnd(this, &g_CIFRollBookRuntimeClass, &rc, CTRL_ROLLBOOK_WND, 0));
+}
+
+void CGInterface::ToggleRollBookWnd()
+{
+    CIFRollBook* pWnd = GetRollBookWnd();
+    if ( pWnd )
+        pWnd->ToggleWindow();
+}
+
+CNIFGiftlist* CGInterface::GetGiftListWnd(bool bCreate)
+{
+    CNIFWnd* pExisting = g_NInterfaceResource.GetInterface(CNIFGiftlist::NIF_ID);
+    if ( pExisting || !bCreate )
+        return static_cast<CNIFGiftlist*>(pExisting);
+    CNIFWnd* pLoaded = g_NInterfaceResource.LoadInterfaceFile("res_ui\\nifgiftlist.2dt", this, false);
+    return static_cast<CNIFGiftlist*>(pLoaded);
+}
+
 void CGInterface::OnWndToggled(CGWnd* pWnd)
 {
     if ( !IsVisible() )
@@ -3729,6 +3758,29 @@ namespace
 // 0x79D620
 void CGInterface::HandleEscape()
 {
+    if ( CNIFWnd* pGiftList = g_NInterfaceResource.GetInterface(CNIFGiftlist::NIF_ID) )
+    {
+        if ( pGiftList->IsVisible() )
+        {
+            pGiftList->CloseWindow();
+            return;
+        }
+    }
+    CIFItemChest* chest=CIFItemChest::Find();
+    if (chest && chest->IsVisible())
+    {
+        chest->CloseWindow();
+        return;
+    }
+    if ( CGWnd* pRollBook = GetChildById(30051) )
+    {
+        if ( pRollBook->IsVisible() )
+        {
+            static_cast<CIFWnd*>(pRollBook)->CloseWindow();
+            return;
+        }
+    }
+
     if ( g_pCGInterface->m_nCursorOverride >= 0 )
     {
         SetCursor(-1);
@@ -4766,6 +4818,21 @@ char CGInterface::SendUseItemPacket(int nSlot, int nTargetSlot, int nTargetArea)
                 m_nTargetingContext = -1;
                 break;
             }
+            case 20:
+                if ( m_pSelectionDecal && m_pSelectionDecal->m_wRegionId )
+                {
+                    msg << m_pSelectionDecal->m_wRegionId
+                        << m_pSelectionDecal->m_vLocalPos.x << m_pSelectionDecal->m_vLocalPos.y
+                        << m_pSelectionDecal->m_vLocalPos.z;
+                }
+                m_nTargetingContext = -1;
+                SetTargetingMode(0);
+                if ( m_pSelectionDecal )
+                {
+                    m_pSelectionDecal->m_bShown = FALSE;
+                    m_pSelectionDecal->m_dwTrackedGID = 0;
+                }
+                break;
             default:
                 break;
             }
@@ -6200,7 +6267,8 @@ char CGInterface::SendBuyItemMallItem(int nMallKind, DWORD dwShopId, BYTE byTab,
     if ( nMallKind != kMallKindItemMall )
         return 0;
 
-    if ( GetMainPopup()->GetInventory()->CountEmptySlots() < nQuantity )
+    const bool toItemChest=CIFItemChest::MallDelivery();
+    if ( !toItemChest && GetMainPopup()->GetInventory()->CountEmptySlots() < nQuantity )
     {
         PostItemOperationError(kTextMallNoSlots);
         return 0;
@@ -6263,12 +6331,17 @@ char CGInterface::SendBuyItemMallItem(int nMallKind, DWORD dwShopId, BYTE byTab,
         op.payment.allPrice[kMallPointDevice] = llPointPrice;
     }
     op.dwObjectId = pPackageItem->GetPackage()->GetData()->nID;
+    GUID chestRequest;
+    if ( toItemChest && FAILED(CoCreateGuid(&chestRequest)) )
+        return 0;
     SetItemMovePending(1);
     if ( BeginNetRequest(kOpItemOperation, FALSE) )
     {
         CMsgStreamBuffer msg(kOpItemOperation);
         msg.BeginWrite();
         op.Serialize(&msg, 0);
+        if ( toItemChest )
+            msg.WriteBytes(&chestRequest,sizeof(chestRequest));
         msg.BeginRead();
         SendNetMessage(&msg);
     }
@@ -8219,6 +8292,11 @@ int CGInterface::OnKeyDown(int nChar, int nRepCnt, DWORD dwFlags)
         return 1;
     if ( m_nTargetingMode )
         return IsTargetingModeActive();   // 0x779180 (the key arguments unused)
+    if ( nChar == 'J' && (GetKeyState(VK_CONTROL) & 0x8000) && !(HIWORD(dwFlags) & KF_REPEAT) )
+    {
+        CIFItemChest::Toggle();
+        return 1;
+    }
 
     if ( CUIWindowSwitch::Instance().bSroMacroBot &&
          nChar == VK_F7 && (GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000) )

@@ -36,7 +36,8 @@ public:
     SRefMappingShopWithTabData* GetData();
     // 0x980890: id, a shop code name (resolved to a shop id) and a tab code name (resolved to a
     // tab id). Returns the resolved shop id.
-    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators);
+    int Parse(CStringProcessW* pLine, STRING_SEPARATORS_W* pSeparators,
+        const char* path, DWORD row, bool& valid);
 
 public:
     SRefMappingShopWithTabData m_Data;      // +04
