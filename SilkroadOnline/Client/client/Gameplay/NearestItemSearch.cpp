@@ -1,4 +1,5 @@
 #include "NavMesh_new/RegionManagerBody.h"   // (winsock2.h before windows.h, as the other CIGIDObject users)
+#include "HuntPolygon.h"
 #include "NearestItemSearch.h"
 #include "PetFilter.h"
 #include "TypeID.h"
@@ -96,7 +97,7 @@ DWORD FindNearestItemId()
     return FindHuntItem(0, g_pLocalPlayer->m_vWorldPos, 0, 0);
 }
 
-DWORD FindHuntItem(WORD region, const D3DXVECTOR3& center, float radius, DWORD skipId)
+DWORD FindHuntItem(WORD region, const D3DXVECTOR3& center, float radius, DWORD skipId, const HuntPolygon* area)
 {
     const D3DXVECTOR3 vPlayer = g_pLocalPlayer->m_vWorldPos;
     const PetFilter::Settings* filter=radius>0 ? PetFilter::Active() : NULL;
@@ -116,7 +117,12 @@ DWORD FindHuntItem(WORD region, const D3DXVECTOR3& center, float radius, DWORD s
         {
             const D3DXVECTOR3 delta = pItem->m_vWorldPos - center;
             if (pItem->m_dwGID == skipId || pItem->m_wRegionId != region ||
-                D3DXVec3LengthSq(&delta) > radius*radius || pItem->m_dwOwnerId == (DWORD)-1)
+                pItem->m_dwOwnerId == (DWORD)-1)
+                continue;
+            if (area && area->count ?
+                (area->region!=region || !area->Allows(g_pLocalPlayer->m_vLocalPos.x,g_pLocalPlayer->m_vLocalPos.z,
+                                                       pItem->m_vLocalPos.x,pItem->m_vLocalPos.z)) :
+                D3DXVec3LengthSq(&delta)>radius*radius)
                 continue;
             if (pItem->m_bHasOwner && pItem->m_dwOwnerId != g_pLocalPlayer->GetAccountId() &&
                 !(g_charDependentData.IsPartyActive() && g_charDependentData.HasPartyMember(pItem->m_dwOwnerId)))

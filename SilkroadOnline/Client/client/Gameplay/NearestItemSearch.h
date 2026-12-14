@@ -7,6 +7,7 @@
 // pick-up hotkey).
 DWORD FindNearestItemId();
 
+struct HuntPolygon;
 struct D3DXVECTOR3;
-DWORD FindHuntItem(WORD region, const D3DXVECTOR3& center, float radius, DWORD skipId);
+DWORD FindHuntItem(WORD region, const D3DXVECTOR3& center, float radius, DWORD skipId, const HuntPolygon* area=NULL);
 bool RequestGroundPickup(DWORD id);

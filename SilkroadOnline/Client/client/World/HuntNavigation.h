@@ -2,6 +2,7 @@
 
 #include "NavMesh_new/RegionID.h"
 #include <vector>
+#include "HuntPolygon.h"
 
 class CICMonster;
 
@@ -11,6 +12,7 @@ public:
     enum Result { ATTACK, WALKING, NO_ROUTE, NO_MESH, SEARCH_LIMIT, TARGET_NOT_SELECTED };
 
     CHuntNavigation();
+    void SetPolygon(const HuntPolygon& polygon) { m_polygon=polygon; }
     Result Approach(const CICMonster& target, const NavPlace& center, float radius);
     void NoteAttack(const CICMonster& target);
     bool HasDirectApproach(const CICMonster& target) const;
@@ -32,6 +34,7 @@ private:
     Result TrySidestep(const NavPlace& player, const NavPlace& goal, const NavPlace& center,
                        float radius, float clearance, DWORD now);
 
+    HuntPolygon m_polygon;
     std::vector<NavPlace> m_route;
     NavPlace m_goal;
     NavPlace m_destination;

@@ -149,9 +149,15 @@ namespace
         bool operator<(const SOpenNode& other) const { return score > other.score; }
     };
 
+    bool InsideLeg(const HuntPolygon& area,const NavPlace& a,const NavPlace& b)
+    {
+        return !area.count || (area.region==a.wRegionID && area.region==b.wRegionID &&
+               area.Allows(a.x,a.z,b.x,b.z));
+    }
+
     CHuntNavigation::Result PlanRoute(const NavPlace& start, const NavPlace& target,
                                       const NavPlace& center, float radius, float clearance,
-                                      std::vector<NavPlace>& route)
+                                      const HuntPolygon& area, std::vector<NavPlace>& route)
     {
         typedef std::map<SNodeKey, int> NodeIndex;
         NodeIndex index;
@@ -179,7 +185,7 @@ namespace
                 return CHuntNavigation::SEARCH_LIMIT;
             nodes[current].closed = true;
             const SNode node = nodes[current];
-            const Passage approach = node.parent >= 0 ?
+            const Passage approach = node.parent >= 0 && InsideLeg(area,node.place,target) ?
                 CheckApproach(node.place, target, clearance, &probes) : BLOCKED;
             if (approach == PROBE_LIMIT)
                 return CHuntNavigation::SEARCH_LIMIT;
@@ -199,7 +205,7 @@ namespace
                 NavPlace destination = node.place;
                 destination.x = start.x + next.x * GRID_STEP;
                 destination.z = start.z + next.z * GRID_STEP;
-                if (DistanceXZ(destination, center) > radius)
+                if (area.count ? !InsideLeg(area,node.place,destination) : DistanceXZ(destination, center)>radius)
                     continue;
                 const Passage passage = ResolveSegment(node.place, destination, clearance, next.place, &probes);
                 if (passage == PROBE_LIMIT)
@@ -244,6 +250,7 @@ CHuntNavigation::CHuntNavigation()
       m_patrolStarted(0), m_patrolLastProbe(0), m_patrolStep(0), m_nextSkip(0)
 {
     ZeroMemory(m_skipped, sizeof(m_skipped));
+    m_polygon.Clear();
     ZeroMemory(&m_goal, sizeof(m_goal));
 }
 
@@ -260,7 +267,9 @@ bool CHuntNavigation::OwnsWaypoint() const
 
 bool CHuntNavigation::SendWaypoint(const NavPlace& player, const NavPlace& destination, DWORD now)
 {
-    if (!g_pCGInterface->GetMovementController()->TryMoveToHuntWaypoint(destination))
+    if (!InsideLeg(m_polygon,player,destination) ||
+        !m_polygon.Allows(player.x,player.z,int(destination.x),int(destination.z)) ||
+        !g_pCGInterface->GetMovementController()->TryMoveToHuntWaypoint(destination))
         return false;
     m_destination = destination;
     m_bestDistance = DistanceXZ(player, destination);
@@ -349,7 +358,8 @@ bool CHuntNavigation::HasDirectApproach(const CICMonster& target) const
 {
     const SCharacterRecord* record = g_pLocalPlayer->m_pCharRecord;
     const float clearance = record ? (float)record->dwBCRadius : 0.0f;
-    return CheckApproach(g_pLocalPlayer->GetCurrentPlace(), target.GetCurrentPlace(), clearance) == CLEAR;
+    const NavPlace player=g_pLocalPlayer->GetCurrentPlace(),goal=target.GetCurrentPlace();
+    return InsideLeg(m_polygon,player,goal) && CheckApproach(player,goal,clearance)==CLEAR;
 }
 
 bool CHuntNavigation::Patrol(const NavPlace& center, float radius, bool compact)
@@ -362,7 +372,7 @@ bool CHuntNavigation::Patrol(const NavPlace& center, float radius, bool compact)
     // Sweep clockwise around the center and then revisit the center.
     const float directions[][2] = { {1,0}, {diagonal,diagonal}, {0,1}, {-diagonal,diagonal},
                                    {-1,0}, {-diagonal,-diagonal}, {0,-1}, {diagonal,-diagonal}, {0,0} };
-    const unsigned pointCount = _countof(directions);
+    const unsigned pointCount = m_polygon.count ? m_polygon.count : _countof(directions);
 
     if (!m_patrolling)
     {
@@ -406,8 +416,25 @@ bool CHuntNavigation::Patrol(const NavPlace& center, float radius, bool compact)
     for (unsigned i=0; i<pointCount; ++i)
     {
         NavPlace goal = center;
-        goal.x += directions[m_patrolStep][0] * sweep;
-        goal.z += directions[m_patrolStep][1] * sweep;
+        if (m_polygon.count)
+        {
+            // Aim toward each corner in order. Shorten an obstructed leg below.
+            const HuntPolygon::Point& corner=m_polygon.points[m_patrolStep];
+            const float share=compact ? 0.35f : PATROL_RADIUS_SHARE;
+            goal.x=center.x+(corner.x-center.x)*share;
+            goal.z=center.z+(corner.z-center.z)*share;
+            // A concavity can hide the interpolated point from the player.
+            if (!InsideLeg(m_polygon,player,goal))
+            {
+                goal.x=player.x+(corner.x-player.x)*share;
+                goal.z=player.z+(corner.z-player.z)*share;
+            }
+        }
+        else
+        {
+            goal.x += directions[m_patrolStep][0] * sweep;
+            goal.z += directions[m_patrolStep][1] * sweep;
+        }
         const float distance = DistanceXZ(player, goal);
         const float firstLeg = distance < MAX_WAYPOINT_DISTANCE ? distance : MAX_WAYPOINT_DISTANCE;
         // Validate the next command, even when the far end of this direction is blocked.
@@ -420,7 +447,7 @@ bool CHuntNavigation::Patrol(const NavPlace& center, float radius, bool compact)
             waypoint.z = (float)(int)(player.z + (goal.z - player.z)*scale);
             NavPlace resolved;
             if (DistanceXZ(player, waypoint) > ARRIVAL_DISTANCE &&
-                DistanceXZ(waypoint, center) <= radius &&
+                (m_polygon.count ? InsideLeg(m_polygon,player,waypoint) : DistanceXZ(waypoint,center)<=radius) &&
                 ResolveSegment(player, waypoint, clearance, resolved) == CLEAR)
             {
                 if (SendWaypoint(player, resolved, now))
@@ -450,7 +477,7 @@ CHuntNavigation::Result CHuntNavigation::TrySidestep(const NavPlace& player, con
 {
     const float distance = DistanceXZ(player, goal);
     if (distance <= ARRIVAL_DISTANCE)
-        return ATTACK;
+        return InsideLeg(m_polygon,player,goal) ? ATTACK : NO_ROUTE;
     const float forwardX = (goal.x - player.x) / distance;
     const float forwardZ = (goal.z - player.z) / distance;
     const float width = clearance + SIDESTEP_DISTANCE;
@@ -464,7 +491,7 @@ CHuntNavigation::Result CHuntNavigation::TrySidestep(const NavPlace& player, con
         waypoint.x = (float)(int)(player.x - forwardZ * side + forwardX * back);
         waypoint.z = (float)(int)(player.z + forwardX * side + forwardZ * back);
         NavPlace resolved;
-        if (DistanceXZ(waypoint, center) <= radius)
+        if (m_polygon.count ? InsideLeg(m_polygon,player,waypoint) : DistanceXZ(waypoint,center)<=radius)
         {
             Passage passage = ResolveSegment(player, waypoint, clearance, resolved);
             if (passage == BLOCKED && clearance > 0.0f)
@@ -564,7 +591,7 @@ CHuntNavigation::Result CHuntNavigation::Approach(const CICMonster& target, cons
         }
     }
 
-    const Passage direct = CheckApproach(player, goal, clearance);
+    const Passage direct = InsideLeg(m_polygon,player,goal) ? CheckApproach(player, goal, clearance) : BLOCKED;
     if (direct == CLEAR)
     {
         m_route.clear();
@@ -599,7 +626,7 @@ CHuntNavigation::Result CHuntNavigation::Approach(const CICMonster& target, cons
                 return escape;
         }
         m_attackPending = false;
-        const Result planned = PlanRoute(player, goal, center, radius, clearance, m_route);
+        const Result planned = PlanRoute(player, goal, center, radius, clearance, m_polygon, m_route);
         if (planned != WALKING)
         {
             if (direct == UNKNOWN)
@@ -617,7 +644,7 @@ CHuntNavigation::Result CHuntNavigation::Approach(const CICMonster& target, cons
     {
         const NavPlace& point = m_route[i];
         if (DistanceXZ(player, point) > MAX_WAYPOINT_DISTANCE ||
-            CheckApproach(player, point, clearance) != CLEAR)
+            !InsideLeg(m_polygon,player,point) || CheckApproach(player, point, clearance) != CLEAR)
             continue;
         if (SendWaypoint(player, point, now))
         {

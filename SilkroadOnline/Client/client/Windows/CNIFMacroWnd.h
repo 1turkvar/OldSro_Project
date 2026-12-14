@@ -164,7 +164,16 @@ private:
     CNIFComboBox* m_pRange;
     enum { SWEEP, COMPACT, WAIT_HERE, SEARCH_COUNT };
     struct HuntPoint { WORD region; float x,z; };
-    struct HuntPreferences { int filter, search, chase; HuntPoint point; };
+    struct HuntPreferences
+    {
+        int filter, search, chase;
+        HuntPoint point;
+        HuntPolygon polygon;
+        bool usePolygon;
+    };
+    HuntPolygon m_draftPolygon;
+    bool m_usePolygon;
+    void RefreshMapMode();
     HuntPoint m_draftPoint;
     CNIFComboBox* m_chase;
     bool m_mapPage;

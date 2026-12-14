@@ -1,3 +1,4 @@
+#include "HuntPolygon.h"
 #include "CICMonster.h"
 #include "SilkroadOnline/ConsignmentTrade.h"
 #include "AnimationSetNames.h"            // g_aAnimationSetNames (0x00EC6280)
@@ -212,7 +213,7 @@ bool CICMonster::IsHuntMonster() const
            record->strCodeName.compare(0,10,L"STRUCTURE_")!=0;
 }
 
-bool CICMonster::IsHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange, float chase)
+bool CICMonster::IsHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange, float chase, const HuntPolygon& area)
 {
     if (!g_pLocalPlayer || m_wRegionId != wRegion || !(m_wActiveStates & kStateAlive) || IsInactive() ||
         !IsHuntMonster() || !IsSelectableForLocalJob())
@@ -224,6 +225,8 @@ bool CICMonster::IsHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float
         if (delta.x*delta.x+delta.z*delta.z>chase*chase)
             return false;
     }
+    if (area.count)
+        return area.region==wRegion && area.Contains(m_vLocalPos.x,m_vLocalPos.z);
     const D3DXVECTOR3 vOffset = m_vWorldPos - vCenter;
     return vOffset.x*vOffset.x+vOffset.z*vOffset.z <= fRange*fRange;
 }
@@ -243,7 +246,7 @@ int CICMonster::HuntPriority(int filter) const
 
 unsigned CICMonster::FindHuntingTargets(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange,
                                         const DWORD* skippedTargets, unsigned skippedCount,
-                                        CICMonster** candidates, int filter, float chase)
+                                        CICMonster** candidates, int filter, float chase, const HuntPolygon& area)
 {
     if (!g_pLocalPlayer)
         return 0;
@@ -255,7 +258,7 @@ unsigned CICMonster::FindHuntingTargets(WORD wRegion, const D3DXVECTOR3& vCenter
     for (MonsterLink* pLink = MonsterLink::IterFirst(); pLink; pLink = MonsterLink::IterNext())
     {
         CICMonster* pMonster = FromLink(pLink);
-        if (!pMonster->m_dwGID || !pMonster->IsHuntingTarget(wRegion, vCenter, fRange, chase))
+        if (!pMonster->m_dwGID || !pMonster->IsHuntingTarget(wRegion, vCenter, fRange, chase, area))
             continue;
         const int priority = pMonster->HuntPriority(filter);
         if (priority < 0)
