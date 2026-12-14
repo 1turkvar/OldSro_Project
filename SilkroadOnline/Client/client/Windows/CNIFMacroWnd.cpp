@@ -1,4 +1,6 @@
+#include "NavMesh_new/RegionManagerBody.h"
 #include "CNIFMacroWnd.h"
+#include <math.h>
 #include "CGInterface.h"
 #include "CICMonster.h"
 #include "CICPlayer.h"
@@ -91,13 +93,168 @@ namespace
     enum { MENU_TILE = 300, MENU_FRAME, SETTINGS_TILE, SETTINGS_FRAME, DESCRIPTION_FRAME,
            POTION_FRAME, SKILL_FRAME, LEARNED_FRAME, ORDER_FRAME, HUNT_TILE, HUNT_FRAME };
 
+    enum { HUNT_GENERAL=600, HUNT_MAP, MAP_HERE, MAP_CLEAR, MAP_MINUS, MAP_PLUS,
+           MAP_VIEW, MAP_CHASE_TITLE, MAP_CHASE, MAP_INFO, MAP_LAST=MAP_INFO+5 };
+    const float kTileSize=1920.0f;
+
+    bool FieldPoint(WORD region,float x,float z)
+    {
+        return region && !(region&0x8000) && x>=0 && x<kTileSize && z>=0 && z<kTileSize;
+    }
+
+    bool ResolvePoint(WORD region,float x,float z,NavPlace& point)
+    {
+        if (!g_pLocalPlayer || !g_pRegionManager || region!=g_pLocalPlayer->m_wRegionId ||
+            !FieldPoint(region,x,z))
+            return false;
+        point=g_pLocalPlayer->GetCurrentPlace();
+        point.dw00=point.dw04=0;
+        point.x=x;
+        point.z=z;
+        return g_pRegionManager->ResolveCell(&point,NULL) && point.wRegionID==region && point.dw00;
+    }
+
+    int MapX(WORD region,float x) { return (LOBYTE(region)-135)*192+int(x/10); }
+    int MapY(WORD region,float z) { return (HIBYTE(region)-92)*192+int(z/10); }
+
+    class CNIFHuntMap : public CNIFStatic
+    {
+    public:
+        CNIFHuntMap() : region(0), zoom(1), left(0), top(0), span(kTileSize), updated(0),
+            centerX(0), centerZ(0), radius(0), chase(0), hasCenter(false), count(0)
+        {
+            m_bConsumeMouse=TRUE;
+            m_dwPreOverlayColor=0xFF162229;
+        }
+        static CNIFHuntMap* CreateObject()
+        {
+            void* p=MemCacheAlloc(sizeof(CNIFHuntMap));
+            return p ? new (p) CNIFHuntMap() : NULL;
+        }
+        static void DestroyObject(CNIFHuntMap* p)
+        {
+            if (p) { p->~CNIFHuntMap(); MemCacheFree(p); }
+        }
+        virtual void* GetClassMetadataAddress();
+        virtual int GetClassMetadataValue();
+        WORD region;
+        int zoom;
+        float left,top,span;
+        DWORD updated;
+        float centerX,centerZ,radius,chase;
+        bool hasCenter;
+        struct Marker { float x,z; };
+        Marker mobs[96];
+        unsigned count;
+
+        float ClampOrigin(float value) const
+        {
+            value-=span/2;
+            return value<0 ? 0 : (value>kTileSize-span ? kTileSize-span : value);
+        }
+        virtual int StubReturnZero30(int,int x,int y)
+        {
+            RECT r;
+            GetRect(&r);
+            if (region && r.right>0 && r.bottom>0 && m_currentPrimaryTexture)
+                static_cast<CNIFMacroWnd*>(GetParent())->MarkHuntPoint(region,
+                    left+(x-r.left+0.5f)*span/r.right,kTileSize-top-(y-r.top+0.5f)*span/r.bottom);
+            return 1;
+        }
+
+        // Draw in tile coordinates. Clip every marker to the visible crop.
+        void Dot(const RECT& r,float x,float z,float size)
+        {
+            const float px=(x-left)*r.right/span, py=(kTileSize-z-top)*r.bottom/span;
+            if (px<size || py<size || px>r.right-size || py>r.bottom-size)
+                return;
+            SIFVertex q[4]={m_aVertices[5],m_aVertices[6],m_aVertices[7],m_aVertices[8]};
+            q[0].x=q[3].x=r.left+px-size;
+            q[1].x=q[2].x=r.left+px+size;
+            q[0].y=q[1].y=r.top+py-size;
+            q[2].y=q[3].y=r.top+py+size;
+            IFDraw::DrawQuadFan(q);
+        }
+        void Ring(const RECT& r,float x,float z,float distance,int steps)
+        {
+            for (int i=0;i<steps;++i)
+            {
+                const double angle=6.283185307179586*i/steps;
+                Dot(r,x+distance*(float)cos(angle),z+distance*(float)sin(angle),1.0f);
+            }
+        }
+        virtual int DispatchEnabledPhases()
+        {
+            if (!g_pLocalPlayer)
+                return 0;
+            const WORD current=g_pLocalPlayer->m_wRegionId;
+            const D3DXVECTOR3 p=g_pLocalPlayer->m_vLocalPos;
+            if (region!=current)
+            {
+                region=current;
+                char name[64]={0};
+                if (region && !(region&0x8000))
+                    sprintf_s(name,sizeof(name),"minimap\\%dx%d.ddj",LOBYTE(region),HIBYTE(region));
+                SetPrimaryTextureName(LString(name),0,0);
+                m_bTextureReady=m_currentPrimaryTexture!=NULL;
+                updated=0;
+            }
+            span=kTileSize/zoom;
+            left=(float)ClampOrigin(p.x);
+            top=(float)ClampOrigin(kTileSize-p.z);
+            const float u=left/kTileSize,v=top/kTileSize,d=span/kTileSize;
+            SetUVRect(u,v,u+d,v,u+d,v+d,u,v+d);
+            const DWORD now=GetTickCount();
+            if (!updated || now-updated>=250)
+            {
+                updated=now;
+                static_cast<CNIFMacroWnd*>(GetParent())->UpdateHuntMap();
+            }
+            const int result=CNIFStatic::DispatchEnabledPhases();
+            if (!FieldPoint(region,p.x,p.z))
+                return result;
+            RECT r;
+            GetRect(&r);
+            DWORD factor=0xFFFFFFFF;
+            g_RStateMgr.GetRenderState(D3DRS_TEXTUREFACTOR,&factor);
+            ApplyTextRenderState(0);
+            g_RStateMgr.SetFVF(IFDraw::IF_FVF);
+            g_RStateMgr.SetTexture(0,NULL);
+            g_RStateMgr.SetTextureStageState(0,D3DTSS_COLOROP,D3DTOP_SELECTARG1);
+            g_RStateMgr.SetTextureStageState(0,D3DTSS_COLORARG1,D3DTA_TFACTOR);
+            g_RStateMgr.SetTextureStageState(0,D3DTSS_ALPHAOP,D3DTOP_SELECTARG1);
+            g_RStateMgr.SetTextureStageState(0,D3DTSS_ALPHAARG1,D3DTA_TFACTOR);
+            g_RStateMgr.SetRenderState(D3DRS_TEXTUREFACTOR,0xFFFF5656);
+            for (unsigned i=0;i<count;++i)
+                Dot(r,mobs[i].x,mobs[i].z,1.8f);
+            if (hasCenter)
+            {
+                g_RStateMgr.SetRenderState(D3DRS_TEXTUREFACTOR,0xFFFFD45A);
+                Ring(r,centerX,centerZ,radius,96);
+                Dot(r,centerX,centerZ,4);
+            }
+            g_RStateMgr.SetRenderState(D3DRS_TEXTUREFACTOR,0xFF56EFFF);
+            if (chase>0) Ring(r,p.x,p.z,chase,40);
+            Dot(r,p.x,p.z,2.7f);
+            g_RStateMgr.SetTextureStageState(0,D3DTSS_COLORARG1,D3DTA_TEXTURE);
+            g_RStateMgr.SetTextureStageState(0,D3DTSS_ALPHAARG1,D3DTA_TEXTURE);
+            RestoreTextRenderState();
+            g_RStateMgr.SetRenderState(D3DRS_TEXTUREFACTOR,factor);
+            return result;
+        }
+    };
+    SGWndRuntimeClass huntMapClass("CNIFHuntMap",CNIFHuntMap::CreateObject,CNIFHuntMap::DestroyObject,
+        &g_CNIFStaticRuntimeClass,sizeof(CNIFHuntMap),0);
+    void* CNIFHuntMap::GetClassMetadataAddress() { return &huntMapClass; }
+    int CNIFHuntMap::GetClassMetadataValue() { return (int)huntMapClass.pParent; }
+
     enum { SETTINGS_OUTER = 440, SETTINGS_TITLE, SETTINGS_CLOSE, SAVE_PAGE, CANCEL_PAGE,
            GUIDE_TEXT, POTION_TAB, PET_TAB, POTION_ICON = 450, POTION_BG = 455,
            POTION_SLOT_HEADER = 465, HUNT_HEADING = 470, HUNT_CARD = 471, HUNT_CARD_TITLE = 473,
            SETTINGS_DRAG = 485, EQUIP_BG = 490, EQUIP_ICON = 492, EQUIP_NAME = 494, EQUIP_PANEL = 496,
            GRID_BORDER = 500, POTION_SLIDER = 564, POTION_PERCENT = 566,
            PET_FIRST = 570, PET_CHECK = 581, PET_SLIDER = 586, PET_PERCENT = 588,
-           PET_LAST = 594, PET_ICON = 590, LAST_WIDGET = PET_LAST };
+           PET_LAST = 594, PET_ICON = 590, LAST_WIDGET = MAP_LAST };
 
     const DWORD kHuntReturnHours[]={0,1,3,5,10};
     // TRSRO macro range uses 300, 500, 700 and 1000 world units for 30, 50, 70 and 100 m.
@@ -807,6 +964,7 @@ namespace
 }
 
 BEGIN_MSGMAP(CNIFMacroWnd, CNIFMainFrame)
+    MSGMAP_ENTRY(0x1, 0x0, HUNT_GENERAL, MAP_PLUS, MSGSIG_V, CNIFMacroWnd::OnHuntMapAction)
     MSGMAP_ENTRY(0x1, 0x0, POTION_TAB, PET_TAB, MSGSIG_V, CNIFMacroWnd::OnPotionTab)
     MSGMAP_ENTRY(0x2, 0x806C, POTION_SLIDER, POTION_SLIDER+1, MSGSIG_V_MESSAGE_HWND, CNIFMacroWnd::OnPotionThreshold)
     MSGMAP_ENTRY(0x2, 0x806C, PET_SLIDER, PET_SLIDER+1, MSGSIG_V_MESSAGE_HWND, CNIFMacroWnd::OnPotionThreshold)
@@ -830,6 +988,10 @@ CNIFMacroWnd::CNIFMacroWnd()
       m_vHuntingCenter(0.0f, 0.0f, 0.0f), m_huntSelection(0), m_fHuntingRange(0.0f), m_bReady(false),
       m_hasLayout(false), m_showMenu(false)
 {
+    m_chase=NULL;
+    m_mapPage=false;
+    ZeroMemory(&m_preferences,sizeof(m_preferences));
+    m_draftPoint=m_preferences.point;
     m_synced=false;
     m_applyingReply=false;
     m_syncOwner=0;
@@ -1252,6 +1414,32 @@ char CNIFMacroWnd::OnCreate(int nParam)
                     return 0;
                 heading->SetLayoutValue1(0);
                 const int width=huntArea.right-32;
+                RECT view={x,y+43,164,164};
+                const RECT chaseBox={x+290,y+12,120,22};
+                m_chase=CreateHuntCombo(this,MAP_CHASE,chaseBox);
+                if (!m_chase || !CGWnd::CreateWnd(this,&huntMapClass,&view,MAP_VIEW,0) ||
+                    !CreateButton(this,HUNT_GENERAL,x+width-222,y-38,106,L"Ayarlar") ||
+                    !CreateButton(this,HUNT_MAP,x+width-110,y-38,110,L"Harita") ||
+                    !CreateLabel(this,MAP_CHASE_TITLE,x+150,y+14,135,L"Takip mesafesi") ||
+                    !CreateButton(this,MAP_HERE,x+182,y+181,146,L"Konumumu se\u00e7") ||
+                    !CreateButton(this,MAP_CLEAR,x+334,y+181,126,L"Merkezi sil") ||
+                    !CreateButton(this,MAP_MINUS,x+width-88,y+181,40,L"-") ||
+                    !CreateButton(this,MAP_PLUS,x+width-42,y+181,40,L"+"))
+                    return 0;
+                for (int line=0;line<6;++line)
+                {
+                    CNIFStatic* info=CreateLabel(this,MAP_INFO+line,x+182,y+44+line*22,width-185,L"");
+                    if (!info) return 0;
+                    info->SetLayoutValue1(0);
+                }
+                m_chase->AppendItem(L"S\u0131n\u0131rs\u0131z");
+                for (int step=1;step<=MAX_RANGE_TENS;++step)
+                {
+                    wchar_t text[16];
+                    swprintf_s(text,_countof(text),L"%d m",step*10);
+                    m_chase->AppendItem(text);
+                }
+                m_chase->SetSelection(0);
                 const int split=140+(width-140)/2;
                 const RECT rangeTitle={x,y+12,58,22};
                 const RECT rangeBox={x+60,y+12,70,22};
@@ -1586,8 +1774,8 @@ void CNIFMacroWnd::ApplyReply(CMsgStreamBuffer& msg)
         if (feature==Hunt)
         {
             SetMacroStatus(PAGE_HUNTING,SavePreferences() ?
-                L"Av ayarlar\u0131 kaydedildi. Hedef ve arama bu bilgisayarda saklan\u0131r." :
-                L"Hedef ve arama diske yaz\u0131lamad\u0131. Bu oturumda ge\u00e7erli.",true);
+                L"Av ayarlar\u0131 kaydedildi. Harita ve hedef bu bilgisayarda saklan\u0131r." :
+                L"Harita ve hedef diske yaz\u0131lamad\u0131. Bu oturumda ge\u00e7erli.",true);
             return;
         }
         SetMacroStatus(PAGE_POTION+feature,L"Ayarlar GameServer'a kaydedildi.",true);
@@ -1821,6 +2009,7 @@ void CNIFMacroWnd::CloseHuntLists()
     CloseComboList(m_pRange);
     CloseComboList(m_filter);
     CloseComboList(m_search);
+    CloseComboList(m_chase);
     for (int i=0;i<MODE_COUNT;++i)
         CloseComboList(m_huntModes[i]);
 }
@@ -1845,6 +2034,8 @@ void CNIFMacroWnd::ApplyHuntSettings()
     m_pRange->SetSelection(m_savedHunt.range-1);
     if (m_filter) m_filter->SetSelection(m_preferences.filter);
     if (m_search) m_search->SetSelection(m_preferences.search);
+    if (m_chase) m_chase->SetSelection(m_preferences.chase);
+    m_draftPoint=m_preferences.point;
     for (int i=0;i<MODE_COUNT;++i)
         if (m_huntModes[i])
             m_huntModes[i]->SetSelection(m_savedHunt.option[i]);
@@ -1865,6 +2056,7 @@ void CNIFMacroWnd::LoadHuntSettings()
     ZeroMemory(&m_savedHunt,sizeof(m_savedHunt));
     m_savedHunt.range=DEFAULT_RANGE_TENS;
     wchar_t path[MAX_PATH], value[(OPTION_COUNT+1)*9+1];
+    ZeroMemory(&m_preferences,sizeof(m_preferences));
     // Local movement preferences are separate from the fixed v1 server profile.
     m_preferences.filter=CICMonster::ALL_MOBS;
     m_preferences.search=SWEEP;
@@ -1874,6 +2066,19 @@ void CNIFMacroWnd::LoadHuntSettings()
         const UINT search=GetPrivateProfileIntW(L"Search v1",name.c_str(),0,path);
         if (filter<CICMonster::FILTER_COUNT) m_preferences.filter=filter;
         if (search<SEARCH_COUNT) m_preferences.search=search;
+        DWORD data[6];
+        if (GetPrivateProfileStringW(L"Hunt map v2",name.c_str(),L"",value,_countof(value),path) &&
+            DecodeSkillProfile(value,data,_countof(data)) && data[0]<CICMonster::FILTER_COUNT &&
+            data[1]<SEARCH_COUNT && data[2]<=MAX_RANGE_TENS && data[3]<0x8000 &&
+            data[4]<192000 && data[5]<192000 && (data[3] || (!data[4] && !data[5])))
+        {
+            m_preferences.filter=data[0];
+            m_preferences.search=data[1];
+            m_preferences.chase=data[2];
+            m_preferences.point.region=(WORD)data[3];
+            m_preferences.point.x=data[4]/100.0f;
+            m_preferences.point.z=data[5]/100.0f;
+        }
     }
     DWORD fields[OPTION_COUNT+1];
     if (!name.empty() && MacroProfilePath(path,_countof(path),false,L"MacroHunt.ini") &&
@@ -1893,13 +2098,106 @@ void CNIFMacroWnd::LoadHuntSettings()
 
 bool CNIFMacroWnd::SavePreferences() const
 {
-    wchar_t path[MAX_PATH], filter[12], search[12];
+    wchar_t path[MAX_PATH], value[64];
     if (m_huntOwnerName.empty() || !MacroProfilePath(path,_countof(path),true,L"MacroHunt.ini"))
         return false;
-    swprintf_s(filter,_countof(filter),L"%d",m_preferences.filter);
-    swprintf_s(search,_countof(search),L"%d",m_preferences.search);
-    return WritePrivateProfileStringW(L"Target v1",m_huntOwnerName.c_str(),filter,path) &&
-           WritePrivateProfileStringW(L"Search v1",m_huntOwnerName.c_str(),search,path);
+    const HuntPoint& point=m_preferences.point;
+    swprintf_s(value,_countof(value),L"%08X,%08X,%08X,%08X,%08X,%08X",
+        unsigned(m_preferences.filter),unsigned(m_preferences.search),unsigned(m_preferences.chase),
+        unsigned(point.region),unsigned(point.x*100),unsigned(point.z*100));
+    return WritePrivateProfileStringW(L"Hunt map v2",m_huntOwnerName.c_str(),value,path)!=FALSE;
+}
+
+void CNIFMacroWnd::OnHuntMapAction()
+{
+    const int id=GetMessageSenderControlId();
+    CNIFHuntMap* map=static_cast<CNIFHuntMap*>(GetChildById(MAP_VIEW));
+    if (!map || m_showMenu || m_nPage!=PAGE_HUNTING)
+        return;
+    map->updated=0;
+    if (id==HUNT_GENERAL || id==HUNT_MAP)
+    {
+        CloseHuntLists();
+        m_mapPage=id==HUNT_MAP;
+        RefreshActionControls();
+    }
+    else if (id==MAP_PLUS && map->zoom<4) map->zoom*=2;
+    else if (id==MAP_MINUS && map->zoom>1) map->zoom/=2;
+    else if (id==MAP_HERE && g_pLocalPlayer)
+        MarkHuntPoint(g_pLocalPlayer->m_wRegionId,g_pLocalPlayer->m_vLocalPos.x,g_pLocalPlayer->m_vLocalPos.z);
+    else if (id==MAP_CLEAR && !m_huntEnabled)
+    {
+        m_draftPoint.region=0;
+        m_draftPoint.x=m_draftPoint.z=0;
+        SetMacroStatus(PAGE_HUNTING,L"Kaydet ile sabit merkezi kald\u0131r. Av ba\u015flad\u0131\u011f\u0131 konumu kullan\u0131r.");
+    }
+}
+
+void CNIFMacroWnd::MarkHuntPoint(WORD region,float x,float z)
+{
+    if (!m_mapPage || m_huntEnabled || !g_pLocalPlayer || m_huntOwner!=g_pLocalPlayer->m_dwGID)
+        return;
+    NavPlace point;
+    if (!ResolvePoint(region,x,z,point))
+    {
+        SetMacroStatus(PAGE_HUNTING,L"Bu konumda y\u00fcr\u00fcnebilir bir a\u00e7\u0131k alan se\u00e7in.");
+        return;
+    }
+    m_draftPoint.region=region;
+    m_draftPoint.x=point.x;
+    m_draftPoint.z=point.z;
+    SetMacroStatus(PAGE_HUNTING,L"Merkez se\u00e7ildi. Uygulamak i\u00e7in Kaydet'e bas\u0131n.");
+}
+
+void CNIFMacroWnd::UpdateHuntMap()
+{
+    CNIFHuntMap* map=static_cast<CNIFHuntMap*>(GetChildById(MAP_VIEW));
+    if (!map || !g_pLocalPlayer || !m_chase)
+        return;
+    const WORD region=g_pLocalPlayer->m_wRegionId;
+    const D3DXVECTOR3 p=g_pLocalPlayer->m_vLocalPos;
+    const bool field=FieldPoint(region,p.x,p.z);
+    const HuntPoint& spot=m_draftPoint;
+    const WORD target=m_huntEnabled ? m_wHuntingRegion : spot.region;
+    map->hasCenter=field && (!target || target==region);
+    map->centerX=m_huntEnabled ? m_huntCenterPlace.x : (target ? spot.x : p.x);
+    map->centerZ=m_huntEnabled ? m_huntCenterPlace.z : (target ? spot.z : p.z);
+    map->radius=m_huntEnabled ? m_fHuntingRange : (m_pRange->GetSelection()+1)*kHuntRangeUnitsPerStep;
+    map->chase=(m_huntEnabled ? m_activePreferences.chase : m_chase->GetSelection())*kHuntRangeUnitsPerStep;
+    map->count=0;
+    typedef CClassLink<CICharactor> Link;
+    for (Link* link=Link::IterFirst(); field && link && map->count<_countof(map->mobs); link=Link::IterNext())
+    {
+        CICharactor* mob=CONTAINING_RECORD(link,CICharactor,m_charLink);
+        if (mob->m_wRegionId!=region || !(mob->m_wActiveStates&STATE_ALIVE) ||
+            !mob->IsKindOf(&g_CICMonsterRuntimeClass) || !mob->CanDisplay())
+            continue;
+        map->mobs[map->count].x=mob->m_vLocalPos.x;
+        map->mobs[map->count++].z=mob->m_vLocalPos.z;
+    }
+    wchar_t lines[6][128]={0};
+    if (field)
+        swprintf_s(lines[0],128,L"Konum     X %d    Y %d     |     B\u00f6lge %u",MapX(region,p.x),MapY(region,p.z),unsigned(region));
+    else
+        wcscpy_s(lines[0],128,L"Harita ve merkez se\u00e7imi a\u00e7\u0131k alanda kullan\u0131labilir.");
+    if (field && target)
+        swprintf_s(lines[1],128,L"Merkez    X %d    Y %d     |     B\u00f6lge %u",MapX(target,map->centerX),MapY(target,map->centerZ),unsigned(target));
+    else
+        wcscpy_s(lines[1],128,L"Merkez    Av\u0131n ba\u015flad\u0131\u011f\u0131 konum");
+    const float dx=p.x-map->centerX,dz=p.z-map->centerZ;
+    const float distance=(float)sqrt(dx*dx+dz*dz);
+    if (map->hasCenter)
+        swprintf_s(lines[2],128,L"Mesafe    %.1f m     |     %s",distance/10,
+            distance<=map->radius ? L"Av alan\u0131 i\u00e7inde" : L"Av alan\u0131 d\u0131\u015f\u0131nda");
+    else if (field)
+        wcscpy_s(lines[2],128,L"Merkez ba\u015fka b\u00f6lgede. Yeni bir nokta se\u00e7in.");
+    swprintf_s(lines[3],128,L"%dx    |    %u canavar    |    %s",map->zoom,map->count,
+        map->m_currentPrimaryTexture ? L"K\u0131rm\u0131z\u0131: canavar" : L"Harita dokusu yok");
+    wcscpy_s(lines[4],128,L"Sar\u0131: av alan\u0131     Mavi: karakter ve takip mesafesi");
+    wcscpy_s(lines[5],128,m_huntEnabled ? L"Merkezi de\u011fi\u015ftirmek i\u00e7in av\u0131 durdurun." :
+        L"Haritaya t\u0131klay\u0131n veya konumunuzu se\u00e7ip kaydedin.");
+    for (int i=0;i<6;++i)
+        static_cast<CNIFStatic*>(GetChildById(MAP_INFO+i))->SetText(lines[i]);
 }
 
 void CNIFMacroWnd::OnSavePage()
@@ -1915,8 +2213,12 @@ void CNIFMacroWnd::OnSavePage()
         SendMacro(SroMacro::Save,SroMacro::Skill,m_order,sizeof(m_order));
     if (m_nPage==PAGE_HUNTING)
     {
+        if (!g_pLocalPlayer || g_pLocalPlayer->m_dwGID!=m_huntOwner || m_huntOwnerName!=g_pLocalPlayer->GetCharName())
+            return;
         SHuntSettings draft=ReadHuntControls();
         HuntPreferences pending=m_preferences;
+        pending.point=m_draftPoint;
+        if (m_chase && m_chase->GetSelection()>=0) pending.chase=m_chase->GetSelection();
         if (m_filter && m_filter->GetSelection()>=0) pending.filter=m_filter->GetSelection();
         if (m_search && m_search->GetSelection()>=0) pending.search=m_search->GetSelection();
         if (SendMacro(SroMacro::Save,SroMacro::Hunt,&draft,sizeof(draft)))
@@ -2132,7 +2434,31 @@ void CNIFMacroWnd::RefreshActionControls()
 {
     RefreshMenuIcons();
     RefreshSkillGrid();
-    const bool editHunt = !m_showMenu && m_nPage == PAGE_HUNTING;
+    const bool huntPage=!m_showMenu && m_nPage==PAGE_HUNTING;
+    const bool editHunt=huntPage && !m_mapPage;
+    if (m_chase)
+    {
+        const bool showMap=huntPage && m_mapPage;
+        for (int id=HUNT_GENERAL;id<=MAP_LAST;++id)
+            GetChildById(id)->SetVisible(id<=HUNT_MAP ? huntPage : showMap);
+        for (int id=HUNT_CARD;id<=HUNT_CARD_TITLE+1;++id)
+            GetChildById(id)->SetVisible(editHunt);
+        m_chase->m_pArrowButton->SetEnabled(!m_huntEnabled);
+        GetChildById(MAP_HERE)->SetEnabled(!m_huntEnabled);
+        GetChildById(MAP_CLEAR)->SetEnabled(!m_huntEnabled);
+        Skin(static_cast<CNIFButton*>(GetChildById(HUNT_GENERAL)),LString(m_mapPage ?
+            "interface\\option\\opt_long_tab_off.ddj" : "interface\\option\\opt_long_tab_on.ddj"));
+        Skin(static_cast<CNIFButton*>(GetChildById(HUNT_MAP)),LString(m_mapPage ?
+            "interface\\option\\opt_long_tab_on.ddj" : "interface\\option\\opt_long_tab_off.ddj"));
+        if (showMap)
+            static_cast<CNIFHuntMap*>(GetChildById(MAP_VIEW))->updated=0;
+        if (huntPage)
+        {
+            m_pDescription->SetText(m_mapPage ? L"Av merkezi ve takip mesafesi" : L"Otomatik av ayarlar\u0131");
+            static_cast<CNIFStatic*>(GetChildById(GUIDE_TEXT))->SetText(
+                L"Harita sayfas\u0131ndan bir merkez se\u00e7in veya av\u0131 bulundu\u011funuz yerde ba\u015flat\u0131n.");
+        }
+    }
     if (m_filter && m_search)
     {
         GetChildById(FILTER_LABEL)->SetVisible(editHunt);
@@ -2141,8 +2467,6 @@ void CNIFMacroWnd::RefreshActionControls()
         m_search->SetVisible(editHunt);
         m_filter->m_pArrowButton->SetEnabled(!m_huntEnabled);
         m_search->m_pArrowButton->SetEnabled(!m_huntEnabled);
-        if (!editHunt || m_huntEnabled)
-            CloseHuntLists();
     }
     for (int i=0;i<MODE_COUNT;++i)
     {
@@ -2169,7 +2493,7 @@ void CNIFMacroWnd::RefreshActionControls()
         m_apAttackSlot[i]->SetVisible(bEditing && !m_gridReady);
     m_pRangeTitle->SetVisible(bEditing && m_nPage == PAGE_HUNTING);
     m_pRange->SetVisible(bEditing && m_nPage == PAGE_HUNTING);
-    if (!editHunt || m_huntEnabled)
+    if (!huntPage || m_huntEnabled)
         CloseHuntLists();
     m_pRange->m_pArrowButton->SetEnabled(!m_huntEnabled);
     m_pStart->SetVisible(bEditing && !IsModeRunning(m_nPage));
@@ -2441,6 +2765,27 @@ void CNIFMacroWnd::StartMacro(int page)
             MacroText(L"UIIT_OLDSRO_MACRO_EN_AZ_BIR_SALDIRI_BECERISI_SECIN",L"En az bir sald\u0131r\u0131 becerisi se\u00e7in."));
         return;
     }
+    NavPlace center=g_pLocalPlayer->GetCurrentPlace();
+    if (page==PAGE_HUNTING)
+    {
+        LoadHuntSettings();
+        const HuntPoint& point=m_preferences.point;
+        if (point.region)
+        {
+            if (!ResolvePoint(point.region,point.x,point.z,center))
+            {
+                SetMacroStatus(page,L"Kay\u0131tl\u0131 merkez bu b\u00f6lgede kullan\u0131lam\u0131yor. Haritadan de\u011fi\u015ftirin.",true);
+                return;
+            }
+            const float dx=center.x-g_pLocalPlayer->m_vLocalPos.x,dz=center.z-g_pLocalPlayer->m_vLocalPos.z;
+            const float range=m_savedHunt.range*kHuntRangeUnitsPerStep;
+            if (dx*dx+dz*dz>range*range)
+            {
+                SetMacroStatus(page,L"Kay\u0131tl\u0131 av alan\u0131na girin veya merkezi de\u011fi\u015ftirin.",true);
+                return;
+            }
+        }
+    }
     if (!m_applyingReply && page==PAGE_HUNTING && !CanSwitchHunt())
         return;
     if (!m_applyingReply)
@@ -2457,7 +2802,6 @@ void CNIFMacroWnd::StartMacro(int page)
 
     if (page==PAGE_HUNTING)
     {
-        LoadHuntSettings();
         m_activeHunt=m_savedHunt;
         m_activePreferences=m_preferences;
         m_huntStartTime=GetTickCount();
@@ -2467,7 +2811,10 @@ void CNIFMacroWnd::StartMacro(int page)
         m_hadHP = m_hadMP = false;
         m_wHuntingRegion=g_pLocalPlayer->m_wRegionId;
         m_vHuntingCenter=g_pLocalPlayer->m_vWorldPos;
-        m_huntCenterPlace=g_pLocalPlayer->GetCurrentPlace();
+        m_huntCenterPlace=center;
+        m_vHuntingCenter.x+=center.x-g_pLocalPlayer->m_vLocalPos.x;
+        m_vHuntingCenter.y+=center.y-g_pLocalPlayer->m_vLocalPos.y;
+        m_vHuntingCenter.z+=center.z-g_pLocalPlayer->m_vLocalPos.z;
         m_huntNavigation.Reset();
         m_huntSelection=0;
         m_fHuntingRange=static_cast<float>(m_activeHunt.range)*kHuntRangeUnitsPerStep;
@@ -2749,7 +3096,8 @@ bool CNIFMacroWnd::SelectHuntTarget(const DWORD* skipped, unsigned skippedCount)
 {
     CICMonster* candidates[CICMonster::HUNT_CANDIDATE_COUNT];
     const unsigned count = CICMonster::FindHuntingTargets(m_wHuntingRegion, m_vHuntingCenter,
-                                                         m_fHuntingRange, skipped, skippedCount, candidates, m_activePreferences.filter);
+                                                         m_fHuntingRange, skipped, skippedCount, candidates, m_activePreferences.filter,
+                                                         m_activePreferences.chase*kHuntRangeUnitsPerStep);
     if (!count)
         return false;
     DWORD next = candidates[0]->m_dwGID;
@@ -2847,7 +3195,8 @@ void CNIFMacroWnd::OnTimer(DWORD dwTimerId)
     if (g_pLocalPlayer->m_byHwanCount < 5)
         m_berserkSent = false;
     if (!pMonster || pMonster->HuntPriority(m_activePreferences.filter)<0 ||
-        !pMonster->IsHuntingTarget(m_wHuntingRegion, m_vHuntingCenter, m_fHuntingRange))
+        !pMonster->IsHuntingTarget(m_wHuntingRegion, m_vHuntingCenter, m_fHuntingRange,
+                                   m_activePreferences.chase*kHuntRangeUnitsPerStep))
     {
         m_huntNavigation.CancelPursuit();
         if (!m_huntNavigation.IsPatrolling() && ProcessPickup())

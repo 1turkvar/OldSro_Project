@@ -199,12 +199,18 @@ DWORD CICMonster::FindNearestMonsterGID()
     return dwNearestGID;
 }
 
-bool CICMonster::IsHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange)
+bool CICMonster::IsHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange, float chase)
 {
     if (!g_pLocalPlayer || m_wRegionId != wRegion || !(m_wActiveStates & kStateAlive) || IsInactive() ||
         !IsSelectableForLocalJob())
         return false;
 
+    if (chase>0)
+    {
+        const D3DXVECTOR3 delta=m_vWorldPos-g_pLocalPlayer->m_vWorldPos;
+        if (delta.x*delta.x+delta.z*delta.z>chase*chase)
+            return false;
+    }
     const D3DXVECTOR3 vOffset = m_vWorldPos - vCenter;
     return vOffset.x*vOffset.x+vOffset.z*vOffset.z <= fRange*fRange;
 }
@@ -224,7 +230,7 @@ int CICMonster::HuntPriority(int filter) const
 
 unsigned CICMonster::FindHuntingTargets(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange,
                                         const DWORD* skippedTargets, unsigned skippedCount,
-                                        CICMonster** candidates, int filter)
+                                        CICMonster** candidates, int filter, float chase)
 {
     if (!g_pLocalPlayer)
         return 0;
@@ -236,7 +242,7 @@ unsigned CICMonster::FindHuntingTargets(WORD wRegion, const D3DXVECTOR3& vCenter
     for (MonsterLink* pLink = MonsterLink::IterFirst(); pLink; pLink = MonsterLink::IterNext())
     {
         CICMonster* pMonster = FromLink(pLink);
-        if (!pMonster->m_dwGID || !pMonster->IsHuntingTarget(wRegion, vCenter, fRange))
+        if (!pMonster->m_dwGID || !pMonster->IsHuntingTarget(wRegion, vCenter, fRange, chase))
             continue;
         const int priority = pMonster->HuntPriority(filter);
         if (priority < 0)

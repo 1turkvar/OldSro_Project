@@ -86,8 +86,8 @@ public:
     int HuntPriority(int filter) const;
     static unsigned FindHuntingTargets(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange,
                                        const DWORD* skippedTargets, unsigned skippedCount,
-                                       CICMonster** candidates, int filter);
-    bool IsHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange);
+                                       CICMonster** candidates, int filter, float chase);
+    bool IsHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange, float chase);
 
     // 0x9D3470: dress a trader-job monster (thief / hunter record type) as a random Chinese or European
     // avatar: avatar model, gear by level, the job's trade outfit and the idle effect of its skill.

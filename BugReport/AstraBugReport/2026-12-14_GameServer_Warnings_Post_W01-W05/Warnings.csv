@@ -1,0 +1,1091 @@
+﻿Code,File,Line,Count,Review,Message
+C4100,JMX_Library/NavMesh_new/RTNavMesh.h,37,10,,'nArg' : unreferenced formal parameter
+C4100,JMX_Library/NavMesh_new/RTNavMesh.h,37,10,,'pCtx' : unreferenced formal parameter
+C4100,JMX_Library/NavMesh_new/RTNavMeshDungeon.h,220,8,,'pPos' : unreferenced formal parameter
+C4100,JMX_Library/NavMesh_new/RTNavMeshDungeon.h,245,8,,'nArg' : unreferenced formal parameter
+C4100,JMX_Library/NavMesh_new/RTNavMeshObj.cpp,2203,1,,'nArg1' : unreferenced formal parameter
+C4100,JMX_Library/NavMesh_new/RTNavMeshObj.h,263,6,,'pPlace' : unreferenced formal parameter
+C4100,JMX_Library/NavMesh_new/RegionManagerBody.cpp,566,1,,'nUnused' : unreferenced formal parameter
+C4100,JMX_Library/NavMesh_new/RegionManagerBody.h,336,42,,'nArg1' : unreferenced formal parameter
+C4100,JMX_Library/NavMesh_new/RegionManagerBody.h,336,42,,'nArg2' : unreferenced formal parameter
+C4100,JMX_Library/NavMesh_new/RegionManagerBody.h,336,42,,'nArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AINest.cpp,373,1,,'dwTacticsID' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AISTATE_CUSTOM_SPAWN_SUMMON_SHYTAN.cpp,26,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AISTATE_CUSTOM_SPAWN_SUMMON_SHYTAN.cpp,26,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AISkill.cpp,352,1,,'pTactics' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AISkill.cpp,369,1,,'pTarget' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AISkill.cpp,449,1,,'dwSkill' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AISkill.cpp,455,1,,'dwSkill' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AISkill.cpp,455,1,,'pTarget' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AISkill.cpp,706,1,,'pTarget' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AISkill.h,100,70,,'dwSkill' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AISkill.h,102,70,,'pTactics' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AISkill.h,108,70,,'pTactics' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AISkill.h,108,70,,'pTarget' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AISkill.h,108,70,,'pdwSkill' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AISkill.h,112,70,,'dwSkill' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AISkill.h,112,70,,'pTactics' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AISkill.h,112,70,,'pTarget' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AISkill.h,118,70,,'nParam' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,64,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,64,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,118,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,131,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,145,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,160,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,160,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,178,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,178,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,188,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,188,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,194,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,225,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,236,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,291,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,291,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,297,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,305,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,305,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,314,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,325,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,325,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,331,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,331,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,337,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,345,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,345,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,351,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,364,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,364,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,373,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,384,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,405,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,405,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,411,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,411,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,417,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,417,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,445,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,445,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,451,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,451,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,457,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,457,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,463,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,463,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,469,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,469,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,475,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,475,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,491,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,491,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,497,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,497,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,513,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,513,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,523,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.cpp,551,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.h,111,70,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.h,111,70,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.h,116,70,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState.h,116,70,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState_BATTLE.cpp,80,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState_BATTLE.cpp,80,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState_BATTLE.cpp,237,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState_BATTLE.cpp,244,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState_BATTLE.cpp,251,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState_BATTLE.cpp,288,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState_BATTLE.cpp,288,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState_BATTLE.h,66,2,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState_BATTLE.h,66,2,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState_BATTLE.h,73,2,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AIState_BATTLE.h,73,2,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics.h,409,70,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics.h,409,70,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,848,1,,'dwBest' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1137,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1149,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1254,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1352,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1352,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1371,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1409,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1427,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1427,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1485,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1485,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1505,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1539,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1555,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1582,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1610,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1684,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1733,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1757,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1774,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1774,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1791,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1873,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1879,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1886,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1919,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1919,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1962,1,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1962,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,1989,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,2075,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,2160,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AITactics_ExtRoutine.cpp,2183,1,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/AsyncQuery_LogWriter.h,90,287,,'pPC' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/BattleArenaInfo.h,49,281,,'pObj1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/BattleArenaInfo.h,49,281,,'pObj2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/BattleArenaInfo.h,51,281,,'pKiller' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/BattleArenaInfo.h,51,281,,'pVictim' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/BattleArenaInfo.h,53,281,,'pKiller' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/BattleArenaInfo.h,53,281,,'pMonster' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/BattleArenaInfo.h,55,281,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/BattleArenaInfo.h,55,281,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/BattleArenaInfo.h,55,281,,'dwArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/BattleArenaInfoFlag.h,515,281,,'pOwner' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/CmdSrcNet.h,55,135,,'dwParam1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/CmdSrcNet.h,55,135,,'dwParam2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/CmdSrcNet.h,55,135,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/DisplayWindow.cpp,355,1,,'lParam' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/DisplayWindow.cpp,355,1,,'wParam' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/DisplayWindow.cpp,365,1,,'lParam' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/DisplayWindow.cpp,365,1,,'wParam' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/DisplayWindow.cpp,375,1,,'lParam' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/DisplayWindow.cpp,402,1,,'wParam' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/DisplayWindow.cpp,428,1,,'lParam' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/DisplayWindow.cpp,428,1,,'wParam' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/DisplayWindow.cpp,451,1,,'lParam' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/DisplayWindow.cpp,451,1,,'wParam' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/DisplayWindow.cpp,698,1,,'pDrawer' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/DisplayWindow.h,103,2,,'lParam' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/DisplayWindow.h,103,2,,'wParam' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/DisplayWindow.h,107,2,,'lParam' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/DisplayWindow.h,107,2,,'wParam' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/DisplayWindow.h,134,2,,'pDrawer' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/EventDaemon_Action.cpp,465,1,,'dwTickCount' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GCOSInventoryOP.cpp,9,1,,'pStorage' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GCharAbnormalStatusMgr.cpp,489,1,,'pStatus' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GCharAbnormalStatusMgr.cpp,502,1,,'pStatus' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GCharAbnormalStatusMgr.cpp,608,1,,'pStatus' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GCharAbnormalStatusMgr.cpp,621,1,,'pStatus' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GCharAbnormalStatusMgr.cpp,627,1,,'pStatus' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GCharAbnormalStatusMgr.cpp,748,1,,'pStatus' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GCharAbnormalStatusMgr.h,106,309,,'byEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GCharAbnormalStatusMgr.h,106,309,,'pStatus' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GCharAutoCommandActor.cpp,870,1,,'pwError' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GCharAutoCommandActor.cpp,1104,1,,'pwError' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GCharAutoCommandActor.cpp,1136,1,,'pwError' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GCharAutoCommandActor.cpp,1155,1,W08 W11,'pwError' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GChestOP.cpp,10,1,,'pStorage' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GEventDaemon.h,51,7,,'nID64' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GGuildChestOP.cpp,10,1,,'pStorage' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.cpp,593,1,,'dwArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.cpp,593,1,,'pMsg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.cpp,593,1,,'pnCount' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.cpp,599,1,,'dwArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.cpp,599,1,,'pMsg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.cpp,599,1,,'pwResult' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.cpp,604,1,,'dwArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.cpp,604,1,,'pMsg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.cpp,604,1,,'pwResult' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.cpp,612,1,,'dwArg4' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.cpp,612,1,,'pMsg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.cpp,612,1,,'pnUsed' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.cpp,612,1,,'pwResult' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.cpp,749,1,,'nCount' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.cpp,755,1,,'nCount' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.h,69,298,,'pvecData' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.h,92,298,,'nCount' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.h,94,298,,'bySlot' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.h,94,298,,'pPC' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItem.h,95,298,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItemCOSSummoner.cpp,303,1,,'nArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItemCOSSummoner.cpp,303,1,,'pMsg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItemCOSSummoner.h,45,19,,'nArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItemEquip.cpp,807,1,,'nArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItemEquip.cpp,807,1,,'nArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItemEquip.h,46,37,,'nArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItemExpendable.cpp,577,1,,'pPC' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItemExpendable.cpp,813,1,,'dwArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItemExpendable.cpp,813,1,,'pMsg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItemExpendable.cpp,1167,1,,'dwArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItemExpendable.cpp,1940,1,,'dwArg4' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItemExpendable.cpp,2468,1,,'dwArg4' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItemExpendable.cpp,2468,1,,'pnUsed' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItemExpendable.cpp,2536,1,,'dwArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItemExpendable.cpp,2636,1,,'dwArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItemMonsterCapsule.cpp,84,1,,'nArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GItemMonsterCapsule.cpp,84,1,,'pMsg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GMagicCubeStorageOP.cpp,53,1,,'nEnd' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GMagicCubeStorageOP.cpp,53,1,,'pRefObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GNPCInventoryOP.h,11,2,,'pItem' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GNPCInventoryOP.h,11,2,,'pStorage' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObj.cpp,202,1,,'dwArg4' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObj.cpp,203,1,,'dwArg5' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObj.cpp,651,1,,'nMode' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObj.cpp,661,1,,'byArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObj.cpp,750,1,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObj.h,601,347,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObj.h,635,347,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObj.h,635,347,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS.cpp,339,1,,'pMsg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS.h,81,32,,'pItem' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS.h,81,32,,'pKiller' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS_Mercenary.h,99,4,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS_Mercenary.h,100,4,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS_Mercenary.h,102,4,,'nArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS_Mercenary.h,102,4,,'nArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS_Mercenary.h,102,4,,'nArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS_Mercenary.h,103,4,,'nArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS_Mercenary.h,103,4,,'nArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS_Mercenary.h,103,4,,'nArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS_Mercenary.h,133,4,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS_Mercenary.h,135,4,,'nArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS_Mercenary.h,135,4,,'nArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS_Mercenary.h,135,4,,'nArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS_Pet.cpp,913,1,,'nArg6' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS_Pet.h,34,11,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS_Pet.h,34,11,,'pMsg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS_Pet.h,38,11,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS_Pet.h,51,11,,'byMask' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjCOS_Pet.h,107,11,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.cpp,338,1,,'dwValue' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.cpp,338,1,,'nArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.cpp,338,1,,'nArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.cpp,338,1,,'nArg4' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.cpp,338,1,,'nArg5' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.cpp,339,1,,'nArg6' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.cpp,707,1,,'nArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.cpp,734,1,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.cpp,771,1,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.cpp,771,1,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.cpp,777,1,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,152,309,,'pszFormat' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,172,309,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,172,309,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,172,309,,'dwArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,213,309,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,231,309,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,231,309,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,231,309,,'dwArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,243,309,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,243,309,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,243,309,,'dwArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,244,309,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,244,309,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,244,309,,'dwArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,245,309,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,245,309,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,254,309,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,255,309,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,256,309,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,269,309,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,275,309,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,282,309,,'pMsg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,295,309,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,295,309,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,300,309,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,300,309,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,303,309,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,318,309,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjChar.h,327,309,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjMob.cpp,398,1,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjMob.cpp,398,1,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjMob.cpp,398,1,,'dwArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjMob.cpp,532,1,,'pItem' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjMob.h,90,15,,'nID64' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjMoverByCmd.cpp,187,1,,'nArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjMoverByDest.cpp,118,1,,'fElapsed' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjMoverByDest.h,24,6,,'fAngle' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjNPC.h,107,59,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjNPC.h,107,59,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjNPC.h,128,59,,'pItem' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjNPC.h,128,59,,'pKiller' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjNPCNPC.cpp,992,1,,'byMode' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjNPCNPC.h,133,13,,'nID64' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjPC.cpp,1199,1,,'pJob' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjPC.cpp,5862,1,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjPC.h,527,277,,'nID64' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjPC.h,1886,277,,'pItem' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjPC.h,1931,277,,'pItem' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjPC_2.cpp,896,1,,'nArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjPC_2.cpp,951,1,,'nArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjPC_2.cpp,1671,1,,'nArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjPC_2.cpp,1730,1,,'nArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjPC_2.cpp,1847,1,,'nArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjPC_2.cpp,1896,1,,'nArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjPC_2.cpp,2036,1,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjPC_2.cpp,2065,1,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjPC_2.cpp,2070,1,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjPC_COSManager.cpp,357,1,,'dwUnused' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjSiegeObject.h,108,9,,'nID64' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjSiegeObject.h,123,9,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjSiegeObject.h,127,9,,'nArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjSiegeObject.h,127,9,,'nArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjSiegeObject.h,127,9,,'nArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjSiegeStruct.h,101,13,,'nID64' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjSiegeStruct.h,116,13,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjSiegeStruct.h,122,13,,'nArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjSiegeStruct.h,122,13,,'nArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjSiegeStruct.h,122,13,,'nArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GObjStruct.h,50,10,,'nID64' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GPCInventoryOP.cpp,58,1,,'pStorage' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GSkillObject.cpp,185,1,,'fElapsed' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GSkillObject.h,87,18,,'nID64' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,458,1,,'dwArg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,458,1,,'pStorage' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,568,1,,'dwArg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,568,1,,'pStorage' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,608,1,,'pStorage' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,615,1,,'pStorage' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,643,1,,'dw28' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,643,1,,'dw2C' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,742,1,,'pStorage' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,748,1,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,748,1,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,748,1,,'pStorage' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,755,1,,'dwArg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,755,1,,'pStorage' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,762,1,,'dwArg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,762,1,,'pStorage' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,769,1,,'pStorage' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,776,1,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,776,1,,'pStorage' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,777,1,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.cpp,783,1,,'pStorage' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.h,34,295,,'nSlot' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.h,34,295,,'pStorage' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.h,97,295,,'pItem' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GStorageOP.h,97,295,,'pStorage' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h,85,4,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h,85,4,,'pMsg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h,89,4,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h,89,4,,'pMsg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h,92,4,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h,92,4,,'pMsg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h,126,4,,'now' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h,205,4,,'now' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h,279,4,,'now' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h,346,4,,'now' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h,446,4,,'now' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h,492,4,,'now' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h,540,4,,'now' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h,587,4,,'now' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h,620,4,,'now' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h,664,4,,'now' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h,747,4,,'now' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h,831,4,,'now' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h,899,4,,'now' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorld.cpp,510,1,,'pRef' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorld.cpp,511,1,,'pLocalData' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorld.cpp,512,1,,'pbLocalData' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorld.cpp,512,1,,'ppTable' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorld.cpp,726,1,,'pPC' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorld.cpp,726,1,,'pdwInstance' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorld.cpp,732,1,,'pPC' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorld.cpp,806,1,,'pPC' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorld.cpp,806,1,,'pPos' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorld.cpp,806,1,,'pwRegion' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorld.cpp,806,1,,'pwWorld' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorld.cpp,812,1,,'pPos' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorld.cpp,812,1,,'pwRegion' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorld.cpp,812,1,,'pwWorld' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorld.cpp,855,1,,'pPC' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorldContextEX.cpp,166,1,,'nMode' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorldContextEX.cpp,166,1,,'pdwWorldRegion' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorldContextEX.cpp,166,1,,'wRegionID' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorldContextEX.cpp,166,1,,'x' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorldContextEX.cpp,166,1,,'y' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorldContextEX.cpp,166,1,,'z' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/GameWorldContextEX.cpp,576,1,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/MakeStuff.cpp,438,1,,'nIndex' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/MakeStuff.cpp,658,1,W07 W10,'bySlot' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/MakeStuff_ResolveEquip.cpp,577,1,W06 W09,'bySlot' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/MakeStuff_ResolveEquip.cpp,577,1,W06 W09,'nIndex' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,1349,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,1349,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,1349,1,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,1349,1,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,1756,1,,'pPlayer' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,1778,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,1778,1,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,1929,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,1929,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,1929,1,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,1942,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,1942,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,1951,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,1951,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,1989,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,2042,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,2042,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,2052,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,2052,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,2052,1,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,2088,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,2108,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,2123,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,2123,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,2132,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,2132,1,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,2512,1,,'nArg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,3061,1,,'nArg5' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4346,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4346,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4375,1,,'nArg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4376,1,,'dwCode' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4392,1,,'nZero' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4441,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4441,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4456,1,,'nArg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4457,1,,'dwCode' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4473,1,,'nZero' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4495,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4495,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4531,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4531,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4548,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4548,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4548,1,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4556,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4556,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4579,1,,'dwCode' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4579,1,,'nArg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4595,1,,'nZero' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4614,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4789,1,,'nZero' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4796,1,,'nArg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4820,1,,'nZero' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4826,1,,'dwCode' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4826,1,,'nArg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4843,1,,'nZero' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4854,1,,'nArg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4855,1,,'dwCode' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,4899,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,5000,1,,'dwCode' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,5017,1,,'nZero' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,5022,1,,'nArg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,5023,1,,'dwCode' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,5058,1,,'nZero' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,5063,1,,'nArg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,5064,1,,'dwCode' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,5079,1,,'nZero' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,5085,1,,'dwCode' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,5085,1,,'nArg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,5111,1,,'nZero' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,5114,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,5114,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.cpp,5114,1,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,233,155,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,233,155,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,233,155,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,233,155,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,243,155,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,243,155,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,243,155,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,243,155,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,248,155,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,248,155,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,248,155,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,248,155,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,252,155,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,252,155,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,252,155,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,252,155,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,256,155,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,256,155,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,256,155,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,256,155,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,261,155,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,261,155,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,261,155,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,261,155,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,265,155,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,265,155,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,265,155,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,265,155,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,270,155,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,270,155,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,270,155,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,270,155,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,274,155,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,274,155,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,274,155,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,274,155,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,288,155,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,288,155,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,288,155,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,288,155,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,292,155,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,292,155,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,292,155,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,292,155,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,296,155,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,296,155,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,296,155,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,296,155,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,300,155,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,300,155,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,300,155,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,300,155,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,329,155,,'dwArg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,381,155,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/BasicQuest.h,381,155,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.cpp,104,1,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,51,102,,'nArg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,51,102,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,51,102,,'pPlayer' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,52,102,,'dwCode' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,60,102,,'nArg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,60,102,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,60,102,,'pPlayer' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,61,102,,'dwCodeName' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,61,102,,'nZero' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,67,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,67,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,67,102,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,67,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,67,102,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,68,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,68,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,68,102,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,68,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,68,102,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,69,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,69,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,69,102,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,69,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,69,102,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,70,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,70,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,70,102,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,70,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,70,102,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,71,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,71,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,71,102,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,71,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,71,102,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,72,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,72,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,72,102,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,72,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,72,102,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,73,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,73,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,73,102,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,73,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,73,102,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,74,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,74,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,74,102,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,74,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,74,102,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,75,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,75,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,75,102,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,75,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,75,102,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,76,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,76,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,76,102,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,76,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,76,102,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,77,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,77,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,77,102,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,77,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,77,102,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,78,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,78,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,78,102,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,78,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,78,102,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,79,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,79,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,79,102,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,79,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,79,102,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,80,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,80,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,80,102,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,80,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,80,102,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,81,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,81,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,81,102,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,81,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,81,102,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,82,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,82,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,82,102,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,82,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,82,102,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,93,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,93,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,93,102,,'pMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,93,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/MissionBase.h,93,102,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,42,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,574,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,574,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,586,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,586,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,605,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,605,1,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,605,1,,'pPlayer' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,707,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,714,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,723,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,827,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,835,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,845,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,854,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,862,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1111,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1200,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1200,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1220,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1235,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1244,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1254,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1266,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1276,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1283,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1296,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1305,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1335,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1350,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1368,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1386,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1404,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1419,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1429,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1439,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1450,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1457,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1466,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1480,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1507,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1514,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1522,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1533,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1541,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1549,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1565,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1573,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1586,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1609,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1622,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1636,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1649,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1661,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1671,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1684,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1708,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1727,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1737,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1756,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1827,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.cpp,1859,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,116,159,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,116,159,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,116,159,,'dwArg3' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,120,159,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,124,159,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,124,159,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,138,159,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,138,159,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,138,159,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,138,159,,'pPlayer' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,160,159,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,160,159,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,160,159,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,160,159,,'pPlayer' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,167,159,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,167,159,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,167,159,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,167,159,,'pPlayer' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,171,159,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,171,159,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,171,159,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,171,159,,'pPlayer' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,175,159,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,175,159,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,175,159,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,175,159,,'pPlayer' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,179,159,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,179,159,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,179,159,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,179,159,,'pPlayer' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_CH_BIGMAN_1.cpp,178,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_CH_HWAN_1_3_1.cpp,14,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_CH_HWAN_1_3_1.cpp,14,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_CH_HWAN_1_3_1.cpp,14,1,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_CH_HWAN_2_1.cpp,105,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_CH_HWAN_2_1.cpp,105,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_CH_HWAN_2_1.cpp,105,1,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_CH_HWAN_2_1.cpp,205,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_CH_HWAN_2_1.cpp,205,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_CH_HWAN_2_1.cpp,205,1,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_EASTEU_5.cpp,111,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_EASTEU_5.cpp,111,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_EASTEU_5.cpp,148,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_HWAN_1_1.cpp,104,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_HWAN_1_1.cpp,104,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_HWAN_1_1.cpp,104,1,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_HWAN_1_3_1.cpp,14,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_HWAN_1_3_1.cpp,14,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_HWAN_1_3_1.cpp,14,1,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_HWAN_2_1.cpp,105,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_HWAN_2_1.cpp,105,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_HWAN_2_1.cpp,105,1,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_HWAN_2_1.cpp,206,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_HWAN_2_1.cpp,206,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_HWAN_2_1.cpp,206,1,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_HWAN_2_5.cpp,70,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_HWAN_2_5.cpp,70,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_HWAN_2_5.cpp,70,1,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_FLYSHIP1_3.cpp,108,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_FLYSHIP1_3.cpp,108,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_FLYSHIP1_3.cpp,108,1,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_FLYSHIP1_3.cpp,145,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_FLYSHIP1_3.cpp,145,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_FLYSHIP1_3.cpp,183,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_FLYSHIP1_3.cpp,396,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_FLYSHIP1_3.cpp,396,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_FLYSHIP1_3.cpp,396,1,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_MEETROC_6.cpp,94,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_MEETROC_6.cpp,94,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_MEETROC_6.cpp,190,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_MEETROC_6.cpp,190,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_MEETROC_6.cpp,190,1,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_MEETROC_6.cpp,234,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_MEETROC_6.cpp,234,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_MEETROC_6.cpp,234,1,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_MEETROC_6.cpp,251,1,,'bNoMission' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_MEETROC_6.cpp,252,1,,'nArg5' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_MEETROC_6.cpp,252,1,,'pszCodeName' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_TQ_ORNAMENT_4.cpp,73,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_TQ_ORNAMENT_4.cpp,73,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_TQ_ORNAMENT_4.cpp,73,1,,'pOther' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_WC_PRIEST3_1.cpp,380,1,,'pNPC' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_WC_SOLDIER_SO_1.cpp,437,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_WC_SOLDIER_SO_1.cpp,530,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QNO_WC_SOLDIER_SO_1.cpp,602,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QTUTORIAL2_CH_2.cpp,269,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QTutorial2Step3.inl,98,2,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QTutorial2Step3.inl,98,2,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QTutorial2Step3.inl,373,2,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,71,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,78,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,152,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,162,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,169,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,176,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,187,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,198,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,229,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,239,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,247,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,260,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,267,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,274,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,283,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,293,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,306,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,315,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,348,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,365,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,384,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,416,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,473,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,480,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,489,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,497,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,506,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,546,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,559,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,568,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,576,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,586,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,621,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,643,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,658,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,666,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,684,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,720,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,750,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,776,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,783,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,811,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,825,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,870,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,882,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,890,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,900,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,918,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,928,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,945,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,968,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,982,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1006,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1015,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1032,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1065,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1074,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1088,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1111,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1124,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1143,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1168,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1178,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1188,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1196,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1222,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1235,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1244,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1261,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1270,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1289,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1321,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1333,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1346,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1361,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1372,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1403,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1417,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1428,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1437,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1447,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1460,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1478,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1664,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1677,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1705,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1720,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1774,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1797,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1826,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1837,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1854,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1871,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1889,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1905,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1926,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1949,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1959,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1979,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,1992,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,2006,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.cpp,2014,1,,'L' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.h,51,170,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.h,51,170,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.h,56,170,,'dwArg1' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.h,56,170,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.h,106,170,,'dwID' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.h,106,170,,'pszCodeName' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.h,109,170,,'dwID' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.h,109,170,,'pszCodeName' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.h,117,170,,'dwObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.h,117,170,,'dwValue' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/QuestBase.h,124,170,,'pszArg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.cpp,204,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.cpp,204,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.cpp,204,1,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.cpp,314,1,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.cpp,314,1,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,53,102,,'nLevel' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,53,102,,'pbyCount' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,53,102,,'pdwRefObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,59,102,,'pPlayer' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,59,102,,'pPos' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,74,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,74,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,74,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,74,102,,'pPlayer' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,78,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,78,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,78,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,78,102,,'pPlayer' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,82,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,82,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,82,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,82,102,,'pPlayer' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,86,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,86,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,86,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,86,102,,'pPlayer' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,90,102,,'nEvent' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,90,102,,'nKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,90,102,,'pObj' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/Quest/SummonScrollEvent.h,90,102,,'pPlayer' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/QuestGameServer.cpp,709,1,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/QuestGameServer.cpp,874,1,,'nMode' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/QuestGameServer.cpp,896,1,,'nMode' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/QuestGameServer.cpp,896,1,,'pnCount' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/QuestGameServer.cpp,997,1,,'nMode' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/QuestManager.cpp,76,1,,'dwArg2' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/QuestManager.cpp,84,1,,'pszName' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/SiegeWorldContextController.cpp,38,1,,'dwKind' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/SiegeWorldContextController.cpp,38,1,,'pChar' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/SocketOptionOP.h,21,1,,'pOwner' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/TJ_CharParamKeeper.cpp,744,1,,'nArg4' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/TJ_PenaltyKeeper.cpp,528,1,,'dwArg' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/WorldContextController.h,33,11,,'wWorldID' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/ZoeZoeRnd.cpp,2426,1,,'pExcluded' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/ZoeZoeRnd.cpp,2813,1,,'pSkill' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/SR_GameServer/skill/SkillGlobal.cpp,1431,1,,'pAction' : unreferenced formal parameter
+C4100,SilkroadOnline/Server/ServerCommon/ShardDB.cpp,947,1,,'pBuyer' : unreferenced formal parameter
+C4127,JMX_Library/BSNet/CClassLink.h,72,970,,conditional expression is constant
+C4127,JMX_Library/NavMesh_new/RegionManagerBody.cpp,888,1,,conditional expression is constant
+C4127,JMX_Library/NavMesh_new/RegionManagerBody.cpp,896,1,,conditional expression is constant
+C4127,JMX_Library/NavMesh_new/RegionManagerBody.cpp,910,1,,conditional expression is constant
+C4127,JMX_Library/NavMesh_new/RegionManagerBody.cpp,912,1,,conditional expression is constant
+C4127,JMX_Library/NavMesh_new/RegionManagerBody.cpp,921,1,,conditional expression is constant
+C4127,JMX_Library/NavMesh_new/RegionManagerBody.cpp,923,1,,conditional expression is constant
+C4127,JMX_Library/NavMesh_new/RegionManagerBody.cpp,925,1,,conditional expression is constant
+C4127,JMX_Library/NavMesh_new/RegionManagerBody.cpp,927,1,,conditional expression is constant
+C4127,SilkroadOnline/GoriExchange.h,24,6,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/GObjPC.cpp,915,1,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/GObjPC.cpp,4275,1,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/GObjPC.cpp,9886,1,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/GObjPC.cpp,9888,1,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/GObjPC.cpp,9890,1,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/GObjPC.cpp,9895,1,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/GObjPC_StorageManipulator.cpp,378,1,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/GObjPC_StorageManipulator.cpp,409,1,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp,2920,1,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp,2953,1,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp,7233,1,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/Quest/QNO_CA_THIEF_2.cpp,60,3,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/Quest/QNO_CH_HWAN_2_1.cpp,93,6,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_EASTEU_21.cpp,65,3,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_HWAN_1_1.cpp,98,6,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_HWAN_2_1.cpp,93,6,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_IVY_3.cpp,61,3,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/Quest/QNO_RM_OLDWOMAN_5.cpp,60,4,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/Quest/QNO_TQ_BAEKRYOUNG_16.cpp,564,6,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/Quest/QNO_TQ_GENERALORDER_4.cpp,72,4,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/Quest/QNO_TQ_ORNAMENT_4.cpp,67,4,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/Quest/QNO_TQ_STONEBOARD_4.cpp,67,4,,conditional expression is constant
+C4127,SilkroadOnline/Server/SR_GameServer/skill/SkillGlobal.cpp,1816,1,,conditional expression is constant
+C4189,SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler_SpecialCommand.cpp,1111,1,,'pWorldMgr' : local variable is initialized but not referenced
+C4189,SilkroadOnline/Server/SR_GameServer/Quest/QNO_CH_HWAN_2_1.cpp,93,1,,'wCount' : local variable is initialized but not referenced
+C4189,SilkroadOnline/Server/SR_GameServer/Quest/QNO_EU_HWAN_2_1.cpp,93,1,,'wCount' : local variable is initialized but not referenced
+C4189,SilkroadOnline/Server/SR_GameServer/skill/SkillGlobal.cpp,559,1,,'pObj' : local variable is initialized but not referenced
+C4201,JMX_Library/EngineCommon/EngineMath.h,112,376,,nonstandard extension used : nameless struct/union
+C4201,JMX_Library/NavMesh_new/RTNavMeshTerrain.h,84,5,,nonstandard extension used : nameless struct/union
+C4201,JMX_Library/NavMesh_new/RegionID.h,90,357,,nonstandard extension used : nameless struct/union
+C4201,JMX_ServerFramework/ServerFramework/ServerProcess.h,149,54,,nonstandard extension used : nameless struct/union
+C4201,SilkroadOnline/Server/SR_GameServer/Quest/NormalEvent.h,263,159,,nonstandard extension used : nameless struct/union
+C4201,SilkroadOnline/Server/SR_GameServer/SkillData.h,296,10,,nonstandard extension used : nameless struct/union
+C4201,SilkroadOnline/Server/SR_GameServer/SkillData.h,340,10,,nonstandard extension used : nameless struct/union
+C4201,SilkroadOnline/Server/SR_GameServer/SkillData.h,475,10,,nonstandard extension used : nameless struct/union
+C4201,SilkroadOnline/Server/ServerCommon/GameWorldCommon.h,88,348,,nonstandard extension used : nameless struct/union
+C4201,SilkroadOnline/Server/ServerCommon/GameWorldCommon.h,90,348,,nonstandard extension used : nameless struct/union
+C4244,JMX_Library/BSNet/Msg.cpp,93,1,,"'=' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,JMX_Library/BSNet/Msg.cpp,108,1,,"'+=' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,JMX_Library/BSNet/Msg.cpp,117,1,,"'+=' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,JMX_Library/BSNet/Msg.h,91,354,,"'return' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,JMX_Library/BSNet/SockDatagram.cpp,149,1,,"'=' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,JMX_Library/BSNet/SockStream.cpp,434,1,,"'initializing' : conversion from 'int' to 'BYTE', possible loss of data"
+C4244,JMX_Library/BSNet/SockStream.cpp,489,1,,"'=' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,JMX_Library/BSNet/SockStream.cpp,811,1,,"'=' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,JMX_Library/GFXFileManager/AutoFileManager.cpp,114,1,,"'argument' : conversion from 'int' to 'BYTE', possible loss of data"
+C4244,SilkroadOnline/GoriExchange.h,13,3,,"'return' : conversion from 'int' to 'unsigned short', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/Bless_AvatarItemWithNPC.cpp,233,1,,"'return' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/ConsignmentMgr.cpp,88,1,,"'argument' : conversion from 'int' to 'SQLUSMALLINT', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/ConsignmentMgr.cpp,152,1,,"'return' : conversion from '' to 'unsigned char', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/Enchant.cpp,157,1,,"'return' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/Enchant.cpp,265,1,,"'return' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/Enchant.cpp,271,1,,"'return' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/Enchant_EnchantAvatarItem.cpp,248,1,,"'return' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/Enchant_EnchantAvatarItem.cpp,501,1,,"'return' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/Enchant_EnchantAvatarItem.cpp,506,1,,"'return' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/Enchant_EnchantAvatarItem.cpp,513,1,,"'return' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/Enchant_EnchantAvatarItem.cpp,640,1,,"'return' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/Enchant_Reinforce.cpp,678,1,,"'return' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/Enchant_SocketMaker.cpp,141,1,,"'return' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/Enchant_SocketMaker.cpp,280,1,,"'return' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/Game.cpp,958,1,,"'argument' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/ItemChest.cpp,351,1,,"'argument' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/ItemChest.cpp,362,1,,"'argument' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/MakeStuff.cpp,177,1,,"'return' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/MakeStuff_ResolveEquip.cpp,121,1,,"'return' : conversion from 'int' to 'WORD', possible loss of data"
+C4244,SilkroadOnline/Server/SR_GameServer/MakeStuff_ResolveEquip.cpp,655,1,W06 W09,"'=' : conversion from 'int' to 'WORD', possible loss of data"
+C4389,SilkroadOnline/Server/SR_GameServer/GObjChar.cpp,1957,1,,'!=' : signed/unsigned mismatch
+C4389,SilkroadOnline/Server/SR_GameServer/GObjChar.cpp,1960,1,,'!=' : signed/unsigned mismatch
+C4389,SilkroadOnline/Server/SR_GameServer/GObjChar.cpp,1966,1,,'!=' : signed/unsigned mismatch
+C4389,SilkroadOnline/Server/SR_GameServer/GObjPC.cpp,1253,1,,'!=' : signed/unsigned mismatch
+C4389,SilkroadOnline/Server/SR_GameServer/TrainingCamp.cpp,1923,1,,'==' : signed/unsigned mismatch
+C4505,Common/Framework/MassiveMsg.cpp,92,1,,'ServerFramework::RemainingSpace' : unreferenced local function has been removed
+C4505,JMX_ServerFramework/ServerFramework/CrashDump.cpp,35,1,,'CopyChecked' : unreferenced local function has been removed
+C4505,JMX_ServerFramework/ServerFramework/CrashDump.cpp,41,1,,'CatChecked' : unreferenced local function has been removed
+C4510,toolchain/msvc8sp1/VC/include/list,42,3,,"'std::_List_nod<_Ty,_Alloc>::_Node' : default constructor could not be generated"
+C4610,toolchain/msvc8sp1/VC/include/list,42,3,,"struct 'std::_List_nod<_Ty,_Alloc>::_Node' can never be instantiated - user defined constructor required"
+C4661,JMX_ServerFramework/ServerFramework/FileTransMgr.h,118,1,,"'BOOL CFileTransMgr<TUncomp,TPacker>::InitializeTransferManager(const char *)' : no suitable definition provided for explicit template instantiation request"
+C4661,JMX_ServerFramework/ServerFramework/FileTransMgr.h,118,1,,"'FILE_TRANS_ENTRY *CFileTransMgr<TUncomp,TPacker>::GetQueueFront(void)' : no suitable definition provided for explicit template instantiation request"
+C4661,JMX_ServerFramework/ServerFramework/FileTransMgr.h,118,1,,"'int CFileTransMgr<TUncomp,TPacker>::StartRecv(DWORD,const FileTransEntryList *)' : no suitable definition provided for explicit template instantiation request"
+C4661,JMX_ServerFramework/ServerFramework/FileTransMgr.h,123,1,,"'BOOL CFileTransMgr<TUncomp,TPacker>::InitializeTransferManager(const char *)' : no suitable definition provided for explicit template instantiation request"
+C4661,JMX_ServerFramework/ServerFramework/FileTransMgr.h,123,1,,"'FILE_TRANS_ENTRY *CFileTransMgr<TUncomp,TPacker>::GetQueueFront(void)' : no suitable definition provided for explicit template instantiation request"
+C4661,JMX_ServerFramework/ServerFramework/FileTransMgr.h,123,1,,"'int CFileTransMgr<TUncomp,TPacker>::StartRecv(DWORD,const FileTransEntryList *)' : no suitable definition provided for explicit template instantiation request"
+C4702,SilkroadOnline/Server/SR_GameServer/GObjCOS.cpp,523,1,,unreachable code
+C4706,JMX_Library/BSLib/BSDebug.cpp,141,11,,assignment within conditional expression
+C4706,SilkroadOnline/Server/SR_GameServer/GameWorld_Siege.cpp,245,1,,assignment within conditional expression
+C4706,SilkroadOnline/Server/SR_GameServer/GameWorld_Siege.cpp,418,1,,assignment within conditional expression
+C4706,SilkroadOnline/Server/SR_GameServer/Guild.cpp,3595,1,,assignment within conditional expression
+C4706,SilkroadOnline/Server/SR_GameServer/Guild.cpp,3768,1,,assignment within conditional expression
+C4706,SilkroadOnline/Server/SR_GameServer/Guild.cpp,3789,1,,assignment within conditional expression
+C4706,SilkroadOnline/Server/SR_GameServer/SiegeFortressMgr.cpp,3326,1,,assignment within conditional expression
+C4706,SilkroadOnline/Server/SR_GameServer/SiegeFortressMgr.cpp,3332,1,,assignment within conditional expression
+C4995,toolchain/msvc8sp1/VC/include/cstdio,33,1,,'gets': name was marked as #pragma deprecated
+C4995,toolchain/msvc8sp1/VC/include/cstdio,37,1,,'sprintf': name was marked as #pragma deprecated
+C4995,toolchain/msvc8sp1/VC/include/cstdio,40,1,,'vsprintf': name was marked as #pragma deprecated
+C4995,toolchain/msvc8sp1/VC/include/cstring,20,1,,'strcat': name was marked as #pragma deprecated
+C4995,toolchain/msvc8sp1/VC/include/cstring,21,1,,'strcpy': name was marked as #pragma deprecated
+C4995,toolchain/msvc8sp1/VC/include/cwchar,34,1,,'swprintf': name was marked as #pragma deprecated
+C4995,toolchain/msvc8sp1/VC/include/cwchar,35,1,,'vswprintf': name was marked as #pragma deprecated
+C4995,toolchain/msvc8sp1/VC/include/cwchar,37,1,,'wcscat': name was marked as #pragma deprecated
+C4995,toolchain/msvc8sp1/VC/include/cwchar,39,1,,'wcscpy': name was marked as #pragma deprecated
+C4996,ThirdParty/lua-5.1/src/lauxlib.c,544,1,,"'strerror': This function or variable may be unsafe. Consider using strerror_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lauxlib.c,564,1,,"'fopen': This function or variable may be unsafe. Consider using fopen_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lauxlib.c,574,1,,"'freopen': This function or variable may be unsafe. Consider using freopen_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/liolib.c,39,1,,"'strerror': This function or variable may be unsafe. Consider using strerror_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/liolib.c,41,1,,"'strerror': This function or variable may be unsafe. Consider using strerror_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/liolib.c,49,1,,"'strerror': This function or variable may be unsafe. Consider using strerror_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/liolib.c,165,1,,"'fopen': This function or variable may be unsafe. Consider using fopen_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/liolib.c,185,1,,"'tmpfile': This function or variable may be unsafe. Consider using tmpfile_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/liolib.c,205,1,,"'fopen': This function or variable may be unsafe. Consider using fopen_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/liolib.c,257,1,,"'fopen': This function or variable may be unsafe. Consider using fopen_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/liolib.c,275,1,,"'fscanf': This function or variable may be unsafe. Consider using fscanf_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/liolib.c,395,1,,"'strerror': This function or variable may be unsafe. Consider using strerror_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/loadlib.c,333,1,,"'fopen': This function or variable may be unsafe. Consider using fopen_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/loadlib.c,594,1,,"'getenv': This function or variable may be unsafe. Consider using _dupenv_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lobject.c,145,1,,"'sprintf': This function or variable may be unsafe. Consider using sprintf_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lobject.c,184,1,,"'strncpy': This function or variable may be unsafe. Consider using strncpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lobject.c,193,1,,"'strcpy': This function or variable may be unsafe. Consider using strcpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lobject.c,196,1,,"'strcat': This function or variable may be unsafe. Consider using strcat_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lobject.c,198,1,,"'strcat': This function or variable may be unsafe. Consider using strcat_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lobject.c,204,1,,"'strcpy': This function or variable may be unsafe. Consider using strcpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lobject.c,206,1,,"'strncat': This function or variable may be unsafe. Consider using strncat_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lobject.c,207,1,,"'strcat': This function or variable may be unsafe. Consider using strcat_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lobject.c,210,1,,"'strcat': This function or variable may be unsafe. Consider using strcat_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lobject.c,211,1,,"'strcat': This function or variable may be unsafe. Consider using strcat_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/loslib.c,31,1,,"'strerror': This function or variable may be unsafe. Consider using strerror_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/loslib.c,60,1,,"'tmpnam': This function or variable may be unsafe. Consider using tmpnam_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/loslib.c,69,1,,"'getenv': This function or variable may be unsafe. Consider using _dupenv_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/loslib.c,129,1,,"'gmtime': This function or variable may be unsafe. Consider using gmtime_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/loslib.c,133,1,,"'localtime': This function or variable may be unsafe. Consider using localtime_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lstrlib.c,740,1,,"'strncpy': This function or variable may be unsafe. Consider using strncpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lstrlib.c,750,1,,"'strcpy': This function or variable may be unsafe. Consider using strcpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lstrlib.c,775,1,,"'sprintf': This function or variable may be unsafe. Consider using sprintf_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lstrlib.c,780,1,,"'sprintf': This function or variable may be unsafe. Consider using sprintf_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lstrlib.c,785,1,,"'sprintf': This function or variable may be unsafe. Consider using sprintf_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lstrlib.c,790,1,,"'sprintf': This function or variable may be unsafe. Consider using sprintf_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lstrlib.c,808,1,,"'sprintf': This function or variable may be unsafe. Consider using sprintf_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."
+C4996,ThirdParty/lua-5.1/src/lvm.c,53,1,,"'sprintf': This function or variable may be unsafe. Consider using sprintf_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details."

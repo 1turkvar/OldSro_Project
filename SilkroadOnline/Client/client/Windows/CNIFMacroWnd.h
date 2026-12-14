@@ -38,6 +38,9 @@ public:
     void ShowMenu();
     void OnMenuAction();
     void OnSavePage();
+    void OnHuntMapAction();
+    void MarkHuntPoint(WORD region,float x,float z);
+    void UpdateHuntMap();
     void OnCancelPage();
     void OnCloseMenu();
     void OnGridAction();
@@ -156,7 +159,11 @@ private:
     CNIFStatic* m_pRangeTitle;
     CNIFComboBox* m_pRange;
     enum { SWEEP, COMPACT, WAIT_HERE, SEARCH_COUNT };
-    struct HuntPreferences { int filter, search; };
+    struct HuntPoint { WORD region; float x,z; };
+    struct HuntPreferences { int filter, search, chase; HuntPoint point; };
+    HuntPoint m_draftPoint;
+    CNIFComboBox* m_chase;
+    bool m_mapPage;
     CNIFComboBox* m_filter;
     CNIFComboBox* m_search;
     HuntPreferences m_preferences, m_pendingPreferences, m_activePreferences;
