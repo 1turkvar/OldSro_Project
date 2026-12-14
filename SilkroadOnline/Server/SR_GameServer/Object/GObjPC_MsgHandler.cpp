@@ -6047,6 +6047,12 @@ void CGObjPC::OnGuildReqB256(CMsg* pMsg)
 
 void CGObjPC::OnGuildReqB258(CMsg* pMsg)
 {
+    if (pMsg->GetUnreadSize()!=sizeof(DWORD))
+    {
+        pMsg->SkipRemaining();
+        SendRefused(this,pMsg,MSG_GUILD_B258_ACK,2);
+        return;
+    }
     DWORD dwValue = pMsg->ReadForwardOnly<DWORD>();
     GetSingleton_CGuildManager();
     WORD wResult = CGuildManager::RequestB258(dwValue, this);

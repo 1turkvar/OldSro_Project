@@ -6,7 +6,7 @@
 #include "CICPlayer.h"                          // g_pLocalPlayer (the skill points)
 #include "CCharacterDependentData.h"            // g_charDependentData (the guild name)
 #include "CInterfaceNetSender.h"            // g_InterfaceNetSender
-#include <stdlib.h>                             // _wtoi
+#include "SilkroadOnline/GuildDonation.h"
 #include "SGWndRuntimeClass.h"
 #include "EngineCommon/MemPoolManager.h"        // MemCacheAlloc / MemCacheFree
 #include <new>                                  // placement new
@@ -33,7 +33,18 @@ namespace
     const DWORD BUTTON_MASK         = 1;
     const DWORD EDIT_STYLE_DIGITS   = 1;
     const DWORD EDIT_STYLE_2        = 2;
-    const UINT  AMOUNT_MAX_LENGTH   = 12;
+    const UINT  AMOUNT_MAX_LENGTH   = 10;
+
+    int DonationCapacity()
+    {
+        if (!g_pLocalPlayer) return 0;
+        SGuildInfo* guild=g_charDependentData.GetGuild();
+        if (!guild || !guild->dwGuildId || guild->byLevel>5) return 0;
+        SGuildMember* member=g_charDependentData.FindGuildMemberByName(g_pLocalPlayer->GetCharName());
+        if (!member) return 0;
+        return GuildDonation::Capacity((int)g_pLocalPlayer->m_dwSkillPoints,
+            (int)guild->dwGuildPoints,(int)member->dwDonatedPoints);
+    }
 }
 
 // 0x70BC80
@@ -101,15 +112,21 @@ char CIFGuildPointUp::OnCreate(int nParam)
     m_pGuildName    = m_resource.FindValueByKey(CONTROL_GUILD_NAME, true);
     m_pPoints       = static_cast<CIFStatic*>(m_resource.FindValueByKey(CONTROL_POINTS, true));
     m_pAmount       = static_cast<CIFEdit*>(m_resource.FindValueByKey(CONTROL_AMOUNT, true));
+    if (!m_pOkButton || !m_pCancelButton || !m_pGuildName || !m_pPoints || !m_pAmount)
+        return 0;
     m_pOkButton->FontTexture().AddMaskSlot(BUTTON_MASK_SLOT, BUTTON_MASK);
     m_pCancelButton->FontTexture().AddMaskSlot(BUTTON_MASK_SLOT, BUTTON_MASK);
 
     m_pGuildName->SetText(g_charDependentData.GetGuild()->strName.c_str());
-    m_pPoints->SetTextFormattedAlias(L"%d", g_pLocalPlayer->m_dwSkillPoints);
+    const int limit=DonationCapacity();
+    m_pPoints->SetTextFormattedAlias(L"%d", limit);
+    m_pOkButton->SetEnabled(limit>0);
+    if (!limit)
+        g_pCGInterface->ShowSystemMessageByType(0,L"No Guild Points can be donated right now.");
     m_pAmount->AddEditStyle(EDIT_STYLE_DIGITS);
     m_pAmount->SetMaxLength(AMOUNT_MAX_LENGTH);
-    m_pAmount->SetMaxNumber(g_pLocalPlayer->m_dwSkillPoints);
-    m_pAmount->SetClampToMax(1);
+    m_pAmount->SetMaxNumber(limit);
+    m_pAmount->SetClampToMax(0);
     g_pCGInterface->CenterWndOnScreen(this, 0);
     m_pAmount->AddEditStyle(EDIT_STYLE_2);
     m_pAmount->SetFocusWindow();
@@ -119,7 +136,21 @@ char CIFGuildPointUp::OnCreate(int nParam)
 // 0x70BCD0 (control 604)
 void CIFGuildPointUp::OnOkButton()
 {
-    g_InterfaceNetSender.SendRequest7258(_wtoi(m_pAmount->GetText()));
+    if (!m_pAmount || !m_pOkButton || !m_pPoints || !g_pCGInterface) return;
+    int amount=0;
+    const int limit=DonationCapacity();
+    if (!GuildDonation::Parse(m_pAmount->GetText(),amount) || amount>limit)
+    {
+        m_pPoints->SetTextFormattedAlias(L"%d",limit);
+        m_pAmount->SetMaxNumber(limit);
+        m_pOkButton->SetEnabled(limit>0);
+        wchar_t text[128];
+        swprintf_s(text,128,L"Invalid Guild Point donation. Maximum available: %d",limit);
+        g_pCGInterface->ShowSystemMessageByType(0,text);
+        return;
+    }
+    m_pOkButton->SetEnabled(false);
+    g_InterfaceNetSender.SendRequest7258((DWORD)amount);
     CGWnd::ScheduleWindowDelete(this);
 }
 

@@ -1,4 +1,5 @@
 #include "SR_ShardManager/Guild.h"
+#include "../../GuildDonation.h"
 #include "SR_ShardManager/CrestUploader.h"
 #include "SR_ShardManager/TrainingCamp.h"
 #include "SR_ShardManager/Vote.h"
@@ -372,39 +373,52 @@ WORD CGuild::DBDeleteGuild(DWORD dwCharID)
     return GUILD_OK;
 }
 
+// Update the in-memory records only after the two GP rows and (for manual
+// donations) character SP have committed. A repeat must not broadcast twice.
+static WORD CommitDonation(CGuild* guild,int amount,DWORD character,int sp,
+                           const BYTE* key,DWORD mode,bool& publish)
+{
+    publish=false;
+    if (!guild || !guild->m_pRecord || !guild->m_pRecord->ID || amount<=0)
+        return GUILD_ERR_FAILED;
+    GuildMember* member=guild->FindMember(character);
+    if (!member || !member->m_pRecord) return GUILD_ERR_MEMBER_NOT_FOUND;
+    int gp=guild->m_pRecord->GatheredSP;
+    int donated=member->m_pRecord->GP_Donation;
+    if (mode!=1 && (guild->m_pRecord->Lvl>5 || !guild->m_pRecord->Lvl ||
+        GuildDonation::Check(amount,sp,gp,donated)!=GuildDonation::Accepted))
+        return GUILD_ERR_FAILED;
+    char hex[33]={0};
+    if (key)
+    {
+        const char digits[]="0123456789ABCDEF";
+        for(int i=0;i<16;++i)
+        {
+            hex[i*2]=digits[key[i]>>4];
+            hex[i*2+1]=digits[key[i]&15];
+        }
+    }
+    char sql[384];
+    if (FAILED(StringCchPrintfA(sql,_countof(sql),
+        "{?=CALL dbo._OldSroDonateGP(%d,%u,%d,%d,%d,%d,'%s',%u)}",
+        guild->m_pRecord->ID,character,amount,gp,donated,sp,hex,mode)))
+        return GUILD_ERR_FAILED;
+    int result=0;
+    if (!ExecProcedure(sql,&result)) return GUILD_ERR_FAILED;
+    if (result==2) return GUILD_OK;
+    if (result!=1 || mode==1) return GUILD_ERR_FAILED;
+    guild->m_pRecord->SetColumn(&InstanceGuildData::GatheredSP,gp+amount);
+    member->m_pRecord->SetColumn(&InstanceGuildMemberData::GP_Donation,donated+amount);
+    guild->m_pRecord->ClearDirty(3);
+    member->m_pRecord->ClearDirty(2);
+    publish=true;
+    return GUILD_OK;
+}
+
 WORD CGuild::DonateGP(int nAmount, DWORD dwCharID)
 {
-    if (nAmount <= 0)
-        return GUILD_ERR_FAILED;
-    if (!m_pRecord)
-        return GUILD_ERR_NO_RECORD;
-    if (!m_pRecord->ID)
-        return GUILD_ERR_FAILED;
-    GuildMember* pMember = FindMember(dwCharID);
-    if (!pMember)
-        return GUILD_ERR_MEMBER_NOT_FOUND;
-    if (!pMember->m_pRecord || m_pRecord->Lvl > 5 ||
-        m_pRecord->GatheredSP > INT_MAX - nAmount ||
-        pMember->m_pRecord->GP_Donation > INT_MAX - nAmount)
-        return GUILD_ERR_FAILED;
-    int previous = m_pRecord->GatheredSP;
-    m_pRecord->SetColumn(&InstanceGuildData::GatheredSP, previous + nAmount);
-    if (ExecRecordUpdate(m_pRecord, 3) != 1)
-    {
-        m_pRecord->SetColumn(&InstanceGuildData::GatheredSP, previous);
-        return GUILD_ERR_FAILED;
-    }
-    int donated = pMember->m_pRecord->GP_Donation;
-    pMember->m_pRecord->SetColumn(&InstanceGuildMemberData::GP_Donation, donated + nAmount);
-    if (ExecRecordUpdate(pMember->m_pRecord, 2) != 1)
-    {
-        pMember->m_pRecord->SetColumn(&InstanceGuildMemberData::GP_Donation, donated);
-        m_pRecord->SetColumn(&InstanceGuildData::GatheredSP, previous);
-        if (ExecRecordUpdate(m_pRecord, 3) != 1)
-            LogPrintf(0x2000001, "Failed to restore guild %u GP after donation by %u", GetID(), dwCharID);
-        return GUILD_ERR_FAILED;
-    }
-    return GUILD_OK;
+    bool publish=false;
+    return CommitDonation(this,nAmount,dwCharID,INT_MAX,NULL,8,publish);
 }
 
 WORD CGuild::LevelUp()
@@ -2634,32 +2648,36 @@ void CGuildManager::OnUnionCrestUpdate(CMsg* pMsg)
 
 void CGuildManager::OnDonateSP42(CMsg* pMsg)
 {
-    DWORD dwSessionID = pMsg->m_dwSessionID;
-    DWORD dwRequestID, dwGuildID, dwCharID;
-    int nAmount;
-    *pMsg >> dwRequestID;
-    *pMsg >> dwGuildID;
-    *pMsg >> dwCharID;
-    *pMsg >> nAmount;
-    WORD wResult;
-    CGuild* pGuild = FindGuildT(dwGuildID);
-    if (!pGuild)
+    // Owner, guild, character, amount, SP snapshot, 16-byte key, operation.
+    if (pMsg->GetUnreadSize()!=40)
     {
-        wResult = GUILD_ERR_GUILD_NOT_FOUND;
+        pMsg->SkipRemaining();
+        LogPrintf(0x2000001,"Rejected mismatched Guild Point request version");
+        return;
     }
-    else
-    {
-        wResult = pGuild->DonateGP(nAmount, dwCharID);
-        if (wResult == GUILD_OK)
-        {
-            SendDonateSPResult(dwGuildID, dwCharID, nAmount);
-            SendAckResult(dwSessionID, dwRequestID, GUILD_OK);
-            return;
-        }
-    }
-    LogPrintf(0x2000001, "SP DONATION FAILED!! GUILDID[%d] CHAR[%d] STUFF[%d] ERROR[%d]",
-              dwGuildID, dwCharID, nAmount, wResult);
-    SendAckResult(dwSessionID, dwRequestID, wResult);
+    DWORD owner,guildID,character,mode;
+    int amount,sp;
+    BYTE key[16];
+    *pMsg >> owner >> guildID >> character >> amount >> sp;
+    pMsg->ReadBytes(key,sizeof(key));
+    *pMsg >> mode;
+    CGuild* guild=FindGuildT(guildID);
+    bool publish=false;
+    WORD result=GUILD_ERR_FAILED;
+    if (!guild) result=GUILD_ERR_GUILD_NOT_FOUND;
+    else if (mode<=1)
+        result=CommitDonation(guild,amount,character,sp,key,mode,publish);
+    if (publish) SendDonateSPResult(guildID,character,amount);
+    if (result!=GUILD_OK)
+        LogPrintf(0x2000001,"SP DONATION FAILED!! GUILDID[%d] CHAR[%d] STUFF[%d] ERROR[%d]",
+            guildID,character,amount,result);
+    CMsg* ack=AllocAck(owner);
+    BYTE tag=42,status=result==GUILD_OK ? 1 : 2;
+    ack->WriteBytes(&tag,1);
+    ack->WriteBytes(key,sizeof(key));
+    ack->WriteBytes(&status,1);
+    if (status==2) ack->WriteBytes(&result,2);
+    SendAck(pMsg->m_dwSessionID,ack);
 }
 
 // The answer carries the gold the ability costs.

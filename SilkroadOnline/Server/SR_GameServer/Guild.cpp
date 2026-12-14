@@ -1,4 +1,7 @@
 #include "SR_GameServer/Guild.h"
+#include "../../GuildDonation.h"
+#include <rpc.h>
+#pragma comment(lib,"Rpcrt4.lib")
 
 #include "ServerCommon/ReferenceData.h"            // CStreamBuffer
 
@@ -2041,7 +2044,8 @@ void CGuild::AddMemberAndNotify(CInstanceGuildMember* pRecord)
 void CGuild::OnDonateGP(int nGP, DWORD dwCharID)
 {
     GuildMember* pMember = FindMember(dwCharID);
-    if (!pMember)
+    if (!m_pRecord || !pMember || !pMember->m_pRecord || nGP<=0 ||
+        nGP>GuildDonation::Capacity(INT_MAX,m_pRecord->GatheredSP,pMember->m_pRecord->GP_Donation))
         return;
     m_pRecord->SetColumn(&InstanceGuildData::GatheredSP, m_pRecord->GatheredSP + nGP);
     CInstanceGuildMember* pMemberRecord = pMember->m_pRecord;
@@ -2989,6 +2993,15 @@ int CGuildManager::SendGuildJobReq(DWORD dwValue, void* pArg, CGObjPC* pPC, BYTE
 {
     trs_sm_guildjob* pJob = new trs_sm_guildjob(pPC->m_dwGameID);
     pJob->m_byQueryType = byQueryType;
+    if (byQueryType==42)
+    {
+        UUID key;
+        RPC_STATUS result=UuidCreate(&key);
+        if (result!=RPC_S_OK && result!=RPC_S_UUID_LOCAL_ONLY) { delete pJob; return 0; }
+        memcpy(pJob->m_abData,&key,sizeof(key));
+        pJob->m_dwParam3=(DWORD)pPC->GetRemainSkillPoint();
+        pJob->m_dwParam4=0;
+    }
     CGuildCommon* pGuild;
     switch (byQueryType)
     {
@@ -3142,7 +3155,7 @@ int CGuildManager::SendGuildJobReq(DWORD dwValue, void* pArg, CGObjPC* pPC, BYTE
     int nResult = GetSingleton_COverlappedJobMgr()->Start(pJob);
     if (nResult == 1)
         return nResult;
-    pJob->OnFailure(2);
+    if (byQueryType!=42) pJob->OnFailure(2); // B258 caller sends the refusal
     delete pJob;
     return 0;
 }
@@ -3743,13 +3756,14 @@ void CGuildManager::OnNicknameUpdated(trs_sm_guildjob* pJob)
 // sub_5C98E0
 void CGuildManager::OnSPDonated(trs_sm_guildjob* pJob)
 {
-    CGObjPC* pPC = CGame::FindPCByJID(pJob->m_dwRequester);
-    if (!pPC)
+    CGObjPC* pPC=pJob->DonationOwner();
+    DWORD dwSP=pJob->m_dwParam2;
+    if (!pPC || !dwSP || dwSP>INT_MAX || pPC->GetRemainSkillPoint()<(int)dwSP)
     {
-        BSAssertFail();
+        LogPrintf(0x2000001,"GP committed, check character session %u owner %u",pJob->m_dwParam1,pJob->m_dwOwnerID);
         return;
     }
-    DWORD dwSP = pJob->m_dwParam2;
+    pJob->m_dwParam2=0;
     pPC->OffsetSkillPoint((DWORD)-(int)dwSP, 0);
     pPC->BackupData(0x80, 0);
     CMsg* pMsg = pPC->AllocMsgForPeer(0xB258);
@@ -4380,8 +4394,13 @@ WORD CGuildManager::RequestB258(DWORD dwAmount, CGObjPC* pPC)
         return 0x4C0D;
     if (CGuild::GetLevelChecked(pGuild) > 5)
         return 2;
-    if (dwAmount > (DWORD)pPC->GetRemainSkillPoint())
-        return 0x4C32;
+    if (pPC->m_nLockCount || !pGuild->m_pRecord) return 2;
+    GuildMember* member=pGuild->FindMember(pPC->GetCharID());
+    if (!member || !member->m_pRecord) return 2;
+    GuildDonation::Result result=GuildDonation::Check(dwAmount,pPC->GetRemainSkillPoint(),
+        pGuild->m_pRecord->GatheredSP,member->m_pRecord->GP_Donation);
+    if (result!=GuildDonation::Accepted)
+        return result==GuildDonation::NotEnoughSP ? 0x4C32 : 2;
     return SendGuildJobReq((DWORD)pPC->GetID64(), NULL, pPC, 42, dwAmount) ? 1 : 2;
 }
 
@@ -4594,7 +4613,8 @@ void CGuildManager::OnTrsFailed(trs_wait_response* pJob, WORD wError)
         LogCrestUnregisterFailed(pJob);
         break;
     case 42:
-        WaitResponse_SendFailure<0xB258>(pJob, wError);
+        if (static_cast<trs_sm_guildjob*>(pJob)->DonationOwner())
+            WaitResponse_SendFailure<0xB258>(pJob, wError);
         break;
     case 43:
         WaitResponse_SendFailure<0xB259>(pJob, wError);

@@ -263,6 +263,8 @@ struct trs_sm_guildjob : public trs_wait_response
 public:
     // trs_sm_guildjob::ctor (0x46DF10; owner ID in ecx)
     explicit trs_sm_guildjob(DWORD dwOwnerID);
+    // Type 42 only. m_abData holds the operation UUID, m_dwParam3 the SP snapshot.
+    CGObjPC* DonationOwner() const;
     // trs_sm_guildjob::dtor (0x46DFE0, deleting vf00 0x46DFC0)
     virtual ~trs_sm_guildjob();                                                 // 0
 

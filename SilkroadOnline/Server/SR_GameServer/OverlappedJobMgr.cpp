@@ -42,6 +42,18 @@ void COverlappedJobMgr::Update()
         pJob->m_fElapsed += fSeconds;
         if (pJob->m_fTimeout < pJob->m_fElapsed)
         {
+            if (pJob->m_wOpcode==0xB8F7)
+            {
+                trs_sm_guildjob* job=static_cast<trs_sm_guildjob*>(pJob);
+                if (job->m_byQueryType==42 && !job->m_dwParam4)
+                {
+                    job->m_dwParam4=1;
+                    job->m_fElapsed=0;
+                    job->Request(); // status only, no second lock or charge
+                    ++it;
+                    continue;
+                }
+            }
             expired.push_back(pJob);
             m_mapJob.erase(it++);
         }
@@ -68,9 +80,26 @@ BOOL COverlappedJobMgr::OnJobResult(DWORD dwJobID, CMsg* pMsg)
         pMsg->SkipRemaining();
         return FALSE;
     }
-    Find(dwJobID, 1);
+    if (!pMsg->GetUnreadSize()) return FALSE;
     BYTE byResult;
     *pMsg >> byResult;
+    if (pJob->m_wOpcode==0xB8F7)
+    {
+        trs_sm_guildjob* job=static_cast<trs_sm_guildjob*>(pJob);
+        if (job->m_byQueryType==42 || byResult==42)
+        {
+            BYTE key[16];
+            if (job->m_byQueryType!=42 || byResult!=42 || pMsg->GetUnreadSize()<17)
+            { pMsg->SkipRemaining(); return FALSE; }
+            pMsg->ReadBytes(key,16);
+            *pMsg >> byResult;
+            if (memcmp(key,job->m_abData,16)!=0 ||
+                !((byResult==1 && !pMsg->GetUnreadSize()) ||
+                  (byResult==2 && pMsg->GetUnreadSize()==2)))
+            { pMsg->SkipRemaining(); return FALSE; }
+        }
+    }
+    Find(dwJobID, 1);
     if (byResult == 1)
     {
         pJob->OnSuccess(pMsg);

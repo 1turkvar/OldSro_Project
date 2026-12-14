@@ -2825,6 +2825,12 @@ trs_sm_guildjob::~trs_sm_guildjob()
     m_dwParam2 = 0;
 }
 
+CGObjPC* trs_sm_guildjob::DonationOwner() const
+{
+    CGObjPC* pc=FindLockablePC(m_dwRequester);
+    return pc && pc->GetGameID()==m_dwOwnerID && pc->GetCharID()==m_dwParam1 ? pc : NULL;
+}
+
 void trs_sm_guildjob::OnTimeout()
 {
     GetSingleton_CGuildManager();
@@ -2897,6 +2903,12 @@ int trs_sm_guildjob::Request()
         WriteDWORD(pMsg, m_dwSubjectID);
         WriteDWORD(pMsg, m_dwParam1);
         WriteDWORD(pMsg, m_dwParam2);
+        if (m_byQueryType==42)
+        {
+            WriteDWORD(pMsg,m_dwParam3);
+            pMsg->WriteBytes(m_abData,16);
+            WriteDWORD(pMsg,m_dwParam4); // 0 submit, 1 resolve a lost response
+        }
         break;
     case 20:
     {
@@ -2946,10 +2958,16 @@ int trs_sm_guildjob::Request()
 
 void trs_sm_guildjob::Lock()
 {
+    if (m_byQueryType==42)
+    {
+        CGObjPC* pc=DonationOwner();
+        if (pc) pc->SetAsyncQueryPending(1);
+        return;
+    }
     switch (m_byQueryType)
     {
     case 0: case 1: case 3: case 9: case 10: case 11: case 16: case 17: case 19: case 20:
-    case 21: case 30: case 33: case 36: case 42: case 43: case 44: case 46:
+    case 21: case 30: case 33: case 36: case 43: case 44: case 46:
         // BUG(GS-313): the player of the JID is called without a NULL check.
         ((CGObjChar*)CGame::FindPCByJID(m_dwRequester))->SetAsyncQueryPending(1);
         break;
@@ -2976,8 +2994,11 @@ void trs_sm_guildjob::Unlock()
         SetPCLock(m_dwTarget, 0);
         break;
     case 10: case 11: case 16: case 17: case 19: case 20: case 21: case 30: case 33: case 36:
-    case 42: case 43: case 44: case 46:
+    case 43: case 44: case 46:
         SetPCLock(m_dwRequester, 0);
+        break;
+    case 42:
+        if (CGObjPC* pc=DonationOwner()) pc->SetAsyncQueryPending(0);
         break;
     case 37: case 38: case 39: case 40: case 41: case 50:
         break;
