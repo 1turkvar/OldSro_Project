@@ -96,10 +96,11 @@ struct MAKESTUFF_RONDO_LOG
 // the four materials of its Params[0 .. 3] (Desc the code name, Param the count per item) for
 // rondos (ITEM_ETC_ARCHEMY_RONDO_01, 3-3-11-6): count * (price / 1000 + 1). One item per step.
 // dw06 stores the overlap job ID until the SQL result returns. Only state 1 ticks.
-enum { MATERIAL_PENDING = 2, MATERIAL_CANCEL = 3 };
+enum { MATERIAL_PENDING = 2, MATERIAL_CANCEL = 3, MATERIAL_EQUIP = 0xFE };
 inline bool MaterialPending(const PC_MAKESTUFF_STATE& state)
 {
-    return state.by01 == MAKESTUFF_KIND_RESOLVE_MATERIAL &&
+    return (state.by01 == MAKESTUFF_KIND_RESOLVE_MATERIAL ||
+            state.by01 == MAKESTUFF_KIND_COMPOUND || state.by01 == MATERIAL_EQUIP) &&
            (state.dw02 == MATERIAL_PENDING || state.dw02 == MATERIAL_CANCEL);
 }
 
@@ -138,15 +139,6 @@ public:
     WORD Execute();                                                 // 2 0x509FA0
     WORD CheckItem(CGItem* pItem, int nIndex, BYTE bySlot);         // 3 0x50A0C0
 
-    // sub_509450 (__stdcall): the recipe's four materials (Params[0 .. 3]) are among the items
-    // of the request with at least the count each.
-    BOOL CheckMaterials();
-    // sub_5097B0 (object in eax): the materials (a test delete each, then the deletes) and
-    // one recipe are deleted.
-    BOOL ConsumeMaterials();
-    // sub_509D00 (__stdcall): the result item is added (a random Params[1] byte for 3-3-11-1 /
-    // 3-3-11-2 results), logged (0x88) and the materials consumed.
-    BOOL CreateResult();
 };
 
 C_ASSERT(sizeof(CMakeStuff_Compound) == 8);

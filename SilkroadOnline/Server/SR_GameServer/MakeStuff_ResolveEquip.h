@@ -22,7 +22,7 @@ class CGObjPC;
 // of each of two kinds with a parameter byte, the grade item of the alchemy merit.
 struct ALCHEMY_RESOLVE_RESULT
 {
-    // sub_50A5B0 (__stdcall): adwElemB[0] stays unset (the original zeroes adwElemB[1] twice).
+    // sub_50A5B0 (__stdcall): initialize both pairs before calculating the result.
     ALCHEMY_RESOLVE_RESULT();
 
     DWORD       adwElemA[2];        // +00
@@ -57,25 +57,8 @@ public:
     BOOL HasEnoughRondo(DWORD* pdwNeeded);
     // sub_50AA50 (object in eax): CheckRondoStacks of the rondo 02.
     BOOL CheckRondo(DWORD dwNeeded);
-    // sub_50ABA0 (__thiscall): a test add of the whole result counts the new stacks; the
-    // inventory has as many empty slots.
-    BOOL HasRoomForResult(ALCHEMY_RESOLVE_RESULT* pResult);
-    // sub_50AFB0 (object in edi): nCount of the element item ITEM_ETC_ARCHEMY_ELEMENT_<element>
-    // <degree> in full stacks, then the rest; each new stack (result 1) counts.
-    BOOL AddElement(BYTE byElement, int nDegree, int nCount, int nTest, BYTE* pbyCount,
-                    int nArg10);
-    // sub_50B2C0 (count in edi, test in esi): one material item with its parameter byte.
-    BOOL AddMaterial(BYTE* pbyCount, int nTest, std::string strCodeName, BYTE byParam,
-                     int nArg10);
-    // sub_50B3D0 (count in edi, test in esi): one grade item.
-    BOOL AddGradeItem(BYTE* pbyCount, int nTest, std::string strCodeName, int nArg10);
     // sub_50B4E0 (__stdcall): the result of the equipment (random elements and counts from the
     // price, the plus, the degree and the magic parameter count).
     BOOL CalcResult(ALCHEMY_RESOLVE_RESULT* pResult);
-    // sub_50BAF0 (__stdcall): the result is added.
-    BOOL AddResult(ALCHEMY_RESOLVE_RESULT* pResult);
-    // sub_50BD30 (object in edi): the rondos are deleted, then the equipment.
-    BOOL ConsumeRondo(DWORD dwNeeded);
-
     PC_MAKESTUFF_ENTRY  m_aEntry[9];    // +08 entry 0 the equipment, the others unused
 };

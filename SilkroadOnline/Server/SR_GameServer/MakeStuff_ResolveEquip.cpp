@@ -26,17 +26,10 @@ namespace
 
 const WORD MSG_RESOLVE_EQUIP_ACK    = 0xB157;
 
-const BYTE LOG_ITEM_RESOLVE_EQUIP   = 0x89;
-
 // The magic parameter codes that keep an equipment from being resolved.
 const DWORD MAGPARAM_CODE_NREP      = 0x6E726570;
 
 const DWORD MAGPARAM_CODE_REP       = 0x726570;
-
-// The AddItem_EXT results that count as added (0x189A: added, the inventory event is late).
-const WORD ADD_ITEM_DONE            = 1;
-
-const WORD ADD_ITEM_DONE_2          = 0x189A;
 
 const char RONDO_2_CODE_NAME[]      = "ITEM_ETC_ARCHEMY_RONDO_02";   // equipment resolution
 
@@ -98,13 +91,13 @@ inline void FreeMakeStuff(CMakeStuff* pMakeStuff)
 }
 
 // sub_5085D0 / sub_50A740 (slot 1 of the resolve objects): the rondo stacks of the code name
-// in the inventory (slots 13 up to the inventory size, inclusive) go to vec22.
+// in the inventory (slots 13 up to the inventory size, exclusive) go to vec22.
 WORD CollectRondo(CGObjPC* pPC, const char* pszCodeName)
 {
     MakeStuffStacks& vecRondo = GetRondoStacks(pPC);
     vecRondo.erase(vecRondo.begin(), vecRondo.end());
     int nLast = pPC->m_Inventory.m_nSize;
-    for (int nSlot = 13; nSlot <= nLast; ++nSlot)
+    for (int nSlot = 13; nSlot < nLast; ++nSlot)
     {
         CGItem* pItem = pPC->GetInventoryItem(nSlot);
         if (!pItem)
@@ -118,7 +111,7 @@ WORD CollectRondo(CGObjPC* pPC, const char* pszCodeName)
             GetRondoStacks(pPC).push_back(entry);
         }
     }
-    return GetRondoStacks(pPC).size() ? 1 : MAKESTUFF_ERR_ITEM;
+    return (WORD)(GetRondoStacks(pPC).size() ? 1 : MAKESTUFF_ERR_ITEM);
 }
 
 // sub_508800 / sub_50AA50: every rondo stack with a count is still a rondo of the code name and
@@ -146,52 +139,7 @@ BOOL CheckRondoStacks(CGObjPC* pPC, const char* pszCodeName, DWORD dwNeeded)
     }
     return dwHave >= dwNeeded;
 }
-
-// sub_508F20 / sub_50BD30 (after the check): dwNeeded rondos are deleted, stack by stack (an
-// emptied stack forgets its item).
-BOOL DeleteRondo(CGObjPC* pPC, DWORD dwNeeded)
-{
-    DWORD dwResult = 0;
-    MakeStuffStacks& vecRondo = GetRondoStacks(pPC);
-    for (MakeStuffStacks::iterator it = vecRondo.begin(); it != vecRondo.end(); ++it)
-    {
-        DWORD dwCount = it->dw8;
-        if (!dwCount)
-            continue;
-        if (dwNeeded < dwCount)
-        {
-            pPC->DelItem_EXT(0, (BYTE)it->dwSlot, dwNeeded, (DWORD)&dwResult, 4, 0);
-            if ((WORD)dwResult == 1)
-            {
-                it->dw8 -= dwNeeded;
-                return TRUE;
-            }
-            BSAssertFail();
-            return FALSE;
-        }
-        pPC->DelItem_EXT(0, (BYTE)it->dwSlot, dwCount, (DWORD)&dwResult, 4, 0);
-        if ((WORD)dwResult != 1)
-        {
-            BSAssertFail();
-            return FALSE;
-        }
-        dwNeeded -= it->dw8;
-        it->dw4 = 0;
-        it->dw8 = 0;
-        if (!dwNeeded)
-            return TRUE;
-    }
-    return TRUE;
-}
-
-}  // namespace
-
-// The degree indexes this table from 1 ("WIND_" for degree 0, beyond 12 out of the table).
-static const char* const s_apszElementPart[] =
-{
-    "EARTH_", "WATER_", "FIRE_", "WIND_",
-    "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12",
-};
+} // namespace
 
 // ---------------------------------------------------------------------------------------------
 // CMakeStuff_ResolveEquip
@@ -218,7 +166,7 @@ ALCHEMY_RESOLVE_RESULT::ALCHEMY_RESOLVE_RESULT()
     {
         adwElemA[i] = 0;
         anCountA[i] = 0;
-        adwElemB[1] = 0;
+        adwElemB[i] = 0;
         anCountB[i] = 0;
         abyMatA[i] = 0;
         abyMatB[i] = 0;
@@ -270,7 +218,7 @@ BOOL CMakeStuff_ResolveEquip::HasEnoughRondo(DWORD* pdwNeeded)
     {
         CGItem* pRondo = (CGItem*)it->dw4;
         DWORD dwCount = it->dw8;
-        if (!IsRondoType(GetTypeID(pRondo)))
+        if (!pRondo || !IsRondoType(GetTypeID(pRondo)))
             break;
         if (!StrEqualNoCase(pRondo->GetCodeName(), RONDO_2_CODE_NAME))
             break;
@@ -282,120 +230,6 @@ BOOL CMakeStuff_ResolveEquip::HasEnoughRondo(DWORD* pdwNeeded)
 BOOL CMakeStuff_ResolveEquip::CheckRondo(DWORD dwNeeded)
 {
     return CheckRondoStacks(m_pPC, RONDO_2_CODE_NAME, dwNeeded);
-}
-
-BOOL CMakeStuff_ResolveEquip::AddElement(BYTE byElement, int nDegree, int nCount, int nTest,
-                                         BYTE* pbyCount, int nArg10)
-{
-    std::string strCodeName("ITEM_ETC_ARCHEMY_ELEMENT_", 0x19);
-    const char* pszElement = s_apszElementPart[byElement];
-    strCodeName.append(pszElement, strlen(pszElement));
-    const char* pszDegree = s_apszElementPart[3 + nDegree];
-    strCodeName.append(pszDegree, strlen(pszDegree));
-    DWORD dwResult = 0;
-    const RefObjItem* pRef = FindRefItem(strCodeName);
-    if (!pRef)
-    {
-        BSAssertFail();
-        return FALSE;
-    }
-    int nMaxStack = pRef->MaxStack;
-    if (nCount <= 0)
-        return TRUE;
-    while (nMaxStack < nCount)
-    {
-        m_pPC->AddItem_EXT(0, strCodeName.c_str(), nMaxStack, &dwResult, 0, 0, nTest, 0, 0,
-                           nArg10, 0, 0);
-        if ((WORD)dwResult == ADD_ITEM_DONE)
-            ++*pbyCount;
-        else if ((WORD)dwResult != ADD_ITEM_DONE_2)
-            return FALSE;
-        nCount -= nMaxStack;
-        if (nCount <= 0)
-            return TRUE;
-    }
-    m_pPC->AddItem_EXT(0, strCodeName.c_str(), nCount, &dwResult, 0, 0, nTest, 0, 0, nArg10, 0,
-                       0);
-    if ((WORD)dwResult == ADD_ITEM_DONE)
-    {
-        ++*pbyCount;
-        return TRUE;
-    }
-    return (WORD)dwResult == ADD_ITEM_DONE_2;
-}
-
-BOOL CMakeStuff_ResolveEquip::AddMaterial(BYTE* pbyCount, int nTest, std::string strCodeName,
-                                          BYTE byParam, int nArg10)
-{
-    DWORD dwResult = 0;
-    m_pPC->AddItem_EXT(0, strCodeName.c_str(), 1, &dwResult, 0, 0, nTest, 0, 0, nArg10, byParam,
-                       0);
-    if ((WORD)dwResult == ADD_ITEM_DONE || (WORD)dwResult == ADD_ITEM_DONE_2)
-    {
-        ++*pbyCount;
-        return TRUE;
-    }
-    if (!nTest)
-    {
-        LogPrintf(0x2000000, "ALCHEMY : Why Fail Add Item : [%s] error_code[%d]",
-                  strCodeName.c_str(), (WORD)dwResult);
-    }
-    return FALSE;
-}
-
-BOOL CMakeStuff_ResolveEquip::AddGradeItem(BYTE* pbyCount, int nTest, std::string strCodeName,
-                                           int nArg10)
-{
-    DWORD dwResult = 0;
-    m_pPC->AddItem_EXT(0, strCodeName.c_str(), 1, &dwResult, 0, 0, nTest, 0, 0, nArg10, 0, 0);
-    if ((WORD)dwResult == ADD_ITEM_DONE || (WORD)dwResult == ADD_ITEM_DONE_2)
-    {
-        ++*pbyCount;
-        return TRUE;
-    }
-    if (!nTest)
-    {
-        LogPrintf(0x2000000, "ALCHEMY : Why Fail Add Item : [%s] error_code[%d]",
-                  strCodeName.c_str(), (WORD)dwResult);
-    }
-    return FALSE;
-}
-
-BOOL CMakeStuff_ResolveEquip::HasRoomForResult(ALCHEMY_RESOLVE_RESULT* pResult)
-{
-    CGItem* pItem = (CGItem*)m_aEntry[0].dw4;
-    if (!pItem || !pItem->IsEquip())
-        return FALSE;
-    int nDegree = pItem->GetDegree();
-    BYTE byCount = 0;
-    for (int i = 0; i < 2; ++i)
-    {
-        if (!AddElement((BYTE)pResult->adwElemA[i], nDegree, pResult->anCountA[i], 1, &byCount,
-                        1) ||
-            !AddElement((BYTE)pResult->adwElemB[i], nDegree, pResult->anCountB[i], 1, &byCount,
-                        1))
-        {
-            return FALSE;
-        }
-    }
-    if (pResult->nMatA > 2)
-        pResult->nMatA = 2;
-    for (int i = 0; i < pResult->nMatA; ++i)
-    {
-        if (!AddMaterial(&byCount, 1, pResult->astrMatA[i], pResult->abyMatA[i], 1))
-            return FALSE;
-    }
-    if (pResult->nMatB > 2)
-        pResult->nMatB = 2;
-    for (int i = 0; i < pResult->nMatB; ++i)
-    {
-        if (!AddMaterial(&byCount, 1, pResult->astrMatB[i], pResult->abyMatB[i], 1))
-            return FALSE;
-    }
-    if (pResult->strGradeItem.size() && !AddGradeItem(&byCount, 1, pResult->strGradeItem, 1))
-        return FALSE;
-    DWORD dwOut;
-    return m_pPC->FindEmptySlotNum(0, (DWORD)&dwOut) >= byCount;
 }
 
 // The tables are indexed by the degree from 1 (the original's stack puts the magic parameter
@@ -423,6 +257,8 @@ BOOL CMakeStuff_ResolveEquip::CalcResult(ALCHEMY_RESOLVE_RESULT* pResult)
     int nPrice = pItem->GetRefPrice();
     int nOptLevel = pItem->GetRecord()->OptLevel;
     int nDegree = pItem->GetDegree();
+    if (nDegree < 1 || nDegree > 12)
+        return FALSE;
     BYTE byMagParamNum = pItem->GetRecord()->MagParamNum;
     if (byMagParamNum > 12)
     {
@@ -499,84 +335,12 @@ BOOL CMakeStuff_ResolveEquip::CalcResult(ALCHEMY_RESOLVE_RESULT* pResult)
     return TRUE;
 }
 
-BOOL CMakeStuff_ResolveEquip::AddResult(ALCHEMY_RESOLVE_RESULT* pResult)
-{
-    CGItem* pItem = (CGItem*)m_aEntry[0].dw4;
-    if (!pItem || !pItem->IsEquip())
-        return FALSE;
-    int nDegree = pItem->GetDegree();
-    BYTE byCount = 0;
-    for (int i = 0; i < 2; ++i)
-    {
-        if (!AddElement((BYTE)pResult->adwElemA[i], nDegree, pResult->anCountA[i], 0, &byCount,
-                        0) ||
-            !AddElement((BYTE)pResult->adwElemB[i], nDegree, pResult->anCountB[i], 0, &byCount,
-                        0))
-        {
-            return FALSE;
-        }
-    }
-    if (pResult->nMatA > 2)
-        pResult->nMatA = 2;
-    for (int i = 0; i < pResult->nMatA; ++i)
-    {
-        if (!AddMaterial(&byCount, 0, pResult->astrMatA[i], pResult->abyMatA[i], 0))
-            return FALSE;
-    }
-    if (pResult->nMatB > 2)
-        pResult->nMatB = 2;
-    for (int i = 0; i < pResult->nMatB; ++i)
-    {
-        if (!AddMaterial(&byCount, 0, pResult->astrMatB[i], pResult->abyMatB[i], 0))
-            return FALSE;
-    }
-    if (!pResult->strGradeItem.size())
-        return TRUE;
-    return AddGradeItem(&byCount, 0, pResult->strGradeItem, 0);
-}
-
-BOOL CMakeStuff_ResolveEquip::ConsumeRondo(DWORD dwNeeded)
-{
-    if (!CheckRondo(dwNeeded))
-        return FALSE;
-    if (!DeleteRondo(m_pPC, dwNeeded))
-        return FALSE;
-    DWORD dwResult = 0;
-    if (m_aEntry[0].dw4)
-    {
-        m_pPC->DelItem_EXT(0, (BYTE)m_aEntry[0].dwSlot, 1, (DWORD)&dwResult, 4, 0);
-        if ((WORD)dwResult == 1)
-            return TRUE;
-    }
-    BSAssertFail();
-    return FALSE;
-}
-
-WORD CMakeStuff_ResolveEquip::Execute()
-{
-    DWORD dwNeeded = 0;
-    if (!HasEnoughRondo(&dwNeeded))
-        return MAKESTUFF_ERR_RONDO;
-    ALCHEMY_RESOLVE_RESULT result;
-    if (!CalcResult(&result))
-        return 2;
-    if (!HasRoomForResult(&result))
-        return MAKESTUFF_ERR_INVENTORY_FULL;
-    if (!AddResult(&result))
-        return 2;
-    GetSingleton_CLogBuilder()->LogItem(m_pPC, NULL, LOG_ITEM_RESOLVE_EQUIP,
-                                        (BYTE)m_aEntry[0].dwSlot, 0xFF, dwNeeded, 0, NULL, NULL,
-                                        0);
-    if (!ConsumeRondo(dwNeeded))
-        return 2;
-    return 1;
-}
-
 // An equipment that is no avatar item, no devil spirit and has neither the 'nrep' nor the
 // 'rep' magic parameter.
 WORD CMakeStuff_ResolveEquip::CheckItem(CGItem* pItem, int nIndex, BYTE bySlot)
 {
-    if (!pItem || !pItem->IsEquip())
+    if (!pItem || !pItem->IsEquip() || !pItem->GetRecord() || !pItem->GetRecord()->m_pRefObj ||
+        bySlot >= m_pPC->m_Inventory.m_nSize || m_pPC->GetInventoryItem(bySlot) != pItem)
         return 2;
     if (pItem->IsAvatarItem() == 1)
         return MAKESTUFF_ERR_AVATAR;
@@ -589,7 +353,7 @@ WORD CMakeStuff_ResolveEquip::CheckItem(CGItem* pItem, int nIndex, BYTE bySlot)
         return MAKESTUFF_ERR_MAGPARAM_NREP;
     if (pItem->FindMagParam(MAGPARAM_CODE_REP, &wHigh, &dwValue, NULL, &wID) != -1)
         return MAKESTUFF_ERR_MAGPARAM_REP;
-    return 1;
+    return (WORD)(nIndex ? MAKESTUFF_ERR_ITEM_SET : 1);
 }
 
 BYTE CMakeStuff::PickElementByte(const RefObjItem* pRef)
@@ -652,7 +416,7 @@ void CGObjPC::OnResolveEquipReq(CMsg* pMsg)
         WORD wCheck = pMakeStuff->CheckItem(pItem, i, bySlot);
         if (wCheck != 1)
         {
-            wResult = wCheck == 2 ? MAKESTUFF_ERR_ITEM : wCheck;
+            wResult = wCheck == 2 ? (WORD)MAKESTUFF_ERR_ITEM : wCheck;
             goto Fail;
         }
         wResult = pMakeStuff->AddItem(pItem, bySlot);
@@ -662,17 +426,12 @@ void CGObjPC::OnResolveEquipReq(CMsg* pMsg)
     wResult = pMakeStuff->Execute();
     if (wResult != 1)
         goto Fail;
-    {
-        m_MakeStuff.Reset();
-        CMsg* pAns = AllocMsgForPeer(MSG_RESOLVE_EQUIP_ACK);
-        BYTE byResult = 1;
-        pAns->WriteBytes(&byResult, 1);
-        FreeMakeStuff(pMakeStuff);
-        SendMsgToPeer(pAns);
-    }
+    // The job owns a scalar snapshot. Only the committed callback sends success.
+    FreeMakeStuff(pMakeStuff);
     return;
 
 Fail:
+    m_MakeStuff.Reset();
     FreeMakeStuff(pMakeStuff);
     SendError(MSG_RESOLVE_EQUIP_ACK, wResult);
 }

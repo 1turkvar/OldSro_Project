@@ -184,7 +184,11 @@ inline BYTE* CastInfoOf(BYTE* pObj)
 // Pushes the 0x7070 cast of the target block to the command source of the owner.
 BOOL PushCast(CGObjChar* pOwner, BYTE* pTarget)
 {
+    if (!pOwner || !pOwner->m_pCmdSource || !pTarget)
+        return FALSE;
     CMsg* pMsg = pOwner->m_pCmdSource->AllocCmdMsg(0x7070);
+    if (!pMsg)
+        return FALSE;
     ((Skill::sSkillPreEngageData*)pTarget)->Write(pMsg);
     if (!pOwner->m_pCmdSource->PushCmd(pMsg))
     {
@@ -495,7 +499,8 @@ BOOL CGCharAutoCommandActor::RunInstant(sAutoCommand* pCmd, WORD* pwError)
         return TRUE;
     }
     AutoCommand_SetState(pCmd, AUTO_CMD_STATE_EXECUTE);
-    (this->*HandlerAt(pCmd->m_byType))(pCmd, pwError);
+    if (!(this->*HandlerAt(pCmd->m_byType))(pCmd, pwError) && !*pwError)
+        *pwError = 0x4004;
     return TRUE;
 }
 
@@ -506,7 +511,9 @@ WORD CGCharAutoCommandActor::Push(sAutoCommand* pCmd)
     WORD wError = 0;
     if (RunInstant(pCmd, &wError))
     {
-        AutoCommand_Free(&pCmd);
+        // Failed pushes remain owned by the caller.
+        if (!wError)
+            AutoCommand_Free(&pCmd);
         return wError;
     }
     if (!m_listCmd.size())
@@ -1284,8 +1291,13 @@ BOOL CGCharAutoCommandActor::HandleSkill(sAutoCommand* pCmd, WORD* pwError)
         }
         else
         {
-            // BUG(GS-513): the skill of sub_59D600 is used below without a NULL test.
             pSkill = SkillBlockOf(m_pOwner)->FindUsableSkill(SkillRow(pCmd->m_pSkill)->ID);
+            if (!pSkill)
+            {
+                if (pwError)
+                    *pwError = 0x4004;
+                return FALSE;
+            }
         }
         BYTE* pObj = SkillBlockC10(m_pOwner);
         if (pObj && SkillExt(pSkill, 0x230))

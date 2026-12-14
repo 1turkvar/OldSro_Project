@@ -66,6 +66,8 @@ public:
     DWORD actor,game,jid,step,source,count;
     bool attempted,done,committed;
     MAKESTUFF_RONDO_LOG log;
+    MaterialSQL::Craft craft;
+    BYTE kind,outputSlot;
     Plan plan;
     std::string sql;
 
@@ -103,6 +105,8 @@ public:
         game=pc->GetGameID();
         jid=pc->GetJID();
         attempted=done=committed=false;
+        kind=MAKESTUFF_KIND_RESOLVE_MATERIAL;
+        craft=MaterialSQL::Craft();
         step=index;
         source=slot;
         count=item->GetStockCount();
@@ -146,6 +150,41 @@ public:
             needed-=take;
         }
         return !needed && MaterialSQL::Build(actor,plan,sql);
+    }
+
+    WORD PostCraft(CGObjPC* pc,BYTE type,DWORD slot,DWORD cost,BYTE destination,
+                   const MaterialSQL::Craft& details,Plan& changes)
+    {
+        InitOwner();
+        actor=pc->GetCharID();
+        game=pc->GetGameID();
+        jid=pc->GetJID();
+        attempted=done=committed=false;
+        step=0;
+        source=slot;
+        count=1;
+        kind=type;
+        outputSlot=destination;
+        craft=details;
+        log.dwRondo=cost;
+        plan.swap(changes);
+        PC_MAKESTUFF_STATE& state=pc->m_MakeStuff;
+        if (state.dw02 || !MaterialSQL::Build(actor,plan,sql,&craft))
+        {
+            ReturnToPool();
+            return 2;
+        }
+        state.by01=kind;
+        state.dw02=MATERIAL_PENDING;
+        state.dw06=m_dwID;
+        state.dw0A=1;
+        state.dw0E=0;
+        if (!GameDBJob_Post(this,1))
+        {
+            pc->SetAsyncQueryPending(0);
+            return 2;
+        }
+        return 1;
     }
 
     // Only a complete result set with a terminal marker is authoritative.
@@ -202,8 +241,9 @@ public:
     bool Publish(CGObjPC* pc)
     {
         PC_MAKESTUFF_STATE& state=pc->m_MakeStuff;
-        if (step>=state.vecOwned.size() || !state.vecOwned[step] ||
-            state.vecOwned[step]->dwSlot!=source || state.vecOwned[step]->dw8!=count)
+        if (kind==MAKESTUFF_KIND_RESOLVE_MATERIAL &&
+            (step>=state.vecOwned.size() || !state.vecOwned[step] ||
+            state.vecOwned[step]->dwSlot!=source || state.vecOwned[step]->dw8!=count))
             return false;
         for (size_t i=0;i<plan.size();++i)
         {
@@ -215,6 +255,14 @@ public:
                 if (pc->m_Inventory.GetItem(c.slot))
                     return false;
                 continue;
+            }
+            if (craft.equipment==c.slot)
+            {
+                CGItem* equip=pc->m_Inventory.GetItem(c.slot);
+                CInstanceItem* record=equip ? equip->GetRecord() : NULL;
+                if (!record || !equip->IsEquip() || record->Data!=craft.durability ||
+                    record->OptLevel!=craft.plus || record->MagParamNum!=craft.magic)
+                    return false;
             }
             Change now;
             if (!Snapshot(pc,c.slot,0,now) || now.id!=c.id || now.serial!=c.serial ||
@@ -242,6 +290,7 @@ public:
             r->Serial64=c.serial;
             r->RefItemID=c.ref;
             r->Data=c.after;
+            r->OptLevel=craft.options[c.slot];
             r->ResolveRefObj();
             if (r->m_pRefObj)
                 created[i]=GetSingleton_CGObjFactory()->CreateItem(r,world,0,0,1);
@@ -268,6 +317,10 @@ public:
         for (size_t i=0;i<plan.size();++i)
         {
             const Change& c=plan[i];
+            if (c.slot==(int)source && kind==MATERIAL_EQUIP)
+                GetSingleton_CLogBuilder()->LogItem(pc,NULL,0x89,(BYTE)source,0xFF,log.dwRondo,0,NULL,NULL,0);
+            if (c.slot==(int)source && kind==MAKESTUFF_KIND_COMPOUND)
+                GetSingleton_CLogBuilder()->LogItem(pc,NULL,LOG_ITEM_COMPOUND,outputSlot,0xFF,c.ref,0,NULL,NULL,0);
             STORAGE_UPDATE u;
             u.m_pPC=u.m_pPC2=pc;
             u.m_dw30=u.m_dwOwnerID=game;
@@ -296,10 +349,23 @@ public:
                 pc->SendItemChange(NULL,(BYTE)c.slot,8,0,0);
             }
         }
-        state.vecOwned[step]->dw8=0;
-        state.vecOwned[step]->dw4=0;
-        GetSingleton_CLogBuilder()->LogItem(pc,NULL,LOG_ITEM_RESOLVE,0xFF,0xFF,count,0,
-                                            (CGItem*)&log,log.astrName,0);
+        if (kind==MATERIAL_EQUIP)
+        {
+            CMsg* ack=pc->AllocMsgForPeer(MSG_RESOLVE_EQUIP_ACK);
+            if (!ack)
+                return false;
+            BYTE success=1;
+            ack->WriteBytes(&success,1);
+            pc->SendMsgToPeer(ack);
+            return true;
+        }
+        if (kind==MAKESTUFF_KIND_RESOLVE_MATERIAL)
+        {
+            state.vecOwned[step]->dw8=0;
+            state.vecOwned[step]->dw4=0;
+            GetSingleton_CLogBuilder()->LogItem(pc,NULL,LOG_ITEM_RESOLVE,0xFF,0xFF,count,0,
+                                                (CGItem*)&log,log.astrName,0);
+        }
         CMsg* msg=pc->AllocMsgForPeer(MSG_MAKESTUFF_ACK);
         if (!msg)
             return false;
@@ -326,7 +392,7 @@ Failed:
         if (!pc)
             return true;
         PC_MAKESTUFF_STATE& state=pc->m_MakeStuff;
-        if (!MaterialPending(state) || state.dw06!=m_dwID)
+        if (!MaterialPending(state) || state.by01!=kind || state.dw06!=m_dwID)
         {
             if (!known || committed)
                 pc->Disconnect(4);
@@ -337,7 +403,8 @@ Failed:
         if (!ok || cancel || step+1>=state.dw0A)
         {
             state.Reset();
-            pc->SetCharacterState(CHAR_STATE_MAKESTUFF,0);
+            if (kind==MAKESTUFF_KIND_RESOLVE_MATERIAL)
+                pc->SetCharacterState(CHAR_STATE_MAKESTUFF,0);
         }
         else
         {
@@ -351,9 +418,11 @@ Failed:
             LogPrintf(0x2000000,"Material reconciliation needed char=%u slot=%u",actor,source);
             pc->Disconnect(4);
         }
+        else if (!ok && kind==MATERIAL_EQUIP)
+            pc->SendError(MSG_RESOLVE_EQUIP_ACK,2);
         else if (!ok)
             pc->SendError(step ? MSG_MAKESTUFF_STEP_ERR : MSG_MAKESTUFF_ACK,2);
-        else if (cancel)
+        else if (cancel && kind!=MATERIAL_EQUIP)
         {
             CMsg* msg=pc->AllocMsgForPeer(MSG_MAKESTUFF_ACK);
             if (msg)

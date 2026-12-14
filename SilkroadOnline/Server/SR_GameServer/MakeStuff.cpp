@@ -6,6 +6,7 @@
 #include "SR_GameServer/Game.h"
 #include "SR_GameServer/ResolveMaterialSQL.h"
 #include "SR_GameServer/MakeStuff.h"
+#include "SR_GameServer/MakeStuff_ResolveEquip.h"
 
 #include <string>
 #include <vector>
@@ -49,10 +50,7 @@ const BYTE LOG_ITEM_COMPOUND        = 0x88;
 
 const BYTE LOG_ITEM_RESOLVE         = 0x8A;
 
-// The AddItem_EXT results that count as added (0x189A: added, the inventory event is late).
-const WORD ADD_ITEM_DONE            = 1;
-
-const WORD ADD_ITEM_DONE_2          = 0x189A;
+const WORD MSG_RESOLVE_EQUIP_ACK = 0xB157;
 
 const char RONDO_CODE_NAME[]        = "ITEM_ETC_ARCHEMY_RONDO_01";   // material resolution
 
@@ -485,178 +483,14 @@ WORD CMakeStuff_Compound::Prepare()
     return 1;
 }
 
-// Each of the four materials needs an item of the request (from the second on) with its code
-// name and at least the recipe's count; a matching name with too few is passed over.
-BOOL CMakeStuff_Compound::CheckMaterials()
-{
-    CGItem* pRecipe = (CGItem*)GetItems(m_pPC).at(0)->dw4;
-    if (!pRecipe)
-        return FALSE;
-    WORD wTypeID;
-    if (!RefTID_Is_3_3_11_3(*((CGObj*)pRecipe)->GetTID(&wTypeID)))
-        return FALSE;
-    int nFound = 0;
-    BOOL bResult = FALSE;
-    for (int nParam = 0; nParam < 4; ++nParam)
-    {
-        std::string strCodeName(CGItem::GetRefParamDesc(nParam, (CGObj*)pRecipe));
-        if (strCodeName.empty())
-            return FALSE;
-        if (!FindRefItem(strCodeName))
-        {
-            BSAssertFail();
-            return FALSE;
-        }
-        DWORD dwCount = GetItemParam(pRecipe, nParam);
-        for (size_t i = 1; i < GetItems(m_pPC).size(); ++i)
-        {
-            CGItem* pItem = (CGItem*)GetItems(m_pPC)[i]->dw4;
-            if (!pItem)
-                return FALSE;
-            if (StrEqualNoCase(strCodeName.c_str(), pItem->GetCodeName()))
-            {
-                if (dwCount <= GetItems(m_pPC).at(i)->dw8)
-                {
-                    ++nFound;
-                    break;
-                }
-            }
-        }
-        bResult = TRUE;
-    }
-    if (nFound != 4)
-        return FALSE;
-    return bResult;
-}
-
-// A material without a matching item keeps slot 0 and is deleted from there.
-BOOL CMakeStuff_Compound::ConsumeMaterials()
-{
-    DWORD dwResult = 0;
-    DWORD adwCount[4] = { 0 };
-    DWORD adwSlot[4] = { 0 };
-    CGItem* pRecipe = (CGItem*)GetItems(m_pPC).at(0)->dw4;
-    if (!pRecipe)
-        return FALSE;
-    for (int nParam = 0; nParam < 4; ++nParam)
-    {
-        std::string strCodeName(CGItem::GetRefParamDesc(nParam, (CGObj*)pRecipe));
-        if (strCodeName.empty())
-            return FALSE;
-        if (!FindRefItem(strCodeName))
-        {
-            BSAssertFail();
-            return FALSE;
-        }
-        DWORD dwCount = GetItemParam(pRecipe, nParam);
-        adwCount[nParam] = dwCount;
-        size_t i;
-        for (i = 1; ; ++i)
-        {
-            if (i >= GetItems(m_pPC).size())
-                break;
-            CGItem* pItem = (CGItem*)GetItems(m_pPC)[i]->dw4;
-            if (!pItem)
-            {
-                BSAssertFail();
-                return FALSE;
-            }
-            if (StrEqualNoCase(strCodeName.c_str(), pItem->GetCodeName()))
-                break;
-        }
-        if (i >= GetItems(m_pPC).size())
-            continue;
-        adwSlot[nParam] = GetItems(m_pPC).at(i)->dwSlot;
-        // The last argument 1: only a test of the delete.
-        m_pPC->DelItem_EXT(0, (BYTE)adwSlot[nParam], dwCount, (DWORD)&dwResult, 4, 1);
-        if ((WORD)dwResult != 1)
-        {
-            BSAssertFail();
-            return FALSE;
-        }
-    }
-    for (int k = 0; k < 4; ++k)
-    {
-        m_pPC->DelItem_EXT(0, (BYTE)adwSlot[k], adwCount[k], (DWORD)&dwResult, 4, 0);
-        if ((WORD)dwResult != 1)
-        {
-            BSAssertFail();
-            return FALSE;
-        }
-    }
-    m_pPC->DelItem_EXT(0, (BYTE)GetItems(m_pPC).at(0)->dwSlot, 1, (DWORD)&dwResult, 4, 0);
-    if ((WORD)dwResult == 1)
-        return TRUE;
-    BSAssertFail();
-    return FALSE;
-}
-
-BOOL CMakeStuff_Compound::CreateResult()
-{
-    CGItem* pRecipe = (CGItem*)GetItems(m_pPC).at(0)->dw4;
-    if (!pRecipe)
-        return FALSE;
-    const RefObjItem* pRecipeRef = GetRefItem(pRecipe);
-    std::string strCodeName(pRecipeRef ? pRecipeRef->Params[4].Desc.c_str() : NULL);
-    if (strCodeName.empty())
-        return FALSE;
-    const RefObjItem* pRef = FindRefItem(strCodeName);
-    if (!pRef)
-    {
-        BSAssertFail();
-        return FALSE;
-    }
-    DWORD dwResult = 0;
-    // The original pushes a DWORD whose low byte only is set.
-    BYTE byParam = 0;
-    if (InstanceItem_IsTypeID(pRef->TypeID, 3, 11, 1) ||
-        InstanceItem_IsTypeID(pRef->TypeID, 3, 11, 2))
-        byParam = PickParamByte(pRef);
-    BYTE bySlot = m_pPC->m_Inventory.FindFirstEmptySlot(13);
-    m_pPC->AddItem_EXT(0, strCodeName.c_str(), 1, &dwResult, 0, 0, 0, 0, 0, 1, byParam, 0);
-    if ((WORD)dwResult != ADD_ITEM_DONE && (WORD)dwResult != ADD_ITEM_DONE_2)
-    {
-        BSAssertFail();
-        return FALSE;
-    }
-    CGItem* pItem = m_pPC->GetInventoryItem(bySlot);
-    if (!Util_StrCmpNoCase(pItem->GetCodeName(), strCodeName.c_str()))
-    {
-        DWORD dwRefObjID = pRecipe->GetRefObjID();
-        GetSingleton_CLogBuilder()->LogItem(m_pPC, NULL, LOG_ITEM_COMPOUND, bySlot, 0xFF,
-                                            dwRefObjID, 0, NULL, NULL, 0);
-    }
-    if (ConsumeMaterials())
-        return TRUE;
-    BSAssertFail();
-    return FALSE;
-}
-
-WORD CMakeStuff_Compound::Execute()
-{
-    if (!CheckMaterials())
-        return MAKESTUFF_ERR_MATERIAL;
-    if (!HasEmptySlot())
-        return MAKESTUFF_ERR_INVENTORY_FULL;
-    if (!CreateResult())
-        return 2;
-    --GetItems(m_pPC).at(0)->dw8;
-    CMsg* pMsg = m_pPC->AllocMsgForPeer(MSG_MAKESTUFF_ACK);
-    DWORD dwCount = 1;
-    BYTE bySlot = (BYTE)GetItems(m_pPC).at(0)->dwSlot;
-    BYTE byOp = 2;
-    BYTE byResult = 1;
-    pMsg->WriteBytes(&byResult, 1);
-    pMsg->WriteBytes(&byOp, 1);
-    pMsg->WriteBytes(&bySlot, 1);
-    pMsg->WriteBytes(&dwCount, 4);
-    m_pPC->SendMsgToPeer(pMsg);
-    return 1;
-}
+#include "SR_GameServer/CraftPlan.inl"
 
 // The first item must be a recipe, the others materials.
 WORD CMakeStuff_Compound::CheckItem(CGItem* pItem, int nIndex, BYTE bySlot)
 {
+    if (!pItem || !pItem->GetRecord() || !pItem->GetRecord()->m_pRefObj ||
+        bySlot >= m_pPC->m_Inventory.m_nSize || m_pPC->GetInventoryItem(bySlot)!=pItem)
+        return 2;
     WORD wTypeID;
     const WORD* pwTypeID = ((CGObj*)pItem)->GetTID(&wTypeID);
     if (nIndex)
@@ -685,7 +519,8 @@ BYTE CMakeStuff::PickParamByte(const RefObjItem* pRef)
         if (by)
             vecBytes.push_back(by);
     }
-    // BUG(GS-811): a Params[1] of 0 divides by zero.
+    if (vecBytes.empty())
+        return 0;
     size_t nPick = rand() % vecBytes.size();
     return vecBytes.at(nPick);
 }

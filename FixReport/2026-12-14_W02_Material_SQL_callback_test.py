@@ -27,7 +27,7 @@ int SQLGetData(Rows*r,int col,int,void*p,int n,int*size){
     else *(__int64*)p=col==2?80:180;
     return 0;
 }
-enum {MAKESTUFF_KIND_RESOLVE_MATERIAL=1,CHAR_STATE_MAKESTUFF=15,
+enum {MAKESTUFF_KIND_RESOLVE_MATERIAL=1,MAKESTUFF_KIND_COMPOUND=2,MSG_RESOLVE_EQUIP_ACK=0xB157,CHAR_STATE_MAKESTUFF=15,
       MSG_MAKESTUFF_STEP_ERR=0x3156,MSG_MAKESTUFF_ACK=0xB155};
 struct PC_MAKESTUFF_STATE {
     DWORD by01,dw02,dw06,dw0A,dw0E;
@@ -37,10 +37,10 @@ struct PC_MAKESTUFF_STATE {
 struct CMsg {void WriteBytes(BYTE*,int){}};
 struct CGObjPC {
     PC_MAKESTUFF_STATE m_MakeStuff;
-    int errors,disconnects,acks,release;
+    int errors,disconnects,acks,release,last;
     void SetCharacterState(int,int){}
     void Disconnect(int){++disconnects;}
-    void SendError(int,int){++errors;}
+    void SendError(int op,int){last=op;++errors;}
     CMsg* AllocMsgForPeer(int){static CMsg m;return &m;}
     void SendMsgToPeer(CMsg*){++acks;}
     DWORD GetGameID(){return 2;}
@@ -52,9 +52,10 @@ struct Job {
     MaterialSQL::Plan plan;
     bool done,committed,allow;
     DWORD actor,game,jid,m_dwID,step,source;
+    BYTE kind;
     int published;
     Job():done(false),committed(false),allow(true),actor(1),game(2),jid(3),
-        m_dwID(8),step(0),source(15),published(0){
+        m_dwID(8),step(0),source(15),kind(1),published(0){
         ZeroMemory(&pc,sizeof(pc));
         pc.m_MakeStuff.by01=1;pc.m_MakeStuff.dw02=MATERIAL_PENDING;
         pc.m_MakeStuff.dw06=8;pc.m_MakeStuff.dw0A=2;
@@ -81,7 +82,16 @@ int main(){
     { Job j;j.committed=true;j.allow=false;j.OnComplete();CHECK(pc.disconnects==1 && !pc.acks); }
     { Job j;j.committed=true;pc.m_MakeStuff.dw02=MATERIAL_CANCEL;j.OnComplete();CHECK(j.published==1 && pc.acks==1 && !pc.m_MakeStuff.dw02); }
     { Job j;j.committed=true;j.step=1;j.OnComplete();CHECK(j.published==1 && !pc.m_MakeStuff.dw02); }
-    puts("PASS 12 result, ownership and replay scenarios");
+    const BYTE kinds[]={MAKESTUFF_KIND_COMPOUND,MATERIAL_EQUIP};
+    for (size_t i=0;i<ARRAYSIZE(kinds);++i) {
+      const BYTE k=kinds[i];
+      { Job j;j.kind=k;pc.m_MakeStuff.by01=k;pc.m_MakeStuff.dw0A=1;
+        j.committed=true;j.OnComplete();j.OnComplete();CHECK(j.published==1 && pc.release==1 && !pc.m_MakeStuff.dw02); }
+      { Job j;j.kind=k;pc.m_MakeStuff.by01=k;j.OnComplete();j.OnComplete();
+        CHECK(pc.errors==1 && pc.last==(k==MAKESTUFF_KIND_COMPOUND?MSG_MAKESTUFF_ACK:MSG_RESOLVE_EQUIP_ACK) && !j.published); }
+      { Job j;j.kind=k;j.committed=true;j.OnComplete();CHECK(!j.published && pc.disconnects==1); }
+    }
+    puts("PASS 18 result, ownership and replay scenarios");
 }
 """
 for key, text, start, stop in [

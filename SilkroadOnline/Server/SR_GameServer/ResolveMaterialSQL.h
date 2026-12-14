@@ -14,7 +14,18 @@ namespace MaterialSQL
     };
     typedef std::vector<Change> Plan;
 
-    inline bool Build(DWORD actor, const Plan& plan, std::string& sql)
+    // Equipment Data is durability, not the single inventory unit consumed.
+    struct Craft
+    {
+        int equipment, durability, plus, magic;
+        BYTE options[256];
+        Craft() : equipment(-1), durability(0), plus(0), magic(0)
+        {
+            ZeroMemory(options,sizeof(options));
+        }
+    };
+
+    inline bool Build(DWORD actor, const Plan& plan, std::string& sql, const Craft* craft=NULL)
     {
         if (!actor || plan.empty())
             return false;
@@ -37,6 +48,9 @@ namespace MaterialSQL
                 ((c.id==0)!=(c.before==0)))
                 return false;
             seen[c.slot]=true;
+            bool equip=craft && craft->equipment==c.slot;
+            if (equip && (!c.id || c.before!=1 || c.after))
+                return false;
             if (!c.id)
             {
                 if (FAILED(StringCchPrintfA(buf,1024,
@@ -50,10 +64,22 @@ namespace MaterialSQL
                 "JOIN dbo._Items i WITH(UPDLOCK,HOLDLOCK) ON i.ID64=v.ItemID "
                 "WHERE v.CharID=@actor AND v.Slot=%d AND v.ItemID=%I64d AND i.Serial64=%I64d "
                 "AND i.RefItemID=%d AND i.Data=%d) RAISERROR(''Material source changed'',16,1); ",
-                c.slot,c.id,c.serial,c.ref,c.before)))
+                c.slot,c.id,c.serial,c.ref,equip ? craft->durability : c.before)))
                 return false;
             sql += buf;
+            if (equip)
+            {
+                if (FAILED(StringCchPrintfA(buf,1024,
+                    "IF NOT EXISTS(SELECT 1 FROM dbo._Items WHERE ID64=%I64d AND OptLevel=%d "
+                    "AND MagParamNum=%d) RAISERROR(''Equipment changed'',16,1); ",
+                    c.id,craft->plus,craft->magic)))
+                    return false;
+                sql+=buf;
+            }
         }
+        if (craft && craft->equipment!=-1 &&
+            (craft->equipment<13 || craft->equipment>=255 || !seen[craft->equipment]))
+            return false;
         for (Plan::const_iterator it=plan.begin(); it!=plan.end(); ++it)
         {
             const Change& c=*it;
@@ -89,6 +115,15 @@ namespace MaterialSQL
             if (FAILED(hr))
                 return false;
             sql += buf;
+            if (!c.id && craft && craft->options[c.slot])
+            {
+                if (FAILED(StringCchPrintfA(buf,1024,
+                    "UPDATE dbo._Items SET OptLevel=%u WHERE ID64=@id AND Serial64=@sn AND RefItemID=%d; "
+                    "IF @@ROWCOUNT<>1 RAISERROR(''Material option failed'',16,1); ",
+                    (unsigned)craft->options[c.slot],c.ref)))
+                    return false;
+                sql+=buf;
+            }
             sql += "IF @@TRANCOUNT<>1 OR XACT_STATE()<>1 RAISERROR(''Material transaction lost'',16,1); ";
         }
         sql += "COMMIT TRANSACTION; END TRY BEGIN CATCH "
