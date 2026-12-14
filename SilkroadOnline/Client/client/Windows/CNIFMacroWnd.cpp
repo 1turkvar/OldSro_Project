@@ -27,6 +27,7 @@
 #include "CNIFNormalTile.h"
 #include "CNIFCheckBox.h"
 #include "CNIFComboBox.h"
+#include "CNIFEdit.h"
 #include "CNIFSpinButtonCtrl.h"
 #include "CNIFSliderCtrl.h"
 #include "CNIFDragableArea.h"
@@ -96,7 +97,8 @@ namespace
            POTION_FRAME, SKILL_FRAME, LEARNED_FRAME, ORDER_FRAME, HUNT_TILE, HUNT_FRAME };
 
     enum { HUNT_GENERAL=600, HUNT_MAP, MAP_HERE, MAP_CLEAR, MAP_MINUS, MAP_PLUS, MAP_SHAPE, MAP_UNDO,
-           MAP_VIEW, MAP_CHASE_TITLE, MAP_CHASE, MAP_INFO, MAP_LAST=MAP_INFO+5 };
+           MAP_VIEW, MAP_CHASE_TITLE, MAP_CHASE, MAP_INFO, MAP_NAME_LABEL=MAP_INFO+4,
+           MAP_NAME, MAP_STORE, MAP_LIST_LABEL, MAP_LIST, MAP_LOAD, MAP_ERASE, MAP_LAST=MAP_ERASE };
     // Fixed-width local profile. Never serialize NavPlace pointers or change the wire profile.
     struct HuntMapRecord
     {
@@ -1364,6 +1366,8 @@ void CNIFMacroWnd::OnPetFilter()
 BEGIN_MSGMAP(CNIFMacroWnd, CNIFMainFrame)
     MSGMAP_ENTRY(0x1,0x0,MENU_FILTER_SWITCH,MENU_FILTER_OPTIONS,MSGSIG_V,CNIFMacroWnd::OnPetFilter)
     MSGMAP_ENTRY(0x1, 0x0, HUNT_GENERAL, MAP_UNDO, MSGSIG_V, CNIFMacroWnd::OnHuntMapAction)
+    MSGMAP_ENTRY(0x1, 0x0, MAP_STORE, MAP_STORE, MSGSIG_V, CNIFMacroWnd::OnAreaAction)
+    MSGMAP_ENTRY(0x1, 0x0, MAP_LOAD, MAP_ERASE, MSGSIG_V, CNIFMacroWnd::OnAreaAction)
     MSGMAP_ENTRY(0x1, 0x0, POTION_TAB, PET_TAB, MSGSIG_V, CNIFMacroWnd::OnPotionTab)
     MSGMAP_ENTRY(0x2, 0x806C, POTION_SLIDER, POTION_SLIDER+1, MSGSIG_V_MESSAGE_HWND, CNIFMacroWnd::OnPotionThreshold)
     MSGMAP_ENTRY(0x2, 0x806C, PET_SLIDER, PET_SLIDER+1, MSGSIG_V_MESSAGE_HWND, CNIFMacroWnd::OnPotionThreshold)
@@ -1388,6 +1392,10 @@ CNIFMacroWnd::CNIFMacroWnd()
       m_hasLayout(false), m_showMenu(false)
 {
     m_chase=NULL;
+    m_areaList=NULL;
+    m_areaName=NULL;
+    m_areaCount=m_areaConfirm=0;
+    m_areaConfirmAt=0;
     m_mapPage=false;
     m_usePolygon=false;
     ZeroMemory(&m_draftPolygon,sizeof(m_draftPolygon));
@@ -1852,9 +1860,27 @@ char CNIFMacroWnd::OnCreate(int nParam)
                     !CreateButton(this,MAP_MINUS,x+width-88,y+181,40,L"-") ||
                     !CreateButton(this,MAP_PLUS,x+width-42,y+181,40,L"+"))
                     return 0;
-                for (int line=0;line<6;++line)
+                RECT editBox={x+254,y+119,211,22};
+                RECT listBox={x+254,y+149,211,22};
+                m_areaName=static_cast<CNIFEdit*>(CGWnd::CreateWnd(this,&g_CNIFEditRuntimeClass,&editBox,MAP_NAME,0));
+                m_areaList=CreateHuntCombo(this,MAP_LIST,listBox);
+                if (!m_areaName || !m_areaName->m_hEdit || !m_areaList ||
+                    !CreateLabel(this,MAP_NAME_LABEL,x+177,y+121,75,L"Alan ad\u0131") ||
+                    !CreateLabel(this,MAP_LIST_LABEL,x+177,y+151,75,L"Alanlar") ||
+                    !CreateButton(this,MAP_STORE,x+470,y+118,138,L"Listeye kaydet") ||
+                    !CreateButton(this,MAP_LOAD,x+470,y+148,77,L"Y\u00fckle") ||
+                    !CreateButton(this,MAP_ERASE,x+552,y+148,56,L"Sil"))
+                    return 0;
+                SetDefaultFont(m_areaName);
+                m_areaName->m_bConsumeMouse=TRUE;
+                m_areaName->m_dwPreOverlayColor=0xEF10161E;
+                m_areaName->m_nMaxLength=HUNT_AREA_NAME_LENGTH;
+                m_areaName->AddEditStyle(CNIFEdit::EDIT_STYLE_PASTE);
+                m_areaName->SetText(L"");
+                m_areaList->SetMaxVisibleItems(5);
+                for (int line=0;line<4;++line)
                 {
-                    CNIFStatic* info=CreateLabel(this,MAP_INFO+line,x+182,y+44+line*22,width-185,L"");
+                    CNIFStatic* info=CreateLabel(this,MAP_INFO+line,x+182,y+43+line*18,width-185,L"");
                     if (!info) return 0;
                     info->SetLayoutValue1(0);
                 }
@@ -2438,6 +2464,9 @@ void CNIFMacroWnd::CloseHuntLists()
     CloseComboList(m_filter);
     CloseComboList(m_search);
     CloseComboList(m_chase);
+    CloseComboList(m_areaList);
+    ReleaseAreaFocus();
+    m_areaConfirm=0;
     for (int i=0;i<MODE_COUNT;++i)
         CloseComboList(m_huntModes[i]);
 }
@@ -2483,6 +2512,8 @@ void CNIFMacroWnd::LoadHuntSettings()
         return;
     m_huntOwner=owner;
     m_huntOwnerName=name;
+    if (m_areaName) m_areaName->SetText(L"");
+    RefreshAreaList(-1);
     m_energyAttempted=false;
     ZeroMemory(&m_savedHunt,sizeof(m_savedHunt));
     m_savedHunt.range=DEFAULT_RANGE_TENS;
@@ -2556,10 +2587,161 @@ bool CNIFMacroWnd::SavePreferences() const
     return WritePrivateProfileStructW(L"Hunt map v3",m_huntOwnerName.c_str(),&saved,sizeof(saved),path)!=FALSE;
 }
 
+void CNIFMacroWnd::RefreshAreaList(int selected)
+{
+    if (!m_areaList) return;
+    CloseComboList(m_areaList);
+    m_areaList->ClearItems();
+    m_areaList->SetSelection(-1);
+    m_areaConfirm=0;
+    m_areaCount=0;
+    int index=-1;
+    wchar_t path[MAX_PATH];
+    if (!m_huntOwnerName.empty() && MacroProfilePath(path,_countof(path),false,L"MacroHunt.ini"))
+    {
+        for (int i=0;i<HUNT_AREA_LIMIT;++i)
+        {
+            NamedHuntArea area;
+            if (HuntAreaLibrary::Read(path,m_huntOwnerName.c_str(),i,area)!=HuntAreaLibrary::VALID) continue;
+            if (i==selected) index=m_areaCount;
+            m_areaSlots[m_areaCount++]=i;
+            wchar_t label[64];
+            swprintf_s(label,_countof(label),L"%s  [%u]",area.name,unsigned(area.region));
+            m_areaList->AppendItem(label);
+        }
+    }
+    if (m_areaCount)
+        m_areaList->SetSelection(index>=0 ? index : 0);
+    else
+        m_areaList->m_pLabel->SetText(L"Kay\u0131tl\u0131 alan yok");
+}
+
+void CNIFMacroWnd::ReleaseAreaFocus()
+{
+    if (!m_areaName) return;
+    if (m_areaName->m_hEdit && ::GetFocus()==m_areaName->m_hEdit)
+        ::SetFocus(::GetParent(m_areaName->m_hEdit));
+    if (CGWnd::GetFocusWindow()==m_areaName) SetFocusWindow();
+}
+
+void CNIFMacroWnd::OnAreaAction()
+{
+    const int id=GetMessageSenderControlId();
+    if (!m_areaList || !m_areaName || !m_mapPage || m_showMenu || m_nPage!=PAGE_HUNTING ||
+        m_huntEnabled || !g_pLocalPlayer || !m_huntOwner || m_huntOwner!=g_pLocalPlayer->m_dwGID ||
+        m_huntOwnerName.empty() || m_huntOwnerName!=g_pLocalPlayer->GetCharName()) return;
+    ReleaseAreaFocus();
+    CloseComboList(m_areaList);
+    if (m_pending>=0 || !m_synced)
+    {
+        SetMacroStatus(PAGE_HUNTING,L"Sunucu yan\u0131t\u0131n\u0131 bekleyin.");
+        return;
+    }
+    wchar_t path[MAX_PATH];
+    if (!MacroProfilePath(path,_countof(path),id==MAP_STORE,L"MacroHunt.ini"))
+    {
+        SetMacroStatus(PAGE_HUNTING,L"Alan kay\u0131t dosyas\u0131na eri\u015filemedi.");
+        return;
+    }
+    const wchar_t* owner=m_huntOwnerName.c_str();
+    const int previous=m_areaConfirm;
+    m_areaConfirm=0;
+    const int index=m_areaList->GetSelection();
+    int slot=index>=0 && index<m_areaCount ? m_areaSlots[index] : -1;
+    NamedHuntArea entry;
+    int confirm=0;
+    if (id==MAP_STORE)
+    {
+        if (!m_usePolygon || !m_draftPolygon.Valid())
+        {
+            SetMacroStatus(PAGE_HUNTING,L"\u00d6nce 3-32 k\u00f6\u015feli ge\u00e7erli bir \u00e7okgen \u00e7izin.");
+            return;
+        }
+        if (!entry.Encode(m_areaName->GetText(),m_draftPolygon))
+        {
+            SetMacroStatus(PAGE_HUNTING,L"1-24 karakterlik bir alan ad\u0131 girin.");
+            return;
+        }
+        slot=-1;
+        for (int i=0;i<HUNT_AREA_LIMIT;++i)
+        {
+            NamedHuntArea other;
+            const int state=HuntAreaLibrary::Read(path,owner,i,other);
+            if (state==HuntAreaLibrary::EMPTY && slot<0) slot=i;
+            if (state==HuntAreaLibrary::VALID && CompareStringW(LOCALE_USER_DEFAULT,NORM_IGNORECASE,
+                entry.name,-1,other.name,-1)==CSTR_EQUAL)
+            {
+                slot=i;
+                if (memcmp(&entry,&other,sizeof(entry))) confirm=i+1;
+                break;
+            }
+        }
+        if (slot<0)
+        {
+            SetMacroStatus(PAGE_HUNTING,L"32 alan dolu. Yeni kay\u0131t i\u00e7in bir alan silin.");
+            return;
+        }
+    }
+    else
+    {
+        HuntPolygon shape;
+        if (slot<0 || HuntAreaLibrary::Read(path,owner,slot,entry)!=HuntAreaLibrary::VALID || !entry.Decode(shape))
+        {
+            RefreshAreaList(-1);
+            SetMacroStatus(PAGE_HUNTING,L"Listeden ge\u00e7erli bir alan se\u00e7in.");
+            return;
+        }
+        if (id==MAP_LOAD)
+        {
+            if (shape.region!=g_pLocalPlayer->m_wRegionId)
+            {
+                SetMacroStatus(PAGE_HUNTING,L"Alan ba\u015fka b\u00f6lgede. Listede g\u00f6sterilen b\u00f6lgeye gidin.");
+                return;
+            }
+            m_usePolygon=true;
+            m_draftPolygon=shape;
+            m_areaName->SetText(entry.name);
+            RefreshMapMode();
+            SetMacroStatus(PAGE_HUNTING,L"Alan y\u00fcklendi. Ava uygulamak i\u00e7in alttaki Kaydet'e bas\u0131n.");
+            return;
+        }
+        confirm=-(slot+1);
+    }
+    const DWORD now=GetTickCount();
+    if (confirm && (previous!=confirm || now-m_areaConfirmAt>5000 ||
+        memcmp(&m_areaConfirmData,&entry,sizeof(entry))))
+    {
+        m_areaConfirm=confirm;
+        m_areaConfirmAt=now;
+        m_areaConfirmData=entry;
+        wchar_t prompt[128];
+        swprintf_s(prompt,_countof(prompt),confirm>0 ?
+            L"[%s] \u00fczerine yazmak i\u00e7in 5 saniye i\u00e7inde tekrar Listeye kaydet'e bas\u0131n." :
+            L"[%s] kayd\u0131n\u0131 silmek i\u00e7in 5 saniye i\u00e7inde tekrar Sil'e bas\u0131n.",entry.name);
+        SetMacroStatus(PAGE_HUNTING,prompt);
+        return;
+    }
+    if (!HuntAreaLibrary::Write(path,owner,slot,id==MAP_STORE ? &entry : NULL))
+    {
+        SetMacroStatus(PAGE_HUNTING,L"Alan kayd\u0131 diskte do\u011frulanamad\u0131.");
+        return;
+    }
+    RefreshAreaList(id==MAP_STORE ? slot : -1);
+    m_areaName->SetText(id==MAP_STORE ? entry.name : L"");
+    SetMacroStatus(PAGE_HUNTING,id==MAP_STORE ?
+        L"Listeye kaydedildi. Ava uygulamak i\u00e7in alttaki Kaydet'e bas\u0131n." :
+        L"Kay\u0131t listeden silindi. Haritadaki alan korunuyor.");
+}
+
 void CNIFMacroWnd::RefreshMapMode()
 {
     if (!m_chase) return;
     const bool polygon=m_huntEnabled ? m_activePreferences.usePolygon : m_usePolygon;
+    if (m_mapPage && !m_showMenu && m_nPage==PAGE_HUNTING)
+        static_cast<CNIFStatic*>(GetChildById(GUIDE_TEXT))->SetText(m_huntEnabled ?
+            L"Alan listesini kullanmak veya haritay\u0131 d\u00fczenlemek i\u00e7in av\u0131 durdurun." :
+            polygon ? L"K\u00f6\u015felere s\u0131rayla t\u0131klay\u0131n. Sar\u0131 alan ge\u00e7erli, k\u0131rm\u0131z\u0131 alan ge\u00e7ersizdir." :
+            L"Merkez se\u00e7in veya listeden bir \u00e7okgen y\u00fckleyin. Kaydet ile ava uygulay\u0131n.");
     static_cast<CNIFButton*>(GetChildById(MAP_SHAPE))->SetText(polygon ? L"Daireye d\u00f6n" : L"\u00c7okgen \u00e7iz");
     static_cast<CNIFButton*>(GetChildById(MAP_HERE))->SetText(polygon ? L"Buraya k\u00f6\u015fe ekle" : L"Konumumu se\u00e7");
     static_cast<CNIFButton*>(GetChildById(MAP_CLEAR))->SetText(polygon ? L"K\u00f6\u015feleri sil" : L"Merkezi sil");
@@ -2572,6 +2754,8 @@ void CNIFMacroWnd::RefreshMapMode()
 void CNIFMacroWnd::OnHuntMapAction()
 {
     const int id=GetMessageSenderControlId();
+    m_areaConfirm=0;
+    ReleaseAreaFocus();
     CNIFHuntMap* map=static_cast<CNIFHuntMap*>(GetChildById(MAP_VIEW));
     if (!map || m_showMenu || m_nPage!=PAGE_HUNTING)
         return;
@@ -2613,6 +2797,8 @@ void CNIFMacroWnd::MarkHuntPoint(WORD region,float x,float z)
 {
     if (!m_mapPage || m_huntEnabled || !g_pLocalPlayer || m_huntOwner!=g_pLocalPlayer->m_dwGID)
         return;
+    m_areaConfirm=0;
+    ReleaseAreaFocus();
     if (m_usePolygon)
     {
         // Corners describe a boundary and need not be walkable. Movement still checks NavMesh.
@@ -2670,7 +2856,7 @@ void CNIFMacroWnd::UpdateHuntMap()
         map->mobs[map->count].x=mob->m_vLocalPos.x;
         map->mobs[map->count++].z=mob->m_vLocalPos.z;
     }
-    wchar_t lines[6][128]={0};
+    wchar_t lines[4][128]={0};
     if (field)
         swprintf_s(lines[0],128,L"Konum     X %d    Y %d     |     B\u00f6lge %u",MapX(region,p.x),MapY(region,p.z),unsigned(region));
     else
@@ -2688,9 +2874,6 @@ void CNIFMacroWnd::UpdateHuntMap()
         wcscpy_s(lines[2],128,L"Merkez ba\u015fka b\u00f6lgede. Yeni bir nokta se\u00e7in.");
     swprintf_s(lines[3],128,L"%dx    |    %u canavar    |    %s",map->zoom,map->count,
         map->m_currentPrimaryTexture ? L"K\u0131rm\u0131z\u0131: canavar" : L"Harita dokusu yok");
-    wcscpy_s(lines[4],128,L"Sar\u0131: av alan\u0131     Mavi: karakter ve takip mesafesi");
-    wcscpy_s(lines[5],128,m_huntEnabled ? L"Merkezi de\u011fi\u015ftirmek i\u00e7in av\u0131 durdurun." :
-        L"Haritaya t\u0131klay\u0131n veya konumunuzu se\u00e7ip kaydedin.");
     if (polygon)
     {
         swprintf_s(lines[1],128,L"\u00c7okgen    %u / 32 k\u00f6\u015fe     |     %s",shape.count,
@@ -2698,11 +2881,8 @@ void CNIFMacroWnd::UpdateHuntMap()
         wcscpy_s(lines[2],128,shape.count && shape.region!=region ? L"\u00c7okgen ba\u015fka b\u00f6lgede." :
             !map->validArea ? L"En az 3 k\u00f6\u015fe ekleyin. Kenarlar kesi\u015fmemeli." :
             shape.Contains(p.x,p.z) ? L"Av alan\u0131 i\u00e7indesiniz." : L"Av alan\u0131 d\u0131\u015f\u0131ndas\u0131n\u0131z.");
-        wcscpy_s(lines[4],128,L"Sar\u0131: ge\u00e7erli alan    K\u0131rm\u0131z\u0131: ge\u00e7ersiz alan");
-        wcscpy_s(lines[5],128,m_huntEnabled ? L"D\u00fczenlemek i\u00e7in av\u0131 durdurun." :
-            L"S\u0131rayla k\u00f6\u015felere t\u0131klay\u0131n. Son kenar otomatik kapan\u0131r.");
     }
-    for (int i=0;i<6;++i)
+    for (int i=0;i<4;++i)
         static_cast<CNIFStatic*>(GetChildById(MAP_INFO+i))->SetText(lines[i]);
 }
 
@@ -2961,6 +3141,16 @@ void CNIFMacroWnd::RefreshActionControls()
         for (int id=HUNT_CARD;id<=HUNT_CARD_TITLE+1;++id)
             GetChildById(id)->SetVisible(editHunt);
         m_chase->m_pArrowButton->SetEnabled(!m_huntEnabled);
+        if (!showMap || m_huntEnabled)
+        {
+            ReleaseAreaFocus();
+            CloseComboList(m_areaList);
+            m_areaConfirm=0;
+        }
+        m_areaList->m_pArrowButton->SetEnabled(!m_huntEnabled);
+        m_areaName->SetVisible(showMap && !m_huntEnabled);
+        if (showMap && m_huntEnabled)
+            for (int id=MAP_NAME_LABEL;id<=MAP_ERASE;++id) GetChildById(id)->SetVisible(0);
         GetChildById(MAP_HERE)->SetEnabled(!m_huntEnabled);
         GetChildById(MAP_CLEAR)->SetEnabled(!m_huntEnabled);
         Skin(static_cast<CNIFButton*>(GetChildById(HUNT_GENERAL)),LString(m_mapPage ?
@@ -2972,8 +3162,9 @@ void CNIFMacroWnd::RefreshActionControls()
         if (huntPage)
         {
             m_pDescription->SetText(m_mapPage ? L"Av merkezi ve takip mesafesi" : L"Otomatik av ayarlar\u0131");
-            static_cast<CNIFStatic*>(GetChildById(GUIDE_TEXT))->SetText(
-                L"Harita sayfas\u0131ndan bir merkez se\u00e7in veya av\u0131 bulundu\u011funuz yerde ba\u015flat\u0131n.");
+            if (!m_mapPage)
+                static_cast<CNIFStatic*>(GetChildById(GUIDE_TEXT))->SetText(
+                    L"Harita sayfas\u0131ndan bir merkez se\u00e7in veya av\u0131 bulundu\u011funuz yerde ba\u015flat\u0131n.");
         }
     }
     if (m_filter && m_search)

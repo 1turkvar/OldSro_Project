@@ -3,12 +3,14 @@
 #include "CNIFMainFrame.h"
 #include "AutoPotion.h"
 #include "HuntNavigation.h"
+#include "HuntAreaLibrary.h"
 #include "../../../../Common/SroMacro.h"
 class CMsgStreamBuffer;
 
 class CNIFButton;
 class CNIFCheckBox;
 class CNIFComboBox;
+class CNIFEdit;
 class CNIFSpinButtonCtrl;
 class CNIFSliderCtrl;
 
@@ -43,6 +45,7 @@ public:
     void RefreshFilterSwitch();
     void OnSavePage();
     void OnHuntMapAction();
+    void OnAreaAction();
     void MarkHuntPoint(WORD region,float x,float z);
     void UpdateHuntMap();
     void OnCancelPage();
@@ -176,6 +179,14 @@ private:
     void RefreshMapMode();
     HuntPoint m_draftPoint;
     CNIFComboBox* m_chase;
+    CNIFComboBox* m_areaList;
+    CNIFEdit* m_areaName;
+    int m_areaSlots[HUNT_AREA_LIMIT];
+    int m_areaCount, m_areaConfirm;
+    DWORD m_areaConfirmAt;
+    NamedHuntArea m_areaConfirmData;
+    void RefreshAreaList(int selected);
+    void ReleaseAreaFocus();
     bool m_mapPage;
     CNIFComboBox* m_filter;
     CNIFComboBox* m_search;
