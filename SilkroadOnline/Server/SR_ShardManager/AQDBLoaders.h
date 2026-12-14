@@ -58,7 +58,7 @@ BOOL AQ_DB_GetGuildGold(__int64* pGold, int nGuildID);
 int AQ_DB_GetCharIDByName(const std::string& strName);
 int AQ_DB_GetGuildIDByName(const std::string& strName);
 int AQ_DB_GetJIDByCharName(const std::string& strName);
-int AQ_DB_GetEngagedCOSID(const std::string& strName);
+int AQ_DB_GetEngagedCOSID(const std::string& strName, int requestedID = 0);
 
 // 0x485310: the slot rows of the owner into pSlots, then the _Items rows of those slots
 // (joined in slot order) into pItems.

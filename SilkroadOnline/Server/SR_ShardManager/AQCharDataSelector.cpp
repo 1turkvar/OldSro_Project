@@ -92,6 +92,7 @@ bool AQ_CharDataSelector::Execute()
     case 2:
     case 3:
     case 4:
+    case 10:
     case 7:
     case 11:
     case 14:
@@ -104,7 +105,6 @@ bool AQ_CharDataSelector::Execute()
     case 8:
         return QueryGuild();
     case 9:
-    case 10:
         return QueryPetDetail();
     case 12:
         return QueryTrainingCamp();

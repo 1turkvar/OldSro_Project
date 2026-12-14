@@ -89,9 +89,24 @@ int AQ_DB_GetJIDByCharName(const std::string& strName)
     return GetIDByName(strName, "{?=CALL _GETJID_BY_CHARNAME ('%s')}");
 }
 
-int AQ_DB_GetEngagedCOSID(const std::string& strName)
+int AQ_DB_GetEngagedCOSID(const std::string& strName, int requestedID)
 {
-    return GetIDByName(strName, "{?=CALL _GETENGAGEDCOSID ('%s')}");
+    if (requestedID < 0 || strName.empty() || strName.size() > 64 ||
+        strName.find('\0') != std::string::npos)
+        return 0;
+    std::string name;
+    for (size_t i = 0; i < strName.size(); ++i)
+    {
+        name += strName[i];
+        if (strName[i] == 39)
+            name += strName[i];
+    }
+    if (!requestedID)
+        return GetIDByName(name, "{?=CALL dbo._GetEngagedCOSID ('%s')}");
+    char format[128];
+    if (StringCchPrintfA(format, 128, "{?=CALL dbo._GetEngagedCOSID ('%%s',%d)}", requestedID) != S_OK)
+        return 0;
+    return GetIDByName(name, format);
 }
 
 BYTE AQ_DB_SelectItems(__int64 qwOwnerID, int nOwnerType, CDBRecordList* pSlots,
@@ -178,7 +193,7 @@ BYTE AQ_DB_SelectItems(__int64 qwOwnerID, int nOwnerType, CDBRecordList* pSlots,
             break;
         case AQ_ITEMS_COS:
             hr = StringCchPrintfA(szQuery, 0xC00,
-                "SELECT IT.* FROM _InvCOS INV JOIN _ITEMS IT WITH (NOLOCK) ON INV.ItemID=IT.ID64 "
+                "SELECT IT.* FROM _InvCOS INV JOIN _ITEMS IT ON INV.ItemID=IT.ID64 "
                 "\t\t\t\t\t\t\t\t\t\t\t\t\t\t  WHERE INV.COSID=%I64d AND INV.ItemID<>0 ORDER BY "
                 "INV.Slot ASC", qwOwnerID);
             break;

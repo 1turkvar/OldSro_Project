@@ -196,9 +196,15 @@ bool AQ_CharDataSelector::QueryItems()
         nOwnerID = AQ_DB_GetCharIDByName(m_strName);
         break;
     case 4:
+    case 10:
         nOwnerType = AQ_ITEMS_COS;
         pSlotTable = GetTable(SHARD_TABLE_INV_COS);
-        nOwnerID = AQ_DB_GetEngagedCOSID(m_strName);
+        if (!pSlotTable || (byTarget == 10 && (int)m_dwTargetID <= 0))
+        {
+            m_byResult = AQ_RESULT_NOT_FOUND;
+            return false;
+        }
+        nOwnerID = AQ_DB_GetEngagedCOSID(m_strName, byTarget == 10 ? (int)m_dwTargetID : 0);
         break;
     case 7:
         nOwnerType = AQ_ITEMS_CHEST;
@@ -246,6 +252,9 @@ bool AQ_CharDataSelector::QueryItems()
         }
         byResult = AQ_DB_SelectItems((unsigned int)nOwnerID, nOwnerType, &listSlots, &listItems);
     }
+    if (byResult == 1 && nOwnerType == AQ_ITEMS_COS &&
+        AQ_DB_GetEngagedCOSID(m_strName, byTarget == 10 ? (int)m_dwTargetID : 0) != nOwnerID)
+        byResult = AQ_RESULT_NOT_FOUND;
     m_byResult = byResult;
     // The item query can fail after slots were loaded. Never wrap the wire count.
     if (byResult != 1 || listItems.size() > 0xFF)
@@ -1034,208 +1043,48 @@ bool AQ_CharDataSelector::QueryTrainingCamp()
 }
 
 // -------------------------------------------------------------------------------------------
-// Pets (targets 9 and 10)
-
-enum
-{
-    SHARD_TABLE_CHAR_COS = 7,
-};
-
-BOOL AQ_CharDataSelector::LoadPetItem(CDBRecordList* pItems, CDBRecordList* pCOS, WORD* pwCount)
-{
-    size_t nOldCount = pCOS->size();
-    CDBRecordList listRow;
-    CDBTable* pCOSTable = GetTable(SHARD_TABLE_CHAR_COS);
-    if (!pCOSTable)
-    {
-        BSAssertFail();
-        // BUG(SM-353): the pet list is freed through the missing (NULL) table.
-        CDBObjectList_DetachAndClear(pCOS, NULL);
-        return FALSE;
-    }
-
-    char szClause[0xC00];
-    for (CDBRecordList::iterator it = pItems->begin(); it != pItems->end(); ++it)
-    {
-        CInstanceItem* pItem = (CInstanceItem*)*it;
-        pItem->ResolveRefObj();
-        RefObjCommonRow* pRef = pItem->m_pRefObj;
-        if (!pRef)
-            BSAssertFail();
-        // Pet summon items (item 3/2/1) carry the COS ID in Data.
-        if (!RefTypeID_Is(pRef->TypeID, 0, 3, 2, 1) || !pItem->Data)
-            continue;
-        if (StringCchPrintfA(szClause, 0xC00, "WHERE ID = %d", pItem->Data) != S_OK)
-        {
-            BSAssertFail();
-            CDBObjectList_DetachAndClear(pCOS, pCOSTable);
-            return FALSE;
-        }
-        if (!pCOSTable->SelectWhere(szClause, 4, &listRow, 0))
-        {
-            BSAssertFail();
-            CDBObjectList_DetachAndClear(pCOS, pCOSTable);
-            CDBObjectList_DetachAndClear(&listRow, pCOSTable);
-            return FALSE;
-        }
-        if (listRow.size() != 1)
-            BSAssertFail();
-        if (!listRow.size())
-        {
-            CDBObjectList_DetachAndClear(pCOS, pCOSTable);
-            CDBObjectList_DetachAndClear(&listRow, pCOSTable);
-            return FALSE;
-        }
-        pCOS->push_back(listRow.front());
-        listRow.clear();
-    }
-    *pwCount = (WORD)(pCOS->size() - nOldCount);
-    return TRUE;
-}
-
+// Pet summary (target 9). Targets 4 and 10 share QueryItems.
 bool AQ_CharDataSelector::QueryPetDetail()
 {
-    int nCharID = AQ_DB_GetCharIDByName(m_strName);
-    int nJID = nCharID ? AQ_DB_GetJIDByCharName(m_strName) : 0;
-    if (!nJID)
+    const int nCharID = AQ_DB_GetCharIDByName(m_strName);
+    if (nCharID <= 0 || !AQ_DB_GetJIDByCharName(m_strName))
     {
         m_byResult = AQ_RESULT_NOT_FOUND;
         return false;
     }
-
-    CMassiveMsg* pMsg;
-    BYTE byOK = 1;
-    if (m_byQueryTarget == 10)
+    CDBTable* pCOSTable = GetTable(7);
+    if (!pCOSTable)
+        return false;
+    CDBRecordList listCOS;
+    WORD counts[3] = { 0, 0, 0 };
+    for (int source = 0; source < 3; ++source)
     {
-        // The items in the inventory of the pet m_dwTargetID.
-        int nCOSID = (int)m_dwTargetID;
-        CDBTable* pSlotTable = GetTable(SHARD_TABLE_INV_COS);
-        if (!pSlotTable)
-            BSAssertFail();
-        char szQuery[0xC00];
-        StringCchPrintfA(szQuery, 0xC00,
-                "SELECT SLOT FROM _INVCOS WHERE COSID=%d AND ItemID<>0 AND ItemID IS NOT NULL "
-                "ORDER BY Slot ASC",
-                nCOSID);
-        std::string strSlotQuery(szQuery);
-        CDBRecordList listSlots;
-        if (!pSlotTable->SelectCustom(strSlotQuery, 4, &listSlots, 0))
+        char sql[512];
+        if (StringCchPrintfA(sql, 512,
+                "SELECT c.* FROM dbo._CharCOS c JOIN dbo._CharacterCOS(%d) s ON s.COSID=c.ID "
+                "WHERE s.SourceKind=%d ORDER BY s.SortSlot,c.ID DESC", nCharID, source) != S_OK)
         {
-            LogPrintf(0x1000000, "Pet Detail Information Inventory ItemSlot Query Failed!!");
-            CDBObjectList_DetachAndClear(&listSlots, pSlotTable);
+            CDBObjectList_DetachAndClear(&listCOS, pCOSTable);
             return false;
         }
-        CDBRecordList listItems;
-        CDBTable* pItemTable = GetTable(SHARD_TABLE_ITEMS);
-        if (!pItemTable)
-            BSAssertFail();
-        if (listSlots.size())
+        CDBRecordList rows;
+        std::string query(sql);
+        if (!pCOSTable->SelectCustom(query, 4, &rows, 0) || rows.size() > 0xFFFF)
         {
-            StringCchPrintfA(szQuery, 0xC00,
-                    "SELECT IT.* FROM _InvCOS INV JOIN _ITEMS IT ON INV.ItemID=IT.ID64 "
-                    "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\tWHERE INV.COSID=%d AND INV.ItemID IS NOT NULL "
-                    "AND INV.ItemID<>0 ORDER BY INV.Slot ASC",
-                    nCOSID);
-            std::string strItemQuery(szQuery);
-            if (!pItemTable->SelectCustom(strItemQuery, 1, &listItems, 0))
-            {
-                LogPrintf(0x1000000, "Pet Detail Information Item Query Failed!!");
-                CDBObjectList_DetachAndClear(&listSlots, pSlotTable);
-                if (listItems.size())
-                    CDBObjectList_DetachAndClear(&listItems, pItemTable);
-                return false;
-            }
+            CDBObjectList_DetachAndClear(&rows, pCOSTable);
+            CDBObjectList_DetachAndClear(&listCOS, pCOSTable);
+            return false;
         }
-        pMsg = m_pResponse;
-        pMsg->Write(&byOK, 1);
-        pMsg->Write(&m_byQueryTarget, 1);
-        BYTE byCount = (BYTE)listItems.size();
-        m_pResponse->Write(&byCount, 1);
-        AQ_CharDataSelector_WriteItemList(&listItems, m_pResponse, &listSlots);
-        CDBObjectList_DetachAndClear(&listSlots, pSlotTable);
-        CDBObjectList_DetachAndClear(&listItems, pItemTable);
-        return true;
+        counts[source] = (WORD)rows.size();
+        listCOS.insert(listCOS.end(), rows.begin(), rows.end());
+        rows.clear();
     }
-    if (m_byQueryTarget != 9)
-        return true;
-
-    // The latest pet of the character, then the pets of the summon items in its inventory and
-    // in the storage of the account.
-    // BUG(SM-352): when an item query fails, the pet records (and, for the storage query, the
-    // inventory items) are never returned to their tables.
-    CDBTable* pCOSTable = GetTable(SHARD_TABLE_CHAR_COS);
-    if (!pCOSTable)
-    {
-        BSAssertFail();
-        return false;
-    }
-    CDBRecordList listCOS;
-    char szQuery[0xC00];
-    StringCchPrintfA(szQuery, 0xC00,
-            "SELECT TOP 1 * FROM _CHARCOS WHERE OWNERCHARID = %d ORDER BY ID DESC", nCharID);
-    std::string strQuery(szQuery);
-    if (!pCOSTable->SelectCustom(strQuery, 4, &listCOS, 0))
-    {
-        CDBObjectList_DetachAndClear(&listCOS, pCOSTable);
-        return false;
-    }
-    if (listCOS.size() > 1)
-        BSAssertFail();
-    WORD wCOSCount = (WORD)listCOS.size();
-    WORD wInventoryCount = 0;
-    WORD wChestCount = 0;
-
-    CDBRecordList listInventory;
-    CDBRecordList listChest;
-    CDBTable* pItemTable = GetTable(SHARD_TABLE_ITEMS);
-    if (StringCchPrintfA(szQuery, 0xC00,
-            "SELECT IT.* FROM _Inventory INV JOIN _ITEMS IT ON INV.ItemID=IT.ID64 "
-            "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\tWHERE INV.CharID=%d AND INV.ItemID<>0 ORDER BY "
-            "INV.Slot ASC",
-            nCharID) != S_OK)
-    {
-        BSAssertFail();
-        return false;
-    }
-    strQuery = szQuery;
-    if (!pItemTable->SelectCustom(strQuery, 4, &listInventory, 0))
-    {
-        if (listInventory.size())
-            CDBObjectList_DetachAndClear(&listInventory, pItemTable);
-        return false;
-    }
-    if (StringCchPrintfA(szQuery, 0xC00,
-            "SELECT IT.* FROM _Chest C JOIN _ITEMS IT ON C.ItemID=IT.ID64 "
-            "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\tWHERE C.UserJID=%d AND C.ItemID IS NOT NULL AND "
-            "C.ItemID<>0 ORDER BY C.Slot ASC",
-            nJID) != S_OK)
-    {
-        BSAssertFail();
-        return false;
-    }
-    strQuery = szQuery;
-    if (!pItemTable->SelectCustom(strQuery, 4, &listChest, 0))
-    {
-        if (listChest.size())
-            CDBObjectList_DetachAndClear(&listChest, pItemTable);
-        return false;
-    }
-    if (!LoadPetItem(&listInventory, &listCOS, &wInventoryCount) ||
-        !LoadPetItem(&listChest, &listCOS, &wChestCount))
-    {
-        CDBObjectList_DetachAndClear(&listCOS, pCOSTable);
-        CDBObjectList_DetachAndClear(&listInventory, pItemTable);
-        CDBObjectList_DetachAndClear(&listChest, pItemTable);
-        return false;
-    }
-
-    pMsg = m_pResponse;
+    CMassiveMsg* pMsg = m_pResponse;
+    BYTE byOK = 1;
     pMsg->Write(&byOK, 1);
     pMsg->Write(&m_byQueryTarget, 1);
-    pMsg = m_pResponse;
-    pMsg->Write(&wCOSCount, 2);
-    pMsg->Write(&wInventoryCount, 2);
-    pMsg->Write(&wChestCount, 2);
+    for (int group = 0; group < 3; ++group)
+        pMsg->Write(&counts[group], 2);
     // Per pet {ID, RefCharID, name, state, level, experience, HGP, rent end time}.
     std::string strRentEnd;
     for (CDBRecordList::iterator it = listCOS.begin(); it != listCOS.end(); ++it)
@@ -1255,7 +1104,5 @@ bool AQ_CharDataSelector::QueryPetDetail()
         pMsg->WriteString(strRentEnd.c_str());
     }
     CDBObjectList_DetachAndClear(&listCOS, pCOSTable);
-    CDBObjectList_DetachAndClear(&listInventory, pItemTable);
-    CDBObjectList_DetachAndClear(&listChest, pItemTable);
     return true;
 }

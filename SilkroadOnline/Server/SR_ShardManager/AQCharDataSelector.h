@@ -19,12 +19,12 @@ public:
     void BuildDescription();
 
     bool QueryCharInfo();               // 0x469c50, target 1
-    bool QueryItems();                  // 0x46a010, targets 2, 3, 4, 7, 11, 14, 16
+    bool QueryItems();                  // 0x46a010, targets 2, 3, 4, 7, 10, 11, 14, 16
     bool QuerySkills();                 // 0x46a5c0, target 6
     bool QueryGuild();                  // 0x46b830, target 8
     bool QueryTrainingCamp();           // 0x46ba20, target 12
     bool QueryQuests();                 // 0x46be50, target 5
-    bool QueryPetDetail();              // 0x46c180, targets 9, 10
+    bool QueryPetDetail();              // 0x46c180, target 9
     bool QueryItemDetail();             // 0x46cce0, target 18
     bool QueryItemExtra();              // 0x46ce40, target 20
     bool QueryCollectionBook();         // 0x46d0a0, target 21
@@ -34,10 +34,6 @@ public:
     // 0x46cfa0: the _RentItemInfo rows (table 0x34) of the item serial: 2 for serial 0, 7 when
     // the select fails (list freed), 1 otherwise.
     BYTE LoadByItemDBID(CDBRecordList* pList);
-    // 0x46c930 (no this in the original): appends the _CharCOS row of every pet summon item
-    // of pItems to pCOS; the number added in *pwCount. FALSE (pCOS freed) when a row is missing
-    // or a select fails.
-    static BOOL LoadPetItem(CDBRecordList* pItems, CDBRecordList* pCOS, WORD* pwCount);
 
 public:
     BYTE                m_byQueryTarget;    // +50
