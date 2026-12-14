@@ -1,5 +1,6 @@
 #include "../../GoriExchange.h"
 #include "SR_GameServer/GObjPC.h"
+#include "SR_GameServer/MakeStuff.h"
 #include "SR_GameServer/WorldContextController.h"
 
 #include <string>
@@ -8511,6 +8512,11 @@ void CGObjPC::OnCmd(CMsg* pMsg)
     case 0x7155:
         if (pMsg->ReadForwardOnly<BYTE>() == 1)
         {
+            if (MaterialPending(m_MakeStuff))
+            {
+                m_MakeStuff.dw02 = MATERIAL_CANCEL;
+                break;
+            }
             DWORD dwValue = ((DWORD)(WORD)m_MakeStuff.dw0A << 16) | (WORD)m_MakeStuff.dw0E;
             GetSingleton_CLogBuilder()->LogItem(this, NULL, 0x8B, 0xFF, 0xFF, dwValue, 0, NULL,
                                                 NULL, 0);

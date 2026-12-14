@@ -708,15 +708,7 @@ WORD CEnchant_UpperReinforce::BlessItem(DWORD* pdwFlags)
     m_pOption->SetColumn(&InstanceBindingOptionWithItemData::bOptType, (BYTE)2);
     const RefObjItem* pRef = GetRefItem(pStone);
     m_pOption->SetColumn(&InstanceBindingOptionWithItemData::nOptValue, GetRefParam(pRef, 7));
-    // CInstanceItem::AddBindingOption (sub_845FA0) always returns 1: the release below is
-    // never reached.
     pTarget->AddBindingOption(2, m_pOption);
-    const BOOL bAdded = TRUE;
-    if (!bAdded)
-    {
-        ((CDBTable*)pTable)->FreeRecord(m_pOption);
-        return 2;
-    }
     *pdwFlags = 1;
     return 1;
 }
@@ -728,12 +720,18 @@ void CEnchant_UpperReinforce::PostBindOption(DWORD* pdwFlags)
     if (*pdwFlags)
         static_cast<CGItemEquip*>(GetTarget())->UpdateStats(0);
     AQ_BindOptionWithItem* pJob = AQ_BindOptionWithItem::Alloc();
+    if (!pJob)
+    {
+        *pdwFlags = 0x40;
+        return;
+    }
     if (!pJob->Init(m_pPC, BIND_OPTION_KIND_0, m_pOption))
     {
         pJob->ReturnToPool();
         *pdwFlags = 0x40;
+        return;
     }
-    // BUG(GS-794): the job is posted even after it went back to the pool.
+    // The post path handles pool release on queue failure.
     if (!GameDBJob_Post(pJob, 1))
         *pdwFlags = 0x40;
 }

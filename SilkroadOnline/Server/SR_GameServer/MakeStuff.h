@@ -95,6 +95,14 @@ struct MAKESTUFF_RONDO_LOG
 // CMakeStuff_ResolveMaterial (vftable 0xAF6B64, 0x94): a 3-3-11-4 material is resolved into
 // the four materials of its Params[0 .. 3] (Desc the code name, Param the count per item) for
 // rondos (ITEM_ETC_ARCHEMY_RONDO_01, 3-3-11-6): count * (price / 1000 + 1). One item per step.
+// dw06 stores the overlap job ID until the SQL result returns. Only state 1 ticks.
+enum { MATERIAL_PENDING = 2, MATERIAL_CANCEL = 3 };
+inline bool MaterialPending(const PC_MAKESTUFF_STATE& state)
+{
+    return state.by01 == MAKESTUFF_KIND_RESOLVE_MATERIAL &&
+           (state.dw02 == MATERIAL_PENDING || state.dw02 == MATERIAL_CANCEL);
+}
+
 class CMakeStuff_ResolveMaterial : public CMakeStuff
 {
 public:
@@ -114,12 +122,6 @@ public:
     BOOL CheckRondo(DWORD dwNeeded);
     // sub_508950 (__thiscall on the item): the inventory has room for the four materials.
     BOOL HasRoomForMaterials(CGItem* pItem);
-    // sub_508BB0 (__thiscall on the item): the four materials are added (fills m_Log), then the
-    // item stack is deleted.
-    BOOL AddMaterials(CGItem* pItem, DWORD dwSlot);
-    // sub_508F20 (object in ebx): dwNeeded rondos are deleted, stack by stack.
-    BOOL ConsumeRondo(DWORD dwNeeded);
-
     MAKESTUFF_RONDO_LOG m_Log;      // +08
     DWORD               m_dwCount;  // +90 the count of the item being resolved
 };

@@ -1,4 +1,10 @@
 #include <memory>
+#include "SR_GameServer/AsyncQuery_LogWriter.h"
+#include "BSLib/DB/Database.h"
+#include "ServerCommon/ShardDB.h"
+#include "SR_GameServer/InstanceItem.h"
+#include "SR_GameServer/Game.h"
+#include "SR_GameServer/ResolveMaterialSQL.h"
 #include "SR_GameServer/MakeStuff.h"
 
 #include <string>
@@ -197,43 +203,6 @@ BOOL CheckRondoStacks(CGObjPC* pPC, const char* pszCodeName, DWORD dwNeeded)
     return dwHave >= dwNeeded;
 }
 
-// sub_508F20 / sub_50BD30 (after the check): dwNeeded rondos are deleted, stack by stack (an
-// emptied stack forgets its item).
-BOOL DeleteRondo(CGObjPC* pPC, DWORD dwNeeded)
-{
-    DWORD dwResult = 0;
-    MakeStuffStacks& vecRondo = GetRondoStacks(pPC);
-    for (MakeStuffStacks::iterator it = vecRondo.begin(); it != vecRondo.end(); ++it)
-    {
-        DWORD dwCount = it->dw8;
-        if (!dwCount)
-            continue;
-        if (dwNeeded < dwCount)
-        {
-            pPC->DelItem_EXT(0, (BYTE)it->dwSlot, dwNeeded, (DWORD)&dwResult, 4, 0);
-            if ((WORD)dwResult == 1)
-            {
-                it->dw8 -= dwNeeded;
-                return TRUE;
-            }
-            BSAssertFail();
-            return FALSE;
-        }
-        pPC->DelItem_EXT(0, (BYTE)it->dwSlot, dwCount, (DWORD)&dwResult, 4, 0);
-        if ((WORD)dwResult != 1)
-        {
-            BSAssertFail();
-            return FALSE;
-        }
-        dwNeeded -= it->dw8;
-        it->dw4 = 0;
-        it->dw8 = 0;
-        if (!dwNeeded)
-            return TRUE;
-    }
-    return TRUE;
-}
-
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------
@@ -323,7 +292,13 @@ BOOL CMakeStuff_ResolveMaterial::HasEnoughRondo(CGItem* pItem, DWORD* pdwNeeded)
 {
     if (!pItem)
         return FALSE;
-    DWORD dwNeeded = m_dwCount * (pItem->GetRefPrice() / 1000 + 1);
+    const int nPrice = pItem->GetRefPrice();
+    if (nPrice < 0 || !m_dwCount)
+        return FALSE;
+    const unsigned __int64 cost = (unsigned __int64)m_dwCount * (nPrice / 1000 + 1);
+    if (cost > 0xFFFFFFFFu)
+        return FALSE;
+    DWORD dwNeeded = (DWORD)cost;
     *pdwNeeded = dwNeeded;
     DWORD dwHave = 0;
     MakeStuffStacks& vecRondo = GetRondoStacks(m_pPC);
@@ -340,149 +315,122 @@ BOOL CMakeStuff_ResolveMaterial::CheckRondo(DWORD dwNeeded)
     return CheckRondoStacks(m_pPC, RONDO_CODE_NAME, dwNeeded);
 }
 
-// Each material takes count * Params[i].Param: above a full stack it needs that many more
-// slots, below a full stack it fits an existing stack (a free slot less needed); the inventory
-// needs 4 plus the extra stacks.
+// Use the same quantities for capacity checks and for the actual stack writes.
+static BOOL ResolveMaterialCounts(CGItem* pItem, int i, DWORD count, std::string& code,
+                                  DWORD& total, DWORD& limit)
+{
+    const char* name = CGItem::GetRefParamDesc(i, (CGObj*)pItem);
+    if (!name || !*name)
+        return FALSE;
+    code.assign(name);
+    const RefObjItem* ref = FindRefItem(code);
+    if (!ref || ref->MaxStack <= 0 || ref->MaxStack > 0xFFFF)
+        return FALSE;
+    const unsigned __int64 product = (unsigned __int64)count * GetItemParam(pItem, i);
+    if (product > 0xFFFFFFFFu)
+        return FALSE;
+    limit = (DWORD)ref->MaxStack;
+    // AddItem_EXT stores a newly created stack through a signed short.
+    if (limit > 0x7FFF && (product == 0 || product > 0x7FFF))
+        return FALSE;
+    total = (DWORD)product;
+    return TRUE;
+}
+
 BOOL CMakeStuff_ResolveMaterial::HasRoomForMaterials(CGItem* pItem)
 {
     if (!pItem)
         return FALSE;
     DWORD dwOut = 0;
-    BYTE byFree = m_pPC->FindEmptySlotNum(0, (DWORD)&dwOut);
-    BYTE byNeeded = 4;
-    for (int i = 0; ; )
-    {
-        std::string strCodeName(CGItem::GetRefParamDesc(i, (CGObj*)pItem));
-        const RefObjItem* pRef = FindRefItem(strCodeName);
-        if (!pRef)
-        {
-            BSAssertFail();
-            return FALSE;
-        }
-        DWORD dwTotal = m_dwCount * GetItemParam(pItem, i);
-        DWORD dwMaxStack = pRef->MaxStack;
-        if (dwTotal > dwMaxStack)
-        {
-            byNeeded += (BYTE)(dwTotal / dwMaxStack);
-        }
-        else if (dwTotal < dwMaxStack)
-        {
-            if (m_pPC->FindStackSlotByCodeName(strCodeName.c_str(), dwTotal) != 0xFF)
-                ++byFree;
-        }
-        if (++i >= 4)
-            return byFree >= byNeeded;
-    }
-}
-
-// Full stacks first, then the rest (0 for a material without count is still added).
-BOOL CMakeStuff_ResolveMaterial::AddMaterials(CGItem* pItem, DWORD dwSlot)
-{
-    if (!pItem)
-        return FALSE;
-    DWORD dwResult = 0;
-    m_Log.dwRefObjID = pItem->GetRefObjID();
+    DWORD remaining = m_pPC->FindEmptySlotNum(0, (DWORD)&dwOut);
+    BYTE usedSlots[4] = { 0 };
+    DWORD reserved[4] = { 0 };
+    int nUsed = 0;
     for (int i = 0; i < 4; ++i)
     {
-        std::string strCodeName(CGItem::GetRefParamDesc(i, (CGObj*)pItem));
-        if (strCodeName.empty())
+        std::string code;
+        DWORD total, limit;
+        if (!ResolveMaterialCounts(pItem, i, m_dwCount, code, total, limit))
             return FALSE;
-        const RefObjItem* pRef = FindRefItem(strCodeName);
-        if (!pRef)
+        DWORD stacks = total / limit;
+        const DWORD tail = total % limit;
+        // Preserve the legacy single add for a zero quantity.
+        if (tail || !total)
         {
-            BSAssertFail();
-            return FALSE;
-        }
-        DWORD dwTotal = GetItemParam(pItem, i) * m_dwCount;
-        m_Log.adwCount[i] = dwTotal;
-        m_Log.astrName[i].assign(strCodeName.c_str() + 25);
-        DWORD dwMaxStack = pRef->MaxStack;
-        if (dwTotal > dwMaxStack)
-        {
-            for (;;)
+            BYTE slot = m_pPC->FindStackSlotByCodeName(code.c_str(), (int)tail);
+            int j = 0;
+            while (j < nUsed && usedSlots[j] != slot)
+                ++j;
+            if (slot == 0xFF)
+                ++stacks;
+            else
             {
-                m_pPC->AddItem_EXT(0, strCodeName.c_str(), dwMaxStack, &dwResult, 4, 0, 0, 0, 0,
-                                   0, 0, 0);
-                if ((WORD)dwResult != ADD_ITEM_DONE && (WORD)dwResult != ADD_ITEM_DONE_2)
-                {
-                    BSAssertFail();
+                if (j == nUsed)
+                    usedSlots[nUsed++] = slot;
+                CGItem* existing = m_pPC->m_Inventory.GetItem(slot);
+                if (!existing)
                     return FALSE;
-                }
-                dwMaxStack = pRef->MaxStack;
-                dwTotal -= dwMaxStack;
-                if (dwTotal <= dwMaxStack)
-                    break;
+                const DWORD stock = (DWORD)existing->GetStockCount();
+                if (stock > limit || reserved[j] + tail > limit - stock)
+                    ++stacks;
+                else
+                    reserved[j] += tail;
             }
         }
-        m_pPC->AddItem_EXT(0, strCodeName.c_str(), dwTotal, &dwResult, 4, 0, 0, 0, 0, 0, 0, 0);
-        if ((WORD)dwResult != ADD_ITEM_DONE && (WORD)dwResult != ADD_ITEM_DONE_2)
-        {
-            BSAssertFail();
+        if (stacks > remaining)
             return FALSE;
-        }
+        remaining -= stacks;
     }
-    m_pPC->DelItem_EXT(0, dwSlot, m_dwCount, (DWORD)&dwResult, 4, 0);
-    if ((WORD)dwResult == 1)
-        return TRUE;
-    BSAssertFail();
-    return FALSE;
+    return TRUE;
 }
 
-BOOL CMakeStuff_ResolveMaterial::ConsumeRondo(DWORD dwNeeded)
-{
-    if (!CheckRondo(dwNeeded))
-        return FALSE;
-    return DeleteRondo(m_pPC, dwNeeded);
-}
+#include "SR_GameServer/ResolveMaterialJob.inl"
 
-// The first item of the request with a count left is resolved (a 3-3-11-4 into its
-// materials; the rondos are consumed for any item).
+// Post one SQL transaction per resolution step. No inventory writes before commit.
 WORD CMakeStuff_ResolveMaterial::Execute()
 {
-    DWORD dwNeeded = 0;
-    MakeStuffItems& vecItems = GetItems(m_pPC);
-    size_t i;
-    for (i = 0; ; ++i)
-    {
-        if (i >= vecItems.size())
-            return 2;
-        if (vecItems[i]->dw8)
-            break;
-    }
-    CGItem* pItem = (CGItem*)vecItems.at(i)->dw4;
-    DWORD dwSlot = vecItems.at(i)->dwSlot;
-    if (!pItem)
-    {
-        BSAssertFail();
+    PC_MAKESTUFF_STATE& state = m_pPC->m_MakeStuff;
+    if (MaterialPending(state))
         return 2;
-    }
-    m_dwCount = pItem->GetStockCount();
-    if (!HasEnoughRondo(pItem, &dwNeeded))
+    MakeStuffItems& items = GetItems(m_pPC);
+    size_t i = 0;
+    while (i < items.size() && items[i] && !items[i]->dw8)
+        ++i;
+    if (i == items.size() || !items[i])
+        return 2;
+    DWORD slot = items[i]->dwSlot;
+    CGItem* item = m_pPC->GetInventoryItem(slot);
+    if (!item || (DWORD)item != items[i]->dw4 || item->GetStockCount() <= 0 ||
+        (DWORD)item->GetStockCount() != items[i]->dw8)
+        return MAKESTUFF_ERR_ITEM;
+    WORD type;
+    if (!RefTypeID_Is_3_3_11_4(((CGObj*)item)->GetTID(&type)))
+        return MAKESTUFF_ERR_ITEM;
+    m_dwCount = items[i]->dw8;
+    DWORD needed = 0;
+    // Refresh the borrowed pointers after every committed step.
+    if (Prepare() != 1 || !HasEnoughRondo(item, &needed) || !CheckRondo(needed))
         return MAKESTUFF_ERR_RONDO;
-    GetItems(m_pPC).at(i)->dw8 = 0;
-    WORD wTypeID;
-    if (RefTypeID_Is_3_3_11_4(((CGObj*)pItem)->GetTID(&wTypeID)))
-    {
-        if (!HasRoomForMaterials(pItem))
-            return MAKESTUFF_ERR_INVENTORY_FULL;
-        if (!AddMaterials(pItem, dwSlot))
-            return 2;
-    }
-    if (!ConsumeRondo(dwNeeded))
+    if (!HasRoomForMaterials(item))
+        return MAKESTUFF_ERR_INVENTORY_FULL;
+    AQ_ResolveMaterial* job = AQ_ResolveMaterial::Alloc();
+    if (!job)
         return 2;
-    m_Log.dwRondo = dwNeeded;
-    GetSingleton_CLogBuilder()->LogItem(m_pPC, NULL, LOG_ITEM_RESOLVE, 0xFF, 0xFF, m_dwCount, 0,
-                                        (CGItem*)&m_Log, m_Log.astrName, 0);
-    CMsg* pMsg = m_pPC->AllocMsgForPeer(MSG_MAKESTUFF_ACK);
-    DWORD dwCount = m_dwCount;
-    BYTE byResult = 1;
-    BYTE byOp = 2;
-    BYTE bySlot = (BYTE)dwSlot;
-    pMsg->WriteBytes(&byResult, 1);
-    pMsg->WriteBytes(&byOp, 1);
-    pMsg->WriteBytes(&bySlot, 1);
-    pMsg->WriteBytes(&dwCount, 4);
-    m_pPC->SendMsgToPeer(pMsg);
+    if (!job->Init(m_pPC, item, slot, needed, (DWORD)i))
+    {
+        job->ReturnToPool();
+        return 2;
+    }
+    state.by01 = MAKESTUFF_KIND_RESOLVE_MATERIAL;
+    state.dw02 = MATERIAL_PENDING;
+    state.dw06 = job->m_dwID;
+    state.dw0A = (DWORD)items.size();
+    state.dw0E = (DWORD)i;
+    if (!GameDBJob_Post(job, 1))
+    {
+        m_pPC->SetAsyncQueryPending(0);
+        return 2;
+    }
     return 1;
 }
 
@@ -747,6 +695,13 @@ BYTE CMakeStuff::PickParamByte(const RefObjItem* pRef)
 
 void CGObjPC::OnMakeStuffReq(CMsg* pMsg)
 {
+    if (MaterialPending(m_MakeStuff))
+    {
+        if (pMsg->ReadForwardOnly<BYTE>() == 1)
+            m_MakeStuff.dw02 = MATERIAL_CANCEL;
+        pMsg->SkipRemaining();
+        return;
+    }
     if (pMsg->ReadForwardOnly<BYTE>() == 2)
     {
         if (m_MakeStuff.dw02 != 1)
@@ -823,6 +778,11 @@ void CGObjPC::StartMakeStuff(BYTE byKind, CMsg* pMsg)
     wResult = pMakeStuff->Execute();
     if (wResult != 1)
         goto Fail;
+    if (MaterialPending(m_MakeStuff))
+    {
+        FreeMakeStuff(pMakeStuff);
+        return;
+    }
     {
         PC_MAKESTUFF_STATE& state = m_MakeStuff;
         state.by01 = byKind;
@@ -860,6 +820,11 @@ void CGObjPC::ContinueMakeStuff()
     wResult = pMakeStuff->Execute();
     if (wResult != 1)
         goto Fail;
+    if (MaterialPending(m_MakeStuff))
+    {
+        FreeMakeStuff(pMakeStuff);
+        return;
+    }
     {
         BOOL bDone = ++state.dw0E == state.dw0A;
         state.dw06 = 0;

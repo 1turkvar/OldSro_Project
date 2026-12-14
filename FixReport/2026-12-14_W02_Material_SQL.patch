@@ -1,0 +1,912 @@
+diff --git a/SilkroadOnline/Server/SR_GameServer/MakeStuff.cpp b/SilkroadOnline/Server/SR_GameServer/MakeStuff.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/MakeStuff.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/MakeStuff.cpp
+@@ -1,4 +1,10 @@
+ #include <memory>
++#include "SR_GameServer/AsyncQuery_LogWriter.h"
++#include "BSLib/DB/Database.h"
++#include "ServerCommon/ShardDB.h"
++#include "SR_GameServer/InstanceItem.h"
++#include "SR_GameServer/Game.h"
++#include "SR_GameServer/ResolveMaterialSQL.h"
+ #include "SR_GameServer/MakeStuff.h"
+ 
+ #include <string>
+@@ -195,43 +201,6 @@
+         dwHave += dwCount;
+     }
+     return dwHave >= dwNeeded;
+-}
+-
+-// sub_508F20 / sub_50BD30 (after the check): dwNeeded rondos are deleted, stack by stack (an
+-// emptied stack forgets its item).
+-BOOL DeleteRondo(CGObjPC* pPC, DWORD dwNeeded)
+-{
+-    DWORD dwResult = 0;
+-    MakeStuffStacks& vecRondo = GetRondoStacks(pPC);
+-    for (MakeStuffStacks::iterator it = vecRondo.begin(); it != vecRondo.end(); ++it)
+-    {
+-        DWORD dwCount = it->dw8;
+-        if (!dwCount)
+-            continue;
+-        if (dwNeeded < dwCount)
+-        {
+-            pPC->DelItem_EXT(0, (BYTE)it->dwSlot, dwNeeded, (DWORD)&dwResult, 4, 0);
+-            if ((WORD)dwResult == 1)
+-            {
+-                it->dw8 -= dwNeeded;
+-                return TRUE;
+-            }
+-            BSAssertFail();
+-            return FALSE;
+-        }
+-        pPC->DelItem_EXT(0, (BYTE)it->dwSlot, dwCount, (DWORD)&dwResult, 4, 0);
+-        if ((WORD)dwResult != 1)
+-        {
+-            BSAssertFail();
+-            return FALSE;
+-        }
+-        dwNeeded -= it->dw8;
+-        it->dw4 = 0;
+-        it->dw8 = 0;
+-        if (!dwNeeded)
+-            return TRUE;
+-    }
+-    return TRUE;
+ }
+ 
+ }  // namespace
+@@ -415,109 +384,53 @@
+     return TRUE;
+ }
+ 
+-// Full stacks first, then the rest (0 for a material without count is still added).
+-BOOL CMakeStuff_ResolveMaterial::AddMaterials(CGItem* pItem, DWORD dwSlot)
+-{
+-    if (!pItem)
+-        return FALSE;
+-    DWORD dwResult = 0;
+-    m_Log.dwRefObjID = pItem->GetRefObjID();
+-    for (int i = 0; i < 4; ++i)
+-    {
+-        std::string strCodeName;
+-        DWORD dwTotal, dwMaxStack;
+-        if (!ResolveMaterialCounts(pItem, i, m_dwCount, strCodeName, dwTotal, dwMaxStack))
+-            return FALSE;
+-        m_Log.adwCount[i] = dwTotal;
+-        m_Log.astrName[i].assign(strCodeName.c_str() + (strCodeName.size() >= 25 ? 25 : 0));
+-        if (dwTotal > dwMaxStack)
+-        {
+-            for (;;)
+-            {
+-                m_pPC->AddItem_EXT(0, strCodeName.c_str(), dwMaxStack, &dwResult, 4, 0, 0, 0, 0,
+-                                   0, 0, 0);
+-                if ((WORD)dwResult != ADD_ITEM_DONE && (WORD)dwResult != ADD_ITEM_DONE_2)
+-                {
+-                    BSAssertFail();
+-                    return FALSE;
+-                }
+-                dwTotal -= dwMaxStack;
+-                if (dwTotal <= dwMaxStack)
+-                    break;
+-            }
+-        }
+-        m_pPC->AddItem_EXT(0, strCodeName.c_str(), dwTotal, &dwResult, 4, 0, 0, 0, 0, 0, 0, 0);
+-        if ((WORD)dwResult != ADD_ITEM_DONE && (WORD)dwResult != ADD_ITEM_DONE_2)
+-        {
+-            BSAssertFail();
+-            return FALSE;
+-        }
+-    }
+-    m_pPC->DelItem_EXT(0, dwSlot, m_dwCount, (DWORD)&dwResult, 4, 0);
+-    if ((WORD)dwResult == 1)
+-        return TRUE;
+-    BSAssertFail();
+-    return FALSE;
+-}
+-
+-BOOL CMakeStuff_ResolveMaterial::ConsumeRondo(DWORD dwNeeded)
+-{
+-    if (!CheckRondo(dwNeeded))
+-        return FALSE;
+-    return DeleteRondo(m_pPC, dwNeeded);
+-}
+-
+-// The first item of the request with a count left is resolved (a 3-3-11-4 into its
+-// materials; the rondos are consumed for any item).
++#include "SR_GameServer/ResolveMaterialJob.inl"
++
++// Post one SQL transaction per resolution step. No inventory writes before commit.
+ WORD CMakeStuff_ResolveMaterial::Execute()
+ {
+-    DWORD dwNeeded = 0;
+-    MakeStuffItems& vecItems = GetItems(m_pPC);
+-    size_t i;
+-    for (i = 0; ; ++i)
+-    {
+-        if (i >= vecItems.size())
+-            return 2;
+-        if (vecItems[i]->dw8)
+-            break;
+-    }
+-    CGItem* pItem = (CGItem*)vecItems.at(i)->dw4;
+-    DWORD dwSlot = vecItems.at(i)->dwSlot;
+-    if (!pItem)
+-    {
+-        BSAssertFail();
++    PC_MAKESTUFF_STATE& state = m_pPC->m_MakeStuff;
++    if (MaterialPending(state))
+         return 2;
+-    }
+-    m_dwCount = pItem->GetStockCount();
+-    if (!HasEnoughRondo(pItem, &dwNeeded))
++    MakeStuffItems& items = GetItems(m_pPC);
++    size_t i = 0;
++    while (i < items.size() && items[i] && !items[i]->dw8)
++        ++i;
++    if (i == items.size() || !items[i])
++        return 2;
++    DWORD slot = items[i]->dwSlot;
++    CGItem* item = m_pPC->GetInventoryItem(slot);
++    if (!item || (DWORD)item != items[i]->dw4 || item->GetStockCount() <= 0 ||
++        (DWORD)item->GetStockCount() != items[i]->dw8)
++        return MAKESTUFF_ERR_ITEM;
++    WORD type;
++    if (!RefTypeID_Is_3_3_11_4(((CGObj*)item)->GetTID(&type)))
++        return MAKESTUFF_ERR_ITEM;
++    m_dwCount = items[i]->dw8;
++    DWORD needed = 0;
++    // Refresh the borrowed pointers after every committed step.
++    if (Prepare() != 1 || !HasEnoughRondo(item, &needed) || !CheckRondo(needed))
+         return MAKESTUFF_ERR_RONDO;
+-    WORD wTypeID;
+-    const bool resolve = RefTypeID_Is_3_3_11_4(((CGObj*)pItem)->GetTID(&wTypeID)) != 0;
+-    if (resolve && !HasRoomForMaterials(pItem))
++    if (!HasRoomForMaterials(item))
+         return MAKESTUFF_ERR_INVENTORY_FULL;
+-    if (!CheckRondo(dwNeeded))
+-        return MAKESTUFF_ERR_RONDO;
+-    GetItems(m_pPC).at(i)->dw8 = 0;
+-    if (resolve)
+-    {
+-        if (!AddMaterials(pItem, dwSlot))
+-            return 2;
+-    }
+-    if (!ConsumeRondo(dwNeeded))
++    AQ_ResolveMaterial* job = AQ_ResolveMaterial::Alloc();
++    if (!job)
+         return 2;
+-    m_Log.dwRondo = dwNeeded;
+-    GetSingleton_CLogBuilder()->LogItem(m_pPC, NULL, LOG_ITEM_RESOLVE, 0xFF, 0xFF, m_dwCount, 0,
+-                                        (CGItem*)&m_Log, m_Log.astrName, 0);
+-    CMsg* pMsg = m_pPC->AllocMsgForPeer(MSG_MAKESTUFF_ACK);
+-    DWORD dwCount = m_dwCount;
+-    BYTE byResult = 1;
+-    BYTE byOp = 2;
+-    BYTE bySlot = (BYTE)dwSlot;
+-    pMsg->WriteBytes(&byResult, 1);
+-    pMsg->WriteBytes(&byOp, 1);
+-    pMsg->WriteBytes(&bySlot, 1);
+-    pMsg->WriteBytes(&dwCount, 4);
+-    m_pPC->SendMsgToPeer(pMsg);
++    if (!job->Init(m_pPC, item, slot, needed, (DWORD)i))
++    {
++        job->ReturnToPool();
++        return 2;
++    }
++    state.by01 = MAKESTUFF_KIND_RESOLVE_MATERIAL;
++    state.dw02 = MATERIAL_PENDING;
++    state.dw06 = job->m_dwID;
++    state.dw0A = (DWORD)items.size();
++    state.dw0E = (DWORD)i;
++    if (!GameDBJob_Post(job, 1))
++    {
++        m_pPC->SetAsyncQueryPending(0);
++        return 2;
++    }
+     return 1;
+ }
+ 
+@@ -782,6 +695,13 @@
+ 
+ void CGObjPC::OnMakeStuffReq(CMsg* pMsg)
+ {
++    if (MaterialPending(m_MakeStuff))
++    {
++        if (pMsg->ReadForwardOnly<BYTE>() == 1)
++            m_MakeStuff.dw02 = MATERIAL_CANCEL;
++        pMsg->SkipRemaining();
++        return;
++    }
+     if (pMsg->ReadForwardOnly<BYTE>() == 2)
+     {
+         if (m_MakeStuff.dw02 != 1)
+@@ -858,6 +778,11 @@
+     wResult = pMakeStuff->Execute();
+     if (wResult != 1)
+         goto Fail;
++    if (MaterialPending(m_MakeStuff))
++    {
++        FreeMakeStuff(pMakeStuff);
++        return;
++    }
+     {
+         PC_MAKESTUFF_STATE& state = m_MakeStuff;
+         state.by01 = byKind;
+@@ -895,6 +820,11 @@
+     wResult = pMakeStuff->Execute();
+     if (wResult != 1)
+         goto Fail;
++    if (MaterialPending(m_MakeStuff))
++    {
++        FreeMakeStuff(pMakeStuff);
++        return;
++    }
+     {
+         BOOL bDone = ++state.dw0E == state.dw0A;
+         state.dw06 = 0;
+diff --git a/SilkroadOnline/Server/SR_GameServer/MakeStuff.h b/SilkroadOnline/Server/SR_GameServer/MakeStuff.h
+--- a/SilkroadOnline/Server/SR_GameServer/MakeStuff.h
++++ b/SilkroadOnline/Server/SR_GameServer/MakeStuff.h
+@@ -95,6 +95,14 @@
+ // CMakeStuff_ResolveMaterial (vftable 0xAF6B64, 0x94): a 3-3-11-4 material is resolved into
+ // the four materials of its Params[0 .. 3] (Desc the code name, Param the count per item) for
+ // rondos (ITEM_ETC_ARCHEMY_RONDO_01, 3-3-11-6): count * (price / 1000 + 1). One item per step.
++// dw06 stores the overlap job ID until the SQL result returns. Only state 1 ticks.
++enum { MATERIAL_PENDING = 2, MATERIAL_CANCEL = 3 };
++inline bool MaterialPending(const PC_MAKESTUFF_STATE& state)
++{
++    return state.by01 == MAKESTUFF_KIND_RESOLVE_MATERIAL &&
++           (state.dw02 == MATERIAL_PENDING || state.dw02 == MATERIAL_CANCEL);
++}
++
+ class CMakeStuff_ResolveMaterial : public CMakeStuff
+ {
+ public:
+@@ -114,12 +122,6 @@
+     BOOL CheckRondo(DWORD dwNeeded);
+     // sub_508950 (__thiscall on the item): the inventory has room for the four materials.
+     BOOL HasRoomForMaterials(CGItem* pItem);
+-    // sub_508BB0 (__thiscall on the item): the four materials are added (fills m_Log), then the
+-    // item stack is deleted.
+-    BOOL AddMaterials(CGItem* pItem, DWORD dwSlot);
+-    // sub_508F20 (object in ebx): dwNeeded rondos are deleted, stack by stack.
+-    BOOL ConsumeRondo(DWORD dwNeeded);
+-
+     MAKESTUFF_RONDO_LOG m_Log;      // +08
+     DWORD               m_dwCount;  // +90 the count of the item being resolved
+ };
+diff --git a/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp b/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp
+@@ -1,6 +1,7 @@
+ #include "SR_GameServer/ConsignmentMgr.h"
+ #include "../../GoriExchange.h"
+ #include "SR_GameServer/GObjPC.h"
++#include "SR_GameServer/MakeStuff.h"
+ #include "SR_GameServer/WorldContextController.h"
+ 
+ #include <string>
+@@ -8512,6 +8513,11 @@
+     case 0x7155:
+         if (pMsg->ReadForwardOnly<BYTE>() == 1)
+         {
++            if (MaterialPending(m_MakeStuff))
++            {
++                m_MakeStuff.dw02 = MATERIAL_CANCEL;
++                break;
++            }
+             DWORD dwValue = ((DWORD)(WORD)m_MakeStuff.dw0A << 16) | (WORD)m_MakeStuff.dw0E;
+             GetSingleton_CLogBuilder()->LogItem(this, NULL, 0x8B, 0xFF, 0xFF, dwValue, 0, NULL,
+                                                 NULL, 0);
+diff --git a/SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp b/SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp
+@@ -2387,7 +2387,7 @@
+ // job is active (make-stuff block +2 == 1; then the request stays unread).
+ void CGObjPC::OnResolveEquipCheckedReq(CMsg* pMsg)
+ {
+-    if (m_MakeStuff.dw02 != 1)
++    if (!m_MakeStuff.dw02)
+         OnResolveEquipReq(pMsg);
+ }
+ 
+diff --git a/FixReport/2026-12-13_GameServer_W01-W05_test.py b/FixReport/2026-12-13_GameServer_W01-W05_test.py
+--- a/FixReport/2026-12-13_GameServer_W01-W05_test.py
++++ b/FixReport/2026-12-13_GameServer_W01-W05_test.py
+@@ -28,7 +28,7 @@
+     'pool': part(lib/'ChunkAllocator.h', 'template <class T>', '// Same pool'),
+     'counts': func(make, 'static BOOL ResolveMaterialCounts(', material),
+     'room': func(make, 'BOOL CMakeStuff_ResolveMaterial::HasRoomForMaterials(', material),
+-    'add': func(make, 'BOOL CMakeStuff_ResolveMaterial::AddMaterials(', material),
++    'plan': part(gs/'ResolveMaterialJob.inl', 'static bool Snapshot(', 'class AQ_ResolveMaterial'),
+     'cost': func(make, 'BOOL CMakeStuff_ResolveMaterial::HasEnoughRondo(', material),
+     'quest': func('QuestGameServer.cpp', 'int Quest::CGameServer::DelItemsMode2(', 'Quest::CGameServer'),
+     'post': func('Enchant_Reinforce.cpp', 'void CEnchant_UpperReinforce::PostBindOption(', 'CEnchant_UpperReinforce'),
+@@ -36,6 +36,7 @@
+ }
+ code = r"""
+ #include <windows.h>
++#include "ResolveMaterialSQL.h"
+ #include <string>
+ #include <list>
+ #include <deque>
+@@ -82,7 +83,11 @@
+ DWORD values[4]={10,10,10,10},m_dwCount=1;
+ int price=1000,stock=9;
+ const char* names[4]={"a","b","c","d"};
++struct Rec {__int64 ID64;int RefItemID;} record={12,101};
+ struct CGItem:CGObj {
++    Rec* GetRecord(){return &record;}
++    __int64 GetSerial(){return 1234;}
++    const char* GetCodeName(){return "a";}
+     static const char* GetRefParamDesc(int i,CGObj*){return names[i];}
+     DWORD GetRefObjID(){return 42;}
+     int GetRefPrice(){return price;}
+@@ -93,24 +98,24 @@
+ struct Entry {DWORD dw8;};
+ typedef std::vector<Entry> MakeStuffStacks;
+ MakeStuffStacks stacks;
+-enum {ADD_ITEM_DONE=1,ADD_ITEM_DONE_2=2};
+-struct Log {DWORD dwRefObjID,adwCount[4];std::string astrName[4];} m_Log;
+-int freeCount,added,removed,failAt;
+-DWORD amounts[12];
++int freeCount;
+ BYTE merge=0xFF;
+ struct PC {
+-    struct Store {CGItem* GetItem(BYTE){return &item;}} m_Inventory;
++    struct Store {
++        int m_nSize;
++        CGItem* GetItem(int slot){return slot==merge?&item:NULL;}
++    } m_Inventory;
+     DWORD FindEmptySlotNum(int,DWORD){return freeCount;}
+     BYTE FindStackSlotByCodeName(const char*,int){return merge;}
+-    void AddItem_EXT(int,const char*,DWORD count,DWORD*out,int,int,int,int,int,int,int,int){
+-        CHECK(added<12);amounts[added++]=count;*out=(added==failAt?0:1);
+-    }
+-    void DelItem_EXT(int,DWORD,DWORD,DWORD result,int,int){++removed;*(DWORD*)result=1;}
+ } pc,*m_pPC=&pc;
+ MakeStuffStacks& GetRondoStacks(PC*){return stacks;}
+ @counts@
+ @room@
+-@add@
++typedef PC CGObjPC;
++bool StrEqualNoCase(const char*a,const char*b){return !_stricmp(a,b);}
++using MaterialSQL::Plan;
++using MaterialSQL::Change;
++@plan@
+ @cost@
+ void run(){
+     freeCount=4;
+@@ -124,17 +129,24 @@
+         --freeCount; CHECK(!HasRoomForMaterials(&item));
+     }
+     values[0]=20;freeCount=5;
+-    CHECK(HasRoomForMaterials(&item) && AddMaterials(&item,7));
+-    CHECK(added==5 && amounts[0]==10 && amounts[1]==10 && removed==1);
++    CHECK(HasRoomForMaterials(&item));
++    pc.m_Inventory.m_nSize=15;
++    Plan p;
++    CHECK(PlanOutput(&pc,p,"a",101,10,10));
++    CHECK(PlanOutput(&pc,p,"a",101,10,10));
++    CHECK(p.size()==2 && p[0].slot==13 && p[1].slot==14);
++    CHECK(!PlanOutput(&pc,p,"b",102,1,10));
++    p.clear(); merge=13; stock=8;
++    CHECK(PlanOutput(&pc,p,"a",101,1,10));
++    CHECK(PlanOutput(&pc,p,"a",101,1,10));
++    CHECK(p.size()==1 && p[0].id==12 && p[0].before==8 && p[0].after==10 && stock==8);
++    CHECK(PlanOutput(&pc,p,"a",101,1,10) && p.size()==2 && p[1].id==0);
++    merge=0xFF; stock=9;
+     values[0]=21;CHECK(!HasRoomForMaterials(&item));
+     merge=2;CHECK(HasRoomForMaterials(&item));
+     values[1]=1; freeCount=4;CHECK(!HasRoomForMaterials(&item));
+     stock=8;CHECK(HasRoomForMaterials(&item));
+     merge=0xFF;values[1]=10;freeCount=6;
+-    added=removed=0;failAt=2;
+-    CHECK(!AddMaterials(&item,7) && added==2 && removed==0 && asserts==1);
+-    added=failAt=0;values[0]=0;
+-    CHECK(HasRoomForMaterials(&item) && AddMaterials(&item,7) && amounts[0]==0);
+     ref.MaxStack=0;CHECK(!HasRoomForMaterials(&item));
+     ref.MaxStack=-1;CHECK(!HasRoomForMaterials(&item));
+     ref.MaxStack=65536;CHECK(!HasRoomForMaterials(&item));
+@@ -146,7 +158,7 @@
+     DWORD need=0; Entry e={4};stacks.push_back(e);
+     CHECK(HasEnoughRondo(&item,&need) && need==4);
+     m_dwCount=0x80000001u;CHECK(!HasEnoughRondo(&item,&need));
+-    puts("W02 capacity, stack splits, merge, invalid references, costs, early stop OK");
++    puts("W02 capacity, stack splits, merge, invalid references, costs, immutable slot plan OK");
+ }}
+ namespace quest {
+ struct IGObj {} player;
+@@ -234,7 +246,7 @@
+     for label, flags in [('strict', ['/Od', '/RTC1']), ('optimized', ['/O2'])]:
+         print(label, flush=True)
+         subprocess.run(['cl', '/nologo', '/MT', '/EHa', '/GS', '/W4', '/we4150',
+-                        '/we4172', '/we4700', '/we4715', '/we4789', '/we4701',
++                        '/I'+str(gs), '/we4172', '/we4700', '/we4715', '/we4789', '/we4701',
+                         '/DNDEBUG', '/D_SECURE_SCL_THROWS=1',
+                         '/D_CRT_SECURE_CPP_OVERLOAD_STANDARD_NAMES=1',
+                         *flags, 'test.cpp', '/Fe'+label+'.exe'], cwd=tmp, check=True)
+diff --git a/SilkroadOnline/Server/SR_GameServer/ResolveMaterialSQL.h b/SilkroadOnline/Server/SR_GameServer/ResolveMaterialSQL.h
+new file mode 100644
+--- /dev/null
++++ b/SilkroadOnline/Server/SR_GameServer/ResolveMaterialSQL.h
+@@ -0,0 +1,101 @@
++#pragma once
++#include <windows.h>
++#include <string>
++#include <vector>
++#include <strsafe.h>
++
++namespace MaterialSQL
++{
++    // A slot occurs once. Empty -> new, existing -> changed or removed.
++    struct Change
++    {
++        int slot, ref, before, after;
++        __int64 id, serial;
++    };
++    typedef std::vector<Change> Plan;
++
++    inline bool Build(DWORD actor, const Plan& plan, std::string& sql)
++    {
++        if (!actor || plan.empty())
++            return false;
++        bool seen[256] = { false };
++        // EXEC scopes SET options to this batch. No caller transaction may be adopted.
++        sql = "IF @@TRANCOUNT<>0 BEGIN RAISERROR('Busy material connection',16,1); RETURN; END; "
++              "EXEC(N'SET NOCOUNT ON; SET XACT_ABORT ON; "
++              "DECLARE @id bigint,@sn bigint,@rc int,@actor int; "
++              "DECLARE @created table(slot int PRIMARY KEY,id bigint NOT NULL,sn bigint NOT NULL); "
++              "BEGIN TRY BEGIN TRANSACTION; ";
++        char buf[1024];
++        if (FAILED(StringCchPrintfA(buf,1024,"SET @actor=%u; ",actor)))
++            return false;
++        sql += buf;
++        for (Plan::const_iterator it=plan.begin(); it!=plan.end(); ++it)
++        {
++            const Change& c=*it;
++            if (c.slot<13 || c.slot>=255 || seen[c.slot] || c.ref<=0 || c.id<0 ||
++                c.before<0 || c.after<0 || c.after>65535 || c.before==c.after ||
++                ((c.id==0)!=(c.before==0)))
++                return false;
++            seen[c.slot]=true;
++            if (!c.id)
++            {
++                if (FAILED(StringCchPrintfA(buf,1024,
++                    "IF NOT EXISTS(SELECT 1 FROM dbo._Inventory WITH(UPDLOCK,HOLDLOCK) "
++                    "WHERE CharID=@actor AND Slot=%d AND ItemID=0) "
++                    "RAISERROR(''Material destination changed'',16,1); ",c.slot)))
++                    return false;
++            }
++            else if (FAILED(StringCchPrintfA(buf,1024,
++                "IF NOT EXISTS(SELECT 1 FROM dbo._Inventory v WITH(UPDLOCK,HOLDLOCK) "
++                "JOIN dbo._Items i WITH(UPDLOCK,HOLDLOCK) ON i.ID64=v.ItemID "
++                "WHERE v.CharID=@actor AND v.Slot=%d AND v.ItemID=%I64d AND i.Serial64=%I64d "
++                "AND i.RefItemID=%d AND i.Data=%d) RAISERROR(''Material source changed'',16,1); ",
++                c.slot,c.id,c.serial,c.ref,c.before)))
++                return false;
++            sql += buf;
++        }
++        for (Plan::const_iterator it=plan.begin(); it!=plan.end(); ++it)
++        {
++            const Change& c=*it;
++            HRESULT hr;
++            if (!c.id)
++            {
++                hr=StringCchPrintfA(buf,1024,
++                    "SET @id=0; SET @sn=0; EXEC dbo._STRG_ADD_EXPENDABLE_NoTX "
++                    "@id OUTPUT,@sn OUTPUT,14,@actor,%d,%d,%d; "
++                    "IF ISNULL(@id,0)<=0 OR @sn IS NULL OR NOT EXISTS("
++                    "SELECT 1 FROM dbo._Inventory v JOIN dbo._Items i ON i.ID64=v.ItemID "
++                    "WHERE v.CharID=@actor AND v.Slot=%d AND v.ItemID=@id AND i.Serial64=@sn "
++                    "AND i.RefItemID=%d AND i.Data=%d) RAISERROR(''Material add failed'',16,1); "
++                    "INSERT @created VALUES(%d,@id,@sn); ",
++                    c.slot,c.ref,c.after,c.slot,c.ref,c.after,c.slot);
++            }
++            else if (!c.after)
++            {
++                hr=StringCchPrintfA(buf,1024,
++                    "SET @rc=NULL; EXEC @rc=dbo._STRG_DEL_ITEM_NoTX 1,@actor,%d; "
++                    "IF ISNULL(@rc,0)<>1 OR NOT EXISTS(SELECT 1 FROM dbo._Inventory "
++                    "WHERE CharID=@actor AND Slot=%d AND ItemID=0) "
++                    "RAISERROR(''Material delete failed'',16,1); ",c.slot,c.slot);
++            }
++            else
++            {
++                hr=StringCchPrintfA(buf,1024,
++                    "UPDATE dbo._Items SET Data=%d WHERE ID64=%I64d AND Data=%d AND "
++                    "RefItemID=%d AND Serial64=%I64d; IF @@ROWCOUNT<>1 "
++                    "RAISERROR(''Material quantity failed'',16,1); ",
++                    c.after,c.id,c.before,c.ref,c.serial);
++            }
++            if (FAILED(hr))
++                return false;
++            sql += buf;
++            sql += "IF @@TRANCOUNT<>1 OR XACT_STATE()<>1 RAISERROR(''Material transaction lost'',16,1); ";
++        }
++        sql += "COMMIT TRANSACTION; END TRY BEGIN CATCH "
++               "IF XACT_STATE()<>0 ROLLBACK TRANSACTION; "
++               "SELECT -2 AS MaterialSlot,CAST(0 AS bigint) AS NewID,CAST(0 AS bigint) AS NewSN; RETURN; "
++               "END CATCH; SELECT slot AS MaterialSlot,id AS NewID,sn AS NewSN FROM @created "
++               "UNION ALL SELECT -1,0,0 ORDER BY MaterialSlot DESC;');";
++        return true;
++    }
++}
+diff --git a/SilkroadOnline/Server/SR_GameServer/ResolveMaterialJob.inl b/SilkroadOnline/Server/SR_GameServer/ResolveMaterialJob.inl
+new file mode 100644
+--- /dev/null
++++ b/SilkroadOnline/Server/SR_GameServer/ResolveMaterialJob.inl
+@@ -0,0 +1,372 @@
++// Included in MakeStuff.cpp. Only immutable scalar snapshots cross the task boundary.
++namespace
++{
++using MaterialSQL::Change;
++using MaterialSQL::Plan;
++
++static bool Snapshot(CGObjPC* pc,int slot,int after,Change& c)
++{
++    CGItem* item=pc->m_Inventory.GetItem(slot);
++    if (!item || !item->GetRecord() || item->GetRecord()->ID64<=0)
++        return false;
++    c.slot=slot;
++    c.ref=item->GetRecord()->RefItemID;
++    c.id=item->GetRecord()->ID64;
++    c.serial=item->GetSerial();
++    c.before=item->GetStockCount();
++    c.after=after;
++    return c.before>0;
++}
++
++static bool PlanOutput(CGObjPC* pc,Plan& plan,const std::string& code,int ref,int qty,int limit)
++{
++    // Simulate the first fitting stack, including outputs reserved earlier in this step.
++    int empty=-1;
++    for (int slot=13;slot<pc->m_Inventory.m_nSize && slot<255;++slot)
++    {
++        Plan::iterator p=plan.begin();
++        while (p!=plan.end() && p->slot!=slot)
++            ++p;
++        if (p!=plan.end())
++        {
++            if (p->ref==ref && p->after<=limit-qty)
++            {
++                p->after+=qty;
++                return true;
++            }
++            continue;
++        }
++        CGItem* item=pc->m_Inventory.GetItem(slot);
++        if (!item)
++        {
++            if (empty<0)
++                empty=slot;
++        }
++        else if (item->GetRecord() && item->GetRecord()->RefItemID==ref &&
++                 item->GetStockCount()<=limit-qty && StrEqualNoCase(item->GetCodeName(),code.c_str()))
++        {
++            Change c;
++            if (!Snapshot(pc,slot,item->GetStockCount()+qty,c))
++                return false;
++            plan.push_back(c);
++            return true;
++        }
++    }
++    if (empty<0)
++        return false;
++    Change c={empty,ref,0,qty,0,0};
++    plan.push_back(c);
++    return true;
++}
++
++class AQ_ResolveMaterial : public AQ_Base
++{
++    AQ_JOB_PARTS(AQ_ResolveMaterial)
++public:
++    DWORD actor,game,jid,step,source,count;
++    bool attempted,done,committed;
++    MAKESTUFF_RONDO_LOG log;
++    Plan plan;
++    std::string sql;
++
++    virtual void ReleaseId()
++    {
++        plan.clear();
++        sql.clear();
++        COverlapJob::ReleaseId();
++    }
++
++    CGObjPC* Player()
++    {
++        CGObjPC* pc=CGame::FindPCByCharID(actor);
++        return pc && pc->GetGameID()==game && pc->GetJID()==jid ? pc : NULL;
++    }
++
++    virtual void OnPost()
++    {
++        CGObjPC* pc=Player();
++        if (pc)
++            pc->SetAsyncQueryPending(1);
++    }
++
++    virtual void OnUnpost()
++    {
++        CGObjPC* pc=Player();
++        if (pc)
++            pc->SetAsyncQueryPending(0);
++    }
++
++    bool Init(CGObjPC* pc,CGItem* item,DWORD slot,DWORD needed,DWORD index)
++    {
++        InitOwner();
++        actor=pc->GetCharID();
++        game=pc->GetGameID();
++        jid=pc->GetJID();
++        attempted=done=committed=false;
++        step=index;
++        source=slot;
++        count=item->GetStockCount();
++        log.dwRefObjID=item->GetRefObjID();
++        log.dwRondo=needed;
++        plan.clear();
++        for (int i=0;i<4;++i)
++        {
++            DWORD total,limit;
++            std::string code;
++            if (!ResolveMaterialCounts(item,i,count,code,total,limit) || !total)
++                return false;
++            const RefObjItem* ref=FindRefItem(code);
++            if (!ref || ref->ID<=0 || (ref->TypeID & 2) || (ref->TypeID & 0x1C)!=0x0C)
++                return false;
++            log.adwCount[i]=total;
++            log.astrName[i].assign(code.c_str()+(code.size()>=25 ? 25 : 0));
++            while (total)
++            {
++                DWORD qty=total<limit ? total : limit;
++                if (!PlanOutput(pc,plan,code,ref->ID,(int)qty,(int)limit))
++                    return false;
++                total-=qty;
++            }
++        }
++        Change c;
++        if (!Snapshot(pc,slot,0,c))
++            return false;
++        plan.push_back(c);
++        MakeStuffStacks& stacks=GetRondoStacks(pc);
++        for (size_t i=0;i<stacks.size() && needed;++i)
++        {
++            const PC_MAKESTUFF_ENTRY& e=stacks[i];
++            if (!e.dw8)
++                continue;
++            DWORD take=needed<e.dw8 ? needed : e.dw8;
++            if (!Snapshot(pc,e.dwSlot,e.dw8-take,c) || (DWORD)c.before!=e.dw8 ||
++                (DWORD)pc->m_Inventory.GetItem(e.dwSlot)!=e.dw4)
++                return false;
++            plan.push_back(c);
++            needed-=take;
++        }
++        return !needed && MaterialSQL::Build(actor,plan,sql);
++    }
++
++    // Only a complete result set with a terminal marker is authoritative.
++    bool ReadResult(SQLHSTMT stmt)
++    {
++        SQLSMALLINT columns=0;
++        if (!SQL_SUCCEEDED(SQLNumResultCols(stmt,&columns)) || columns!=3)
++            return false;
++        for (;;)
++        {
++            if (SQLFetch(stmt)!=SQL_SUCCESS)
++                return false;
++            SQLINTEGER slot=0,len=0;
++            __int64 id=0,sn=0;
++            if (SQLGetData(stmt,1,SQL_C_SLONG,&slot,sizeof(slot),&len)!=SQL_SUCCESS || len==SQL_NULL_DATA ||
++                SQLGetData(stmt,2,SQL_C_SBIGINT,&id,sizeof(id),&len)!=SQL_SUCCESS || len==SQL_NULL_DATA ||
++                SQLGetData(stmt,3,SQL_C_SBIGINT,&sn,sizeof(sn),&len)!=SQL_SUCCESS || len==SQL_NULL_DATA)
++                return false;
++            if (slot==-1 || slot==-2)
++            {
++                if (SQLFetch(stmt)!=SQL_NO_DATA || SQLMoreResults(stmt)!=SQL_NO_DATA)
++                    return false;
++                if (slot==-2)
++                    return true;
++                for (size_t i=0;i<plan.size();++i)
++                    if (plan[i].id<=0)
++                        return false;
++                committed=true;
++                return true;
++            }
++            size_t i=0;
++            while (i<plan.size() && plan[i].slot!=slot)
++                ++i;
++            if (i==plan.size() || plan[i].id || id<=0)
++                return false;
++            plan[i].id=id;
++            plan[i].serial=sn;
++        }
++    }
++
++    virtual bool Execute()
++    {
++        if (attempted || !g_pShardDB)
++            return false;
++        attempted=true;
++        SQLHSTMT stmt=CDatabase::AllocStmt(g_pShardDB->GetSession(),0);
++        if (!stmt)
++            return false;
++        bool ok=SQL_SUCCEEDED(SQLExecDirect(stmt,(SQLCHAR*)sql.c_str(),SQL_NTS)) && ReadResult(stmt);
++        SQLFreeHandle(SQL_HANDLE_STMT,stmt);
++        return ok;
++    }
++
++    bool Publish(CGObjPC* pc)
++    {
++        PC_MAKESTUFF_STATE& state=pc->m_MakeStuff;
++        if (step>=state.vecOwned.size() || !state.vecOwned[step] ||
++            state.vecOwned[step]->dwSlot!=source || state.vecOwned[step]->dw8!=count)
++            return false;
++        for (size_t i=0;i<plan.size();++i)
++        {
++            const Change& c=plan[i];
++            if (c.slot>=pc->m_Inventory.m_nSize)
++                return false;
++            if (!c.before)
++            {
++                if (pc->m_Inventory.GetItem(c.slot))
++                    return false;
++                continue;
++            }
++            Change now;
++            if (!Snapshot(pc,c.slot,0,now) || now.id!=c.id || now.serial!=c.serial ||
++                now.ref!=c.ref || now.before!=c.before)
++                return false;
++        }
++
++        // Allocate all new objects before changing any inventory slot.
++        CDBTable* table=g_pShardDB->GetTable(4); // SHARDDB_TABLE_ITEMS (GObjPC.cpp)
++        if (!table)
++            return false;
++        std::vector<CGItem*> created(plan.size(),(CGItem*)NULL);
++        GOBJ_POSITION pos;
++        DWORD world=*(DWORD*)pc->GetWorldID(&pos);
++        for (size_t i=0;i<plan.size();++i)
++        {
++            const Change& c=plan[i];
++            if (c.before)
++                continue;
++            CInstanceItem* r=(CInstanceItem*)table->CreateRecord();
++            if (!r)
++                goto Failed;
++            r->InitData();
++            r->ID64=c.id;
++            r->Serial64=c.serial;
++            r->RefItemID=c.ref;
++            r->Data=c.after;
++            r->ResolveRefObj();
++            if (r->m_pRefObj)
++                created[i]=GetSingleton_CGObjFactory()->CreateItem(r,world,0,0,1);
++            if (!created[i])
++            {
++                table->FreeRecord(r);
++                goto Failed;
++            }
++        }
++        for (size_t i=0;i<plan.size();++i)
++        {
++            const Change& c=plan[i];
++            if (created[i])
++            {
++                if (!pc->m_Inventory.SetItem(c.slot,created[i]))
++                {
++                    for (size_t j=0;j<i;++j)
++                        if (created[j])
++                            pc->m_Inventory.PopItem(plan[j].slot);
++                    goto Failed;
++                }
++            }
++        }
++        for (size_t i=0;i<plan.size();++i)
++        {
++            const Change& c=plan[i];
++            STORAGE_UPDATE u;
++            u.m_pPC=u.m_pPC2=pc;
++            u.m_dw30=u.m_dwOwnerID=game;
++            u.m_by08=4;
++            u.m_nItemSerial=c.serial;
++            if (!c.before)
++            {
++                u.m_byOperation=14;
++                u.m_bySlot=(BYTE)c.slot;
++                u.m_wCount=(WORD)c.after;
++                GetSingleton_CLogBuilder()->LogStorageUpdate(&u);
++                pc->SendStorageUpdate(game,&u);
++            }
++            else if (!c.after)
++            {
++                u.m_byOperation=15;
++                u.m_bySrcSlot=(BYTE)c.slot;
++                u.m_wCount=(WORD)c.before;
++                u.m_adwParam[1]=c.ref;
++                pc->m_Inventory.RemoveItemByUpdate(&u,0);
++                pc->SendStorageUpdate(game,&u);
++            }
++            else
++            {
++                pc->m_Inventory.GetItem(c.slot)->SetStockCount(c.after);
++                pc->SendItemChange(NULL,(BYTE)c.slot,8,0,0);
++            }
++        }
++        state.vecOwned[step]->dw8=0;
++        state.vecOwned[step]->dw4=0;
++        GetSingleton_CLogBuilder()->LogItem(pc,NULL,LOG_ITEM_RESOLVE,0xFF,0xFF,count,0,
++                                            (CGItem*)&log,log.astrName,0);
++        CMsg* msg=pc->AllocMsgForPeer(MSG_MAKESTUFF_ACK);
++        if (!msg)
++            return false;
++        BYTE result=1,op=2,slot=(BYTE)source;
++        msg->WriteBytes(&result,1);
++        msg->WriteBytes(&op,1);
++        msg->WriteBytes(&slot,1);
++        msg->WriteBytes(&count,4);
++        pc->SendMsgToPeer(msg);
++        return true;
++Failed:
++        for (size_t i=0;i<created.size();++i)
++            if (created[i])
++                GetSingleton_CGame()->RemoveObject(GObj_Cast(created[i]));
++        return false;
++    }
++
++    bool Finish(bool known)
++    {
++        if (done)
++            return true;
++        done=true;
++        CGObjPC* pc=Player();
++        if (!pc)
++            return true;
++        PC_MAKESTUFF_STATE& state=pc->m_MakeStuff;
++        if (!MaterialPending(state) || state.dw06!=m_dwID)
++        {
++            if (!known || committed)
++                pc->Disconnect(4);
++            return true;
++        }
++        bool cancel=state.dw02==MATERIAL_CANCEL;
++        bool ok=known && committed && Publish(pc);
++        if (!ok || cancel || step+1>=state.dw0A)
++        {
++            state.Reset();
++            pc->SetCharacterState(CHAR_STATE_MAKESTUFF,0);
++        }
++        else
++        {
++            state.dw0E=step+1;
++            state.dw06=0;
++            state.dw02=1;
++        }
++        OnUnpost();
++        if (!known || (committed && !ok))
++        {
++            LogPrintf(0x2000000,"Material reconciliation needed char=%u slot=%u",actor,source);
++            pc->Disconnect(4);
++        }
++        else if (!ok)
++            pc->SendError(step ? MSG_MAKESTUFF_STEP_ERR : MSG_MAKESTUFF_ACK,2);
++        else if (cancel)
++        {
++            CMsg* msg=pc->AllocMsgForPeer(MSG_MAKESTUFF_ACK);
++            if (msg)
++            {
++                BYTE ack[2]={1,1};
++                msg->WriteBytes(ack,2);
++                pc->SendMsgToPeer(msg);
++            }
++        }
++        return true;
++    }
++    virtual bool OnComplete() { return Finish(true); }
++    virtual bool OnFail() { return Finish(false); }
++};
++AQ_JOB_POOL(AQ_ResolveMaterial);
++}

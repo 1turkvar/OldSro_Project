@@ -937,16 +937,18 @@ int Quest::CGameServer::DelItemsMode1(IGObj* pObj, const DWORD* pdwItem, int nIt
 }
 
 int Quest::CGameServer::DelItemsMode2(IGObj* pObj, const DWORD* pdwItem, int nItemCount,
-                                      int* pnCount, int nMode, int* pnOut1, int* pnOut2,
+                                      int* /*pnCount*/, int /*nMode*/, int* pnOut1, int* pnOut2,
                                       BOOL bCheckOnly)
 {
     *pnOut1 = 0;
     *pnOut2 = 0;
+    enum { MAX_MODE2_ITEMS = 10 };
+    if (nItemCount < 0 || nItemCount > MAX_MODE2_ITEMS || (nItemCount && !pdwItem))
+        return 0;
     if (!nItemCount)
         return 1;
     int nMin = 1000;
-    int anRemoved[10];
-    memset(anRemoved, 0, sizeof(anRemoved));
+    int anRemoved[MAX_MODE2_ITEMS] = { 0 };
     // The result of slot 140 goes to the stack slot of pObj.
     DWORD dwResult = (DWORD)(DWORD_PTR)pObj;
     for (int i = 0; i < nItemCount; ++i)
@@ -961,7 +963,6 @@ int Quest::CGameServer::DelItemsMode2(IGObj* pObj, const DWORD* pdwItem, int nIt
             int nSlot = InquireItem(pObj, pdwItem[i], 0, -1);
             if (!DelItem(pObj, nSlot, nStack, &dwResult, 1))
                 return 0;
-            // BUG(GS-1152): more than 10 items write past the array on the stack.
             anRemoved[i] += nStack;
             nRemoved += nStack;
             nHave -= nStack;

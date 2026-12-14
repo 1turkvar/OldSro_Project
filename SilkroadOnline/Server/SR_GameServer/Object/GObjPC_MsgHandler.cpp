@@ -2385,7 +2385,7 @@ void CGObjPC::OnMemoListReq(CMsg* /*pMsg*/)
 // job is active (make-stuff block +2 == 1; then the request stays unread).
 void CGObjPC::OnResolveEquipCheckedReq(CMsg* pMsg)
 {
-    if (m_MakeStuff.dw02 != 1)
+    if (!m_MakeStuff.dw02)
         OnResolveEquipReq(pMsg);
 }
 

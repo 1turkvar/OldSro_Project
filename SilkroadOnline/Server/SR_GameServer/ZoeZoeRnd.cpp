@@ -3628,15 +3628,21 @@ void SkillAttack_HitTargets(CGObjChar* pCaster, BYTE* pTargetBlock, BYTE* pParam
         // by the caster's parameter 56.
         if (!SkillData_Ptr(pSkill, SKILLPTR_ck))
         {
-            pHit->byBlockRate = (BYTE)(int)pTargetObj->GetParam(10);
+            // Truncate each contribution as before, but narrow only after scaling.
+            double dBlockRate = (double)(int)pTargetObj->GetParam(10);
             if (SkillData_Ptr(pSkill, SKILLPTR_att))
             {
-                pHit->byBlockRate += (BYTE)(int)GetSingleton_CFormulae()->GetAttackTypeRate(
+                dBlockRate += (double)(int)GetSingleton_CFormulae()->GetAttackTypeRate(
                     *(const BYTE*)SkillData_Ptr(pSkill, SKILLPTR_att), pTarget);
             }
-            double dBlockRate = (double)pHit->byBlockRate;
-            pHit->byBlockRate =
-                (BYTE)(int)(dBlockRate / (pCasterObj->GetParam(56) / 100.0 + 1.0));
+            const double divisor = pCasterObj->GetParam(56) / 100.0 + 1.0;
+            if (divisor > 0.0 && dBlockRate > 0.0)
+            {
+                const double scaled = dBlockRate / divisor;
+                pHit->byBlockRate = (BYTE)(scaled >= 255.0 ? 255 : (int)scaled);
+            }
+            else
+                pHit->byBlockRate = 0;
         }
         // Apply this target's modifier once, without changing the caster rate for later hits.
         BYTE byTargetRate = (BYTE)(int)((double)byAttackRate /

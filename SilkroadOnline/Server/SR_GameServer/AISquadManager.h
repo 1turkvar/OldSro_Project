@@ -4,7 +4,7 @@
 #include <map>
 #include <vector>
 #include <hash_map>
-#include "SR_GameServer/AITactics.h"
+#include "SR_GameServer/AISquad.h"
 
 // 0xC82620 (AITactics.h)
 extern DWORD g_dwAITick;

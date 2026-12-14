@@ -1,0 +1,289 @@
+diff --git a/SilkroadOnline/Server/SR_GameServer/AISquadManager.h b/SilkroadOnline/Server/SR_GameServer/AISquadManager.h
+--- a/SilkroadOnline/Server/SR_GameServer/AISquadManager.h
++++ b/SilkroadOnline/Server/SR_GameServer/AISquadManager.h
+@@ -4,7 +4,7 @@
+ #include <map>
+ #include <vector>
+ #include <hash_map>
+-#include "SR_GameServer/AITactics.h"
++#include "SR_GameServer/AISquad.h"
+ 
+ // 0xC82620 (AITactics.h)
+ extern DWORD g_dwAITick;
+diff --git a/SilkroadOnline/Server/SR_GameServer/MakeStuff.cpp b/SilkroadOnline/Server/SR_GameServer/MakeStuff.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/MakeStuff.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/MakeStuff.cpp
+@@ -323,7 +323,13 @@
+ {
+     if (!pItem)
+         return FALSE;
+-    DWORD dwNeeded = m_dwCount * (pItem->GetRefPrice() / 1000 + 1);
++    const int nPrice = pItem->GetRefPrice();
++    if (nPrice < 0 || !m_dwCount)
++        return FALSE;
++    const unsigned __int64 cost = (unsigned __int64)m_dwCount * (nPrice / 1000 + 1);
++    if (cost > 0xFFFFFFFFu)
++        return FALSE;
++    DWORD dwNeeded = (DWORD)cost;
+     *pdwNeeded = dwNeeded;
+     DWORD dwHave = 0;
+     MakeStuffStacks& vecRondo = GetRondoStacks(m_pPC);
+@@ -340,39 +346,73 @@
+     return CheckRondoStacks(m_pPC, RONDO_CODE_NAME, dwNeeded);
+ }
+ 
+-// Each material takes count * Params[i].Param: above a full stack it needs that many more
+-// slots, below a full stack it fits an existing stack (a free slot less needed); the inventory
+-// needs 4 plus the extra stacks.
++// Use the same quantities for capacity checks and for the actual stack writes.
++static BOOL ResolveMaterialCounts(CGItem* pItem, int i, DWORD count, std::string& code,
++                                  DWORD& total, DWORD& limit)
++{
++    const char* name = CGItem::GetRefParamDesc(i, (CGObj*)pItem);
++    if (!name || !*name)
++        return FALSE;
++    code.assign(name);
++    const RefObjItem* ref = FindRefItem(code);
++    if (!ref || ref->MaxStack <= 0 || ref->MaxStack > 0xFFFF)
++        return FALSE;
++    const unsigned __int64 product = (unsigned __int64)count * GetItemParam(pItem, i);
++    if (product > 0xFFFFFFFFu)
++        return FALSE;
++    limit = (DWORD)ref->MaxStack;
++    // AddItem_EXT stores a newly created stack through a signed short.
++    if (limit > 0x7FFF && (product == 0 || product > 0x7FFF))
++        return FALSE;
++    total = (DWORD)product;
++    return TRUE;
++}
++
+ BOOL CMakeStuff_ResolveMaterial::HasRoomForMaterials(CGItem* pItem)
+ {
+     if (!pItem)
+         return FALSE;
+     DWORD dwOut = 0;
+-    BYTE byFree = m_pPC->FindEmptySlotNum(0, (DWORD)&dwOut);
+-    BYTE byNeeded = 4;
+-    for (int i = 0; ; )
+-    {
+-        std::string strCodeName(CGItem::GetRefParamDesc(i, (CGObj*)pItem));
+-        const RefObjItem* pRef = FindRefItem(strCodeName);
+-        if (!pRef)
+-        {
+-            BSAssertFail();
+-            return FALSE;
+-        }
+-        DWORD dwTotal = m_dwCount * GetItemParam(pItem, i);
+-        DWORD dwMaxStack = pRef->MaxStack;
+-        if (dwTotal > dwMaxStack)
+-        {
+-            byNeeded += (BYTE)(dwTotal / dwMaxStack);
+-        }
+-        else if (dwTotal < dwMaxStack)
+-        {
+-            if (m_pPC->FindStackSlotByCodeName(strCodeName.c_str(), dwTotal) != 0xFF)
+-                ++byFree;
+-        }
+-        if (++i >= 4)
+-            return byFree >= byNeeded;
+-    }
++    DWORD remaining = m_pPC->FindEmptySlotNum(0, (DWORD)&dwOut);
++    BYTE usedSlots[4] = { 0 };
++    DWORD reserved[4] = { 0 };
++    int nUsed = 0;
++    for (int i = 0; i < 4; ++i)
++    {
++        std::string code;
++        DWORD total, limit;
++        if (!ResolveMaterialCounts(pItem, i, m_dwCount, code, total, limit))
++            return FALSE;
++        DWORD stacks = total / limit;
++        const DWORD tail = total % limit;
++        // Preserve the legacy single add for a zero quantity.
++        if (tail || !total)
++        {
++            BYTE slot = m_pPC->FindStackSlotByCodeName(code.c_str(), (int)tail);
++            int j = 0;
++            while (j < nUsed && usedSlots[j] != slot)
++                ++j;
++            if (slot == 0xFF)
++                ++stacks;
++            else
++            {
++                if (j == nUsed)
++                    usedSlots[nUsed++] = slot;
++                CGItem* existing = m_pPC->m_Inventory.GetItem(slot);
++                if (!existing)
++                    return FALSE;
++                const DWORD stock = (DWORD)existing->GetStockCount();
++                if (stock > limit || reserved[j] + tail > limit - stock)
++                    ++stacks;
++                else
++                    reserved[j] += tail;
++            }
++        }
++        if (stacks > remaining)
++            return FALSE;
++        remaining -= stacks;
++    }
++    return TRUE;
+ }
+ 
+ // Full stacks first, then the rest (0 for a material without count is still added).
+@@ -384,19 +424,12 @@
+     m_Log.dwRefObjID = pItem->GetRefObjID();
+     for (int i = 0; i < 4; ++i)
+     {
+-        std::string strCodeName(CGItem::GetRefParamDesc(i, (CGObj*)pItem));
+-        if (strCodeName.empty())
+-            return FALSE;
+-        const RefObjItem* pRef = FindRefItem(strCodeName);
+-        if (!pRef)
+-        {
+-            BSAssertFail();
+-            return FALSE;
+-        }
+-        DWORD dwTotal = GetItemParam(pItem, i) * m_dwCount;
++        std::string strCodeName;
++        DWORD dwTotal, dwMaxStack;
++        if (!ResolveMaterialCounts(pItem, i, m_dwCount, strCodeName, dwTotal, dwMaxStack))
++            return FALSE;
+         m_Log.adwCount[i] = dwTotal;
+-        m_Log.astrName[i].assign(strCodeName.c_str() + 25);
+-        DWORD dwMaxStack = pRef->MaxStack;
++        m_Log.astrName[i].assign(strCodeName.c_str() + (strCodeName.size() >= 25 ? 25 : 0));
+         if (dwTotal > dwMaxStack)
+         {
+             for (;;)
+@@ -408,7 +441,6 @@
+                     BSAssertFail();
+                     return FALSE;
+                 }
+-                dwMaxStack = pRef->MaxStack;
+                 dwTotal -= dwMaxStack;
+                 if (dwTotal <= dwMaxStack)
+                     break;
+@@ -459,12 +491,15 @@
+     m_dwCount = pItem->GetStockCount();
+     if (!HasEnoughRondo(pItem, &dwNeeded))
+         return MAKESTUFF_ERR_RONDO;
++    WORD wTypeID;
++    const bool resolve = RefTypeID_Is_3_3_11_4(((CGObj*)pItem)->GetTID(&wTypeID)) != 0;
++    if (resolve && !HasRoomForMaterials(pItem))
++        return MAKESTUFF_ERR_INVENTORY_FULL;
++    if (!CheckRondo(dwNeeded))
++        return MAKESTUFF_ERR_RONDO;
+     GetItems(m_pPC).at(i)->dw8 = 0;
+-    WORD wTypeID;
+-    if (RefTypeID_Is_3_3_11_4(((CGObj*)pItem)->GetTID(&wTypeID)))
+-    {
+-        if (!HasRoomForMaterials(pItem))
+-            return MAKESTUFF_ERR_INVENTORY_FULL;
++    if (resolve)
++    {
+         if (!AddMaterials(pItem, dwSlot))
+             return 2;
+     }
+diff --git a/SilkroadOnline/Server/SR_GameServer/QuestGameServer.cpp b/SilkroadOnline/Server/SR_GameServer/QuestGameServer.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/QuestGameServer.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/QuestGameServer.cpp
+@@ -935,16 +935,18 @@
+ }
+ 
+ int Quest::CGameServer::DelItemsMode2(IGObj* pObj, const DWORD* pdwItem, int nItemCount,
+-                                      int* pnCount, int nMode, int* pnOut1, int* pnOut2,
++                                      int* /*pnCount*/, int /*nMode*/, int* pnOut1, int* pnOut2,
+                                       BOOL bCheckOnly)
+ {
+     *pnOut1 = 0;
+     *pnOut2 = 0;
++    enum { MAX_MODE2_ITEMS = 10 };
++    if (nItemCount < 0 || nItemCount > MAX_MODE2_ITEMS || (nItemCount && !pdwItem))
++        return 0;
+     if (!nItemCount)
+         return 1;
+     int nMin = 1000;
+-    int anRemoved[10];
+-    memset(anRemoved, 0, sizeof(anRemoved));
++    int anRemoved[MAX_MODE2_ITEMS] = { 0 };
+     // The result of slot 140 goes to the stack slot of pObj.
+     DWORD dwResult = (DWORD)(DWORD_PTR)pObj;
+     for (int i = 0; i < nItemCount; ++i)
+@@ -959,7 +961,6 @@
+             int nSlot = InquireItem(pObj, pdwItem[i], 0, -1);
+             if (!DelItem(pObj, nSlot, nStack, &dwResult, 1))
+                 return 0;
+-            // BUG(GS-1152): more than 10 items write past the array on the stack.
+             anRemoved[i] += nStack;
+             nRemoved += nStack;
+             nHave -= nStack;
+diff --git a/SilkroadOnline/Server/SR_GameServer/Enchant_Reinforce.cpp b/SilkroadOnline/Server/SR_GameServer/Enchant_Reinforce.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/Enchant_Reinforce.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/Enchant_Reinforce.cpp
+@@ -708,15 +708,7 @@
+     m_pOption->SetColumn(&InstanceBindingOptionWithItemData::bOptType, (BYTE)2);
+     const RefObjItem* pRef = GetRefItem(pStone);
+     m_pOption->SetColumn(&InstanceBindingOptionWithItemData::nOptValue, GetRefParam(pRef, 7));
+-    // CInstanceItem::AddBindingOption (sub_845FA0) always returns 1: the release below is
+-    // never reached.
+     pTarget->AddBindingOption(2, m_pOption);
+-    const BOOL bAdded = TRUE;
+-    if (!bAdded)
+-    {
+-        ((CDBTable*)pTable)->FreeRecord(m_pOption);
+-        return 2;
+-    }
+     *pdwFlags = 1;
+     return 1;
+ }
+@@ -728,12 +720,18 @@
+     if (*pdwFlags)
+         static_cast<CGItemEquip*>(GetTarget())->UpdateStats(0);
+     AQ_BindOptionWithItem* pJob = AQ_BindOptionWithItem::Alloc();
++    if (!pJob)
++    {
++        *pdwFlags = 0x40;
++        return;
++    }
+     if (!pJob->Init(m_pPC, BIND_OPTION_KIND_0, m_pOption))
+     {
+         pJob->ReturnToPool();
+         *pdwFlags = 0x40;
+-    }
+-    // BUG(GS-794): the job is posted even after it went back to the pool.
++        return;
++    }
++    // The post path handles pool release on queue failure.
+     if (!GameDBJob_Post(pJob, 1))
+         *pdwFlags = 0x40;
+ }
+diff --git a/SilkroadOnline/Server/SR_GameServer/ZoeZoeRnd.cpp b/SilkroadOnline/Server/SR_GameServer/ZoeZoeRnd.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/ZoeZoeRnd.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/ZoeZoeRnd.cpp
+@@ -3628,15 +3628,21 @@
+         // by the caster's parameter 56.
+         if (!SkillData_Ptr(pSkill, SKILLPTR_ck))
+         {
+-            pHit->byBlockRate = (BYTE)(int)pTargetObj->GetParam(10);
++            // Truncate each contribution as before, but narrow only after scaling.
++            double dBlockRate = (double)(int)pTargetObj->GetParam(10);
+             if (SkillData_Ptr(pSkill, SKILLPTR_att))
+             {
+-                pHit->byBlockRate += (BYTE)(int)GetSingleton_CFormulae()->GetAttackTypeRate(
++                dBlockRate += (double)(int)GetSingleton_CFormulae()->GetAttackTypeRate(
+                     *(const BYTE*)SkillData_Ptr(pSkill, SKILLPTR_att), pTarget);
+             }
+-            double dBlockRate = (double)pHit->byBlockRate;
+-            pHit->byBlockRate =
+-                (BYTE)(int)(dBlockRate / (pCasterObj->GetParam(56) / 100.0 + 1.0));
++            const double divisor = pCasterObj->GetParam(56) / 100.0 + 1.0;
++            if (divisor > 0.0 && dBlockRate > 0.0)
++            {
++                const double scaled = dBlockRate / divisor;
++                pHit->byBlockRate = (BYTE)(scaled >= 255.0 ? 255 : (int)scaled);
++            }
++            else
++                pHit->byBlockRate = 0;
+         }
+         // Apply this target's modifier once, without changing the caster rate for later hits.
+         BYTE byTargetRate = (BYTE)(int)((double)byAttackRate /
