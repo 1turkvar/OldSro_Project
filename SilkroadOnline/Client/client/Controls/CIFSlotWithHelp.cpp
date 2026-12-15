@@ -13,6 +13,8 @@
 #include "CIFPopupWnd.h"                        // the magic-option skill popup (0x680B20)
 #include "CICUser.h"                           // GetEquipSlotFromTypeId (0x9DB5E0)
 #include "CIFInventory.h"
+#include "CIFChatViewer.h"
+#include "SilkroadOnline/ItemLinkCommon.h"
 #include "CIFSlotWithHelpForPackage.h"           // g_CIFSlotWithHelpForPackageRuntimeClass
 #include "SGWndRuntimeClass.h"
 #include "BUF_CHARACTER_STATUS.h"          // the pet inventory buff stream
@@ -5850,6 +5852,33 @@ int CIFSlotWithHelp::StubReturnZero29(int nFlags, int x, int y)
     if ( g_pCGInterface->GetMessageBoxManager()->HasMessageBoxes() || m_primaryTextureName.empty()
          || !m_bSlotEnabled )
         return 0;
+
+    // --- Ctrl without the store open: chat item linking (0x7590 -> 0xB590) ---
+    if ( GetKeyState(VK_CONTROL) < 0 && !g_pCGInterface->m_by7B5 &&
+         CUIWindowSwitch::Instance().bItemLinking &&
+         GetSlotKind() == SLOT_KIND_REUSE_ITEM &&
+         m_pItem && m_pItem->IsValid() && m_pItem->GetRefObjData() )
+    {
+        const int nSlot = GetSourceIndex();
+        if ( nSlot >= 0 && nSlot < 256 )
+        {
+            const BYTE byArea = (nSlot < 13)
+                ? static_cast<BYTE>(ItemLinkCommon::SourceEquipment)
+                : static_cast<BYTE>(ItemLinkCommon::SourceInventory);
+            const DWORD dwRefItemId = m_pItem->GetRefItemId();
+            const LWString strName = Text(m_pItem->GetRefObjData()->strNameStrID);
+            if ( !strName.empty() && BeginNetRequest(ItemLinkCommon::OpcodeCreateReq, FALSE) )
+            {
+                CIFChatViewer::BeginPendingItemLink(strName);
+                CMsgStreamBuffer msg(ItemLinkCommon::OpcodeCreateReq);
+                msg.BeginWrite();
+                msg << byArea << static_cast<BYTE>(nSlot) << dwRefItemId;
+                msg.BeginRead();
+                SendNetMessage(&msg);
+                return 1;
+            }
+        }
+    }
 
     // --- Ctrl with the store open: the quick sale / purchase ---
     if ( GetKeyState(VK_CONTROL) < 0 && g_pCGInterface->m_by7B5 )

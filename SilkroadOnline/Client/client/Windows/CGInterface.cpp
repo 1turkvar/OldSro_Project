@@ -7814,6 +7814,7 @@ void CGInterface::CloseInterfaceWindows()
     if ( m_windows.FindValueByKey(WND_AUTO_POTION, true) )
         ToggleAutoPotionWnd(0);
     ToggleMacroWnd(false);
+    CIFChatViewer::ClearPendingItemLinks();
     if ( GetExtQuickSlotWnd() )
         static_cast<CIFExtQuickSlot*>(GetExtQuickSlotWnd())->ClearLinkedSlotTextures();
     if ( GetExtQuickSlotSecondWnd() )

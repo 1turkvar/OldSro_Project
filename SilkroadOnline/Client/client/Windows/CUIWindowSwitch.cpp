@@ -1,5 +1,6 @@
 #include "CUIWindowSwitch.h"
 #include "SilkroadOnline/OldCapeOptions.h"
+#include "SilkroadOnline/ItemLinkCommon.h"
 
 CUIWindowSwitch::CUIWindowSwitch()
     : bOldMainPopupTabs(true),
@@ -21,7 +22,8 @@ CUIWindowSwitch::CUIWindowSwitch()
       oldBuffWnd(false),
       bOldLogin(true),
       bNewExtQuickSlot(true),
-      bSroMacroBot(true)
+      bSroMacroBot(true),
+      bItemLinking(ItemLinkCommon::Enabled)
 {
 }
 

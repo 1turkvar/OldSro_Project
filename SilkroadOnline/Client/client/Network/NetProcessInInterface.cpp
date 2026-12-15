@@ -69,7 +69,9 @@
 #include "CICNPC.h"                     // g_CICNPCRuntimeClass
 #include "CICMonster.h"                 // g_CICMonsterRuntimeClass
 #include "CICCos.h"                     // g_CICCosRuntimeClass
-#include "CIFChatViewer.h"              // RememberWhisperTarget
+#include "CIFChatViewer.h"
+#include "CSOItem.h"
+#include "SilkroadOnline/ItemLinkCommon.h"              // RememberWhisperTarget
 #include "CNIFWnd.h"
 #include "CNIFBlockWnd.h"               // IsPermanentlyBlocked
 #include "SChatMessage.h"
@@ -5497,6 +5499,50 @@ void CNetProcessIn::ShowChatMessage(BYTE byChatType, const LWString* pSender, DW
     }
     if ( pSpeaker )
         pSpeaker->ShowChatMessage(&strText, dwColor);
+}
+
+void CNetProcessIn::OnItemLinkCreateAnswer(CMsgStreamBuffer* pMsg)
+{
+    BYTE byResult = 0;
+    *pMsg >> byResult;
+    if ( byResult == 1 )
+    {
+        DWORD dwLinkId = 0;
+        *pMsg >> dwLinkId;
+        CIFChatViewer::CompletePendingItemLink(dwLinkId);
+        return;
+    }
+
+    BYTE byReason = 0;
+    *pMsg >> byReason;
+    CIFChatViewer::CancelPendingItemLink();
+    if ( byReason == ItemLinkCommon::FailRateLimited )
+        g_pCGInterface->ShowSystemMessageByType(CHAT_SYSTEM_MESSAGE_TYPE, L"Item linkleme cok hizli.");
+}
+
+void CNetProcessIn::OnItemLinkInfoAnswer(CMsgStreamBuffer* pMsg)
+{
+    BYTE byFound = 0;
+    DWORD dwLinkId = 0;
+    *pMsg >> byFound >> dwLinkId;
+    if ( !byFound )
+    {
+        g_pCGInterface->ShowSystemMessageByType(CHAT_SYSTEM_MESSAGE_TYPE,
+                                                L"Item link suresi dolmus veya bulunamadi.");
+        return;
+    }
+
+    WORD wSize = 0;
+    *pMsg >> wSize;
+    if ( wSize == 0 )
+        return;
+
+    CSOItem item;
+    item.Read(pMsg, 1);
+    if ( !item.IsValid() || !item.GetRefObjData() )
+        return;
+
+    CIFChatViewer::ShowItemLinkTooltip(&item);
 }
 
 // 0x877340 [0xB025]

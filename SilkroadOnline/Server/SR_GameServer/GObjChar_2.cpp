@@ -29,6 +29,8 @@
 #include "SR_GameServer/MainProcess.h"
 #include "SR_GameServer/Party.h"
 #include "SR_GameServer/WhisperManager.h"
+#include "SR_GameServer/ItemLinkManager.h"
+#include "SilkroadOnline/ItemLinkCommon.h"
 
 // GObjCharMsg.cpp: the message slots of CGObjChar (376 .. 385; 0x4B0D70 .. 0x4B22A2, with the
 // chat text reader sub_4B16A0), the scheduler callbacks the constructor registers (0x4AC6B0 ..
@@ -101,6 +103,8 @@ struct CHAR_MSG_TABLE_INIT
                                reinterpret_cast<PFN_CHAR_MSG_HANDLER>(
                                    &CGObjChar::StorageOperation));          // slot 386 0x51CB30
         RegisterCharMsgHandler(0x7074, &CGObjChar::OnAutoCommandRequest);   // slot 385 0x4B2400
+        RegisterCharMsgHandler(ItemLinkCommon::OpcodeCreateReq, &CGObjChar::OnItemLinkCreateRequest);
+        RegisterCharMsgHandler(ItemLinkCommon::OpcodeInfoReq, &CGObjChar::OnItemLinkInfoRequest);
     }
 };
 
@@ -360,6 +364,64 @@ void CGObjChar::ReadChatText(CMsg* pMsg, std::string& strText)
         strText.assign(strText.substr(0, 0x80), 0, std::string::npos);
         strText.append("...", 3);
     }
+}
+
+int CGObjChar::OnItemLinkCreateRequest(CMsg* pMsg)
+{
+    if ( !IsPC() )
+    {
+        pMsg->SkipRemaining();
+        return 0;
+    }
+
+    BYTE byArea = 0;
+    BYTE bySlot = 0;
+    DWORD dwRefItemId = 0;
+    pMsg->Read(byArea);
+    pMsg->Read(bySlot);
+    pMsg->Read(dwRefItemId);
+
+    DWORD dwLinkId = 0;
+    BYTE byFailReason = 0;
+    const bool bOk = CItemLinkManager::Instance().CreateLink(
+        static_cast<CGObjPC*>(this), byArea, bySlot, dwRefItemId, dwLinkId, byFailReason);
+
+    CMsg* pAnswer = AllocMsgForPeer(ItemLinkCommon::OpcodeCreateAck);
+    if ( !pAnswer )
+        return 0;
+    if ( bOk )
+    {
+        BYTE byResult = 1;
+        pAnswer->WriteBytes(&byResult, 1);
+        pAnswer->WriteBytes(&dwLinkId, 4);
+    }
+    else
+    {
+        BYTE byResult = 2;
+        pAnswer->WriteBytes(&byResult, 1);
+        pAnswer->WriteBytes(&byFailReason, 1);
+    }
+    SendMsgToPeer(pAnswer);
+    return 1;
+}
+
+int CGObjChar::OnItemLinkInfoRequest(CMsg* pMsg)
+{
+    if ( !IsPC() )
+    {
+        pMsg->SkipRemaining();
+        return 0;
+    }
+
+    DWORD dwLinkId = 0;
+    pMsg->Read(dwLinkId);
+
+    CMsg* pAnswer = AllocMsgForPeer(ItemLinkCommon::OpcodeInfoAck);
+    if ( !pAnswer )
+        return 0;
+    CItemLinkManager::Instance().WriteLinkInfo(dwLinkId, pAnswer);
+    SendMsgToPeer(pAnswer);
+    return 1;
 }
 
 // CGObjChar::vf382 (0x4B1750): the chat request 0x7025 (type BYTE, index BYTE, then the texts of

@@ -83,6 +83,8 @@ namespace
         { 0x3011, &CNetProcessIn::OnInterfaceByte648 },
         { 0x3058, &CNetProcessIn::OnHealthChange },
         { 0xB025, &CNetProcessIn::OnChatAnswer },  // 0x877340
+        { 0xB590, &CNetProcessIn::OnItemLinkCreateAnswer },
+        { 0xB591, &CNetProcessIn::OnItemLinkInfoAnswer },
         { 0x3026, &CNetProcessIn::OnChatMessage },  // 0x877810
         { 0x3091, &CNetProcessIn::OnObjectActionState },
         { 0x302D, &CNetProcessIn::OnChatCooldown },
@@ -248,7 +250,7 @@ namespace
         { 0xB05E, &CNetProcessIn::OnFortressAnswer },
         { 0x3078, &CNetProcessIn::OnItemRemainTime },
     };
-    C_ASSERT(sizeof(kPacketHandlers) / sizeof(kPacketHandlers[0]) == 222);
+    C_ASSERT(sizeof(kPacketHandlers) / sizeof(kPacketHandlers[0]) == 224);
 }
 
 // 0x871800

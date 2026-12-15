@@ -156,6 +156,8 @@ public:
                                 BYTE bOwn);
     // 0x877340 [0xB025]: the answer to the own chat line: result 1 it is shown, 2 an error (system message).
     void OnChatAnswer(CMsgStreamBuffer* pMsg);
+    void OnItemLinkCreateAnswer(CMsgStreamBuffer* pMsg);
+    void OnItemLinkInfoAnswer(CMsgStreamBuffer* pMsg);
     // 0x877810 [0x3026]: a chat line of another character (or a text key, 13), shown unless it is the
     // local player's own.
     void OnChatMessage(CMsgStreamBuffer* pMsg);

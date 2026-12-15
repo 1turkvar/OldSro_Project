@@ -13,6 +13,7 @@ class CIFSelectableArea;
 class CIFVerticalScroll;
 class CIFChatModeViewer;
 class CIFWhisperList;
+class CSOItem;
 
 // CIFChatViewer (RTTI .?AVCIFChatViewer@@, IFChatViewer.cpp): the chat window (interface control 1):
 // five chat boards (CIFTextBox: all / party / guild / union / training camp) behind five tab buttons,
@@ -74,6 +75,13 @@ public:
     static CIFChatViewer* CreateObject();
     // 0x7A97D0: deleting destructor (slot 2, flags 1) on a non-null object.
     static void DestroyObject(CIFChatViewer* pObject);
+
+    // Item linking helpers (kept out of instance fields to preserve sizeof == 0x4CC).
+    static void BeginPendingItemLink(const LWString& strDisplayName);
+    static void CompletePendingItemLink(DWORD dwLinkId);
+    static void CancelPendingItemLink();
+    static void ClearPendingItemLinks();
+    static void ShowItemLinkTooltip(const CSOItem* pItem);
 
     // --- message-map handlers ---
     // 0x7A99B0: pin / unpin the window.

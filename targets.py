@@ -1051,6 +1051,7 @@ GS = files(r"""
     SilkroadOnline\Server\SR_GameServer\GObjChar.cpp
     SilkroadOnline\Server\SR_GameServer\GCharAutoCommandActor.cpp
     SilkroadOnline\Server\SR_GameServer\GObjChar_2.cpp
+    SilkroadOnline\Server\SR_GameServer\ItemLinkManager.cpp
     SilkroadOnline\Server\SR_GameServer\GParamKeeper.cpp
     SilkroadOnline\Server\SR_GameServer\ParamKeeper.cpp
     SilkroadOnline\Server\SR_GameServer\GStorage.cpp
