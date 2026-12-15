@@ -47,6 +47,7 @@ namespace
 
     struct SWorldPost
     {
+        unsigned drawCalls;
         IDirect3DPixelShader9* bright;
         IDirect3DPixelShader9* blur;
         IDirect3DPixelShader9* composite;
@@ -111,6 +112,7 @@ namespace
             SetGlowVertex(quad[1], w - 0.5f, -0.5f, 1, 1, 0);
             SetGlowVertex(quad[2], w - 0.5f, h - 0.5f, 1, 1, 1);
             SetGlowVertex(quad[3], -0.5f, h - 0.5f, 1, 0, 1);
+            ++drawCalls;
             return SUCCEEDED(d->DrawPrimitiveUP(D3DPT_TRIANGLEFAN, 2, quad, sizeof(SGlowVertex)));
         }
 

@@ -1,4 +1,11 @@
 #include "CICharactor.h"
+#include "CAniMixer.h"
+#include "CCompoundObj.h"
+#include "CrowdRender.h"
+#include "SkinQueue.h"
+#include "InstanceStream.h"
+#include "CRTModDriver.h"
+#include "CRTModSet.h"
 #include "CIFQuickStateHalfWnd.h"
 #include "CIFQuickStateWnd.h"
 #include "CIFMainPopup.h"
@@ -448,6 +455,22 @@ void CICharactor::Update()
     if (!GetRideObject())
         m_movement.StepMovement();
 
+    // Only the visual pose is decimated. Animation clocks and event dispatch run every tick.
+    if (g_GlobalObj.m_bManyCharacters && !IsInactive() && m_pAnimation && GetCompoundObj())
+    {
+        CCompoundObj* model = static_cast<CCompoundObj*>(GetCompoundObj());
+        CAniMixer* mixer = model->m_pMixer;
+        if (mixer)
+        {
+            int limit = CrowdRender::SkipLimit(model->m_lodIndex);
+            if (!m_bVisible || m_bAnimationStopped || this == g_pLocalPlayer ||
+                (g_pCGInterface && g_pCGInterface->m_dwSelectedObjectId == m_dwGID) ||
+                GetRideObject() || GetRiderObject())
+                limit = 0;
+            if (limit != mixer->m_nFrameSkipLimit)
+                mixer->m_nFrameSkip = mixer->m_nFrameSkipLimit = limit;
+        }
+    }
     CIObject::Update();
 
     m_fAnimUpdateParam = 0.0f;
@@ -485,6 +508,94 @@ void CICharactor::Update()
     }
 }
 
+namespace SkinQueue
+{
+    static CICharactor* candidate;
+    static CICharactor* pending[Capacity];
+    static unsigned count;
+    static bool drawing;
+    static bool submitting;
+
+    bool Drawing() { return submitting; }
+
+    void Flush()
+    {
+        candidate = NULL;
+        if (!count || drawing)
+            return;
+        IObjRenderer* renderer = GetModelRenderer();
+        const unsigned total = count;
+        count = 0;
+        drawing = true;
+        for (unsigned i = 0; i < total; ++i)
+            renderer->QueueRenderItem(pending[i]->GetCompoundObj(), NULL);
+        renderer->ResetAlphaTestState();
+        submitting = true;
+        renderer->RenderQueue();
+        submitting = false;
+        renderer->ResetQueue();
+        // Labels remain in entity order and follow the opaque depth writes.
+        for (unsigned j = 0; j < total; ++j)
+        {
+            pending[j]->DrawNameLabels();
+            pending[j] = NULL;
+        }
+        drawing = false;
+    }
+
+    void Before(CIEntity* entity)
+    {
+        candidate = NULL;
+        if (drawing)
+            return;
+        if (count == Capacity)
+            Flush();
+        if (g_GlobalObj.m_bManyCharacters && g_instanceStream.Active() && g_instanceStream.skinVS &&
+            !g_bCaptureMode && !g_GlobalObj.IsSoftwareSkinning() &&
+            (entity->IsExactKindOf(&g_CICUserRuntimeClass) || entity->IsExactKindOf(&g_CICMonsterRuntimeClass)))
+        {
+            CICharactor* actor = static_cast<CICharactor*>(entity);
+            CICUser* user = entity->IsExactKindOf(&g_CICUserRuntimeClass) ? static_cast<CICUser*>(actor) : NULL;
+            if (!actor->m_bPointLightActive && !actor->GetRideObject() && !actor->GetRiderObject() &&
+                actor->m_decoList.empty() && (!user || (!user->m_pStallModel && !user->m_byEquipCooldownSeconds)) &&
+                !GetModelRenderer()->GetQueuedObjectCount())
+            {
+                candidate = actor;
+                return;
+            }
+        }
+        Flush();
+    }
+
+    bool Collect(CIObject* object)
+    {
+        if (!candidate || object != candidate)
+            return false;
+        CCompoundObj* obj = static_cast<CCompoundObj*>(object->GetCompoundObj());
+        CRTModDriver* driver = obj->m_pModDriver;
+        bool plain = obj->m_pSkeleton && obj->m_pTransform && !obj->m_emptyType && obj->GetBehaviorByte() &&
+                     !obj->m_movementEnabled && !obj->m_auxiliaryValue && !(obj->m_flags & 6) &&
+                     obj->m_packedColor == 0xFF000000 && !obj->HasAnyTrailSource() &&
+                     obj->m_callbacks.empty() && obj->m_paletteModifiers.empty();
+        if (plain && driver)
+        {
+            for (LList<CRTModSet*>::Type::iterator it = driver->m_activeSets.begin();
+                 plain && it != driver->m_activeSets.end(); ++it)
+                plain = *it && (*it)->m_modifiers.empty();
+            for (size_t i = 0; plain && i < driver->m_aniSets.size(); ++i)
+                plain = driver->m_aniSets[i] && driver->m_aniSets[i]->m_modifiers.empty();
+        }
+        if (!plain)
+        {
+            Flush();
+            return false;
+        }
+        pending[count++] = candidate;
+        candidate = NULL;
+        return true;
+    }
+}
+
 // 0x9D20D0 (slot 10)
 void CICharactor::Render()
 {
@@ -509,6 +620,8 @@ void CICharactor::Render()
     if (pRide && g_pLocalPlayer == this)
         m_bSkipCullOnce = 1;
     CIObject::Render();
+    if (SkinQueue::count && SkinQueue::pending[SkinQueue::count - 1] == this)
+        return;
 
     if (m_bVisible || (g_pLocalPlayer == this && pRide))
     {

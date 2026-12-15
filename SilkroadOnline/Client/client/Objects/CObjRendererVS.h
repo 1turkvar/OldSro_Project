@@ -1,4 +1,5 @@
 #pragma once
+#include "SkinQueue.h"
 
 #include <windows.h>
 #include <stddef.h>
@@ -131,7 +132,7 @@ protected:
     void SelectVertexShader(int nTechnique, int nLight, int nTexCoord);
     // 0xBF0310: the bone palette of a skinned mesh (the sockets pBoneIndices selects) from register 29, 3
     // registers a bone; skipped for the set uploaded last.
-    void UploadBoneMatrices(const LVector<CRTSocket*>::Type* pBones, const LVector<WORD>::Type* pBoneIndices);
+    bool UploadBoneMatrices(const LVector<CRTSocket*>::Type* pBones, const LVector<WORD>::Type* pBoneIndices);
 
     // The object constants of the passes (shared by RenderObject .. RenderObjects): the point light
     // position and the light direction in object space (over the scratch inverse world), then the
@@ -143,6 +144,7 @@ protected:
     // The index buffer of the geometry's level of detail (the base one when that level has none).
     static IIndexBuffer<unsigned short>* SelectIndexBuffer(CRTGeometry* pGeometry);
     unsigned DrawStaticRun(const SRenderItem* items, unsigned count);
+    void DrawSkinGroups(const SRenderItem* items, unsigned count, DWORD* drawn, SkinQueue::Coverage (*coverage)[32]);
 
     // The mesh passes over m_pCurrentGeometry of m_pCurrentObject (the per-object slots above call them).
     // Each walks the material slots of the geometry's level of detail and draws every index range of a
@@ -161,7 +163,7 @@ protected:
     // textures and colours, else untextured (the depth pass). pWorld is unused.
     void RenderSkinnedPass(const D3DXMATRIX* pWorld, BOOL bSingleObject);
     // 0xBF29A0: the skinned meshes (TECHNIQUE_SKINNED) with the bone palette of each range.
-    void RenderSkinnedMeshes();
+    void RenderSkinnedMeshes(unsigned completed = 0);
     // 0xBF3B70: the dynamic batches unlit; bSingleObject: the batches' textures and materials too.
     void RenderDynamicMeshPass(BOOL bSingleObject);
     // 0xBF3E00: RenderLightmappedMeshes with the fixed-function pipeline (software skinning).

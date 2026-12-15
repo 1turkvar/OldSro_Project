@@ -70,10 +70,11 @@ namespace
     }
 }
 
-// No reorder: an incompatible item is a hard boundary, including fog commands and callbacks.
-unsigned CObjRendererVS::DrawStaticRun(const SRenderItem* items, unsigned count)
+// Only single-range opaque meshes can move. Fog commands, callbacks and modified models
+// end the window before any state or object transformation is changed.
+static CRTGeometry* BatchGeometry(const SRenderItem& item)
 {
-    CRTGeometry* g = PlainGeometry(items[0]);
+    CRTGeometry* g = PlainGeometry(item);
     if (!g)
         return 0;
     CResObject* resource = g->m_resource;
@@ -84,15 +85,7 @@ unsigned CObjRendererVS::DrawStaticRun(const SRenderItem* items, unsigned count)
     if ((unsigned)variant >= CResObject::MATERIALSET_MAXCOUNT ||
         (unsigned)g->m_materialSet >= CResObject::MATERIALSET_MAXCOUNT)
         return 0;
-    unsigned n = 1;
-    for (; n < count && n < SInstanceStream::MAX_ITEMS; ++n)
-    {
-        CRTGeometry* other = PlainGeometry(items[n]);
-        if (!other || other->m_resource != resource || other->m_materialSet != g->m_materialSet ||
-            other->GetIndexBufferVariant() != variant)
-            break;
-    }
-    if (n < 3 || GetMaterialSlotCount(g) != 1)
+    if (GetMaterialSlotCount(g) != 1)
         return 0;
     const MaterialSlotVector& slots = GetMaterialSlots(g);
     if (slots.empty() || !slots[0].triangleCount || slots[0].ranges.size() != 1)
@@ -102,10 +95,110 @@ unsigned CObjRendererVS::DrawStaticRun(const SRenderItem* items, unsigned count)
     if (!material || range.indexCount <= 0 || range.indexCount % 3 || range.firstIndex < 0 ||
         range.vertexCount <= 0)
         return 0;
-    const DWORD flags = material->m_data.dwFlags | MTRL_MODULATE2X;
-    if (flags & (MTRL_KEEP_STATES | MTRL_TEXTURE_STAGE1 | MTRL_SPECULAR | MTRL_SELF_LIT_AT_NIGHT |
-                 MTRL_ALPHA_TEST | MTRL_TWO_SIDED) || GetMaterialTexCoord(flags) != TEXCOORD_TEXTURE0)
+    const DWORD flags = material->m_data.dwFlags;
+    if (flags & (CObjRendererVS::MTRL_KEEP_STATES | CObjRendererVS::MTRL_TEXTURE_STAGE1 |
+                 CObjRenderer::MTRL_SPECULAR | CObjRenderer::MTRL_SELF_LIT_AT_NIGHT |
+                 CObjRenderer::MTRL_ALPHA_TEST | CObjRenderer::MTRL_TWO_SIDED) ||
+        GetMaterialTexCoord(flags) != CObjRendererVS::TEXCOORD_TEXTURE0 ||
+        resource->m_pVertexBuffer->GetVertexStride() != 32)
+        return NULL;
+    return g;
+}
+
+static bool OpaqueQueueState()
+{
+    DWORD blend, write, depth, stencil, alpha;
+    return SUCCEEDED(g_RStateMgr.GetRenderState(D3DRS_ALPHABLENDENABLE, &blend)) && !blend &&
+           SUCCEEDED(g_RStateMgr.GetRenderState(D3DRS_ZWRITEENABLE, &write)) && write &&
+           SUCCEEDED(g_RStateMgr.GetRenderState(D3DRS_ZENABLE, &depth)) && depth &&
+           SUCCEEDED(g_RStateMgr.GetRenderState(D3DRS_STENCILENABLE, &stencil)) && !stencil &&
+           SUCCEEDED(g_RStateMgr.GetRenderState(D3DRS_ALPHATESTENABLE, &alpha)) && !alpha;
+}
+
+static unsigned PrepareWindow(const SRenderItem* items, unsigned count, SRenderItem* output,
+                              bool& reordered, DWORD& candidates)
+{
+    CrowdRender::Key keys[CrowdRender::Window];
+    unsigned order[CrowdRender::Window];
+    unsigned n = 0;
+    for (; n < count && n < CrowdRender::Window; ++n)
+    {
+        CRTGeometry* g = BatchGeometry(items[n]);
+        if (!g)
+            break;
+        keys[n].resource = g->m_resource;
+        keys[n].material = g->m_materialSet;
+        keys[n].variant = g->GetIndexBufferVariant();
+    }
+    reordered = CrowdRender::Group(keys, n, order) && OpaqueQueueState();
+    if (reordered)
+        for (unsigned i = 0; i < n; ++i)
+            output[i] = items[order[i]];
+    // Avoid rescanning singletons and rejected items. An unchanged window may continue
+    // into the next one, so leave the final two slots eligible at the capacity boundary.
+    C_ASSERT(CrowdRender::Window == 32);
+    candidates = 0;
+    for (unsigned j = 0; j < n; ++j)
+    {
+        if (j + 2 >= n)
+        {
+            if (!reordered && n == CrowdRender::Window)
+                candidates |= 1u << j;
+        }
+        else if (reordered ? (keys[order[j]] == keys[order[j+1]] && keys[order[j]] == keys[order[j+2]])
+                           : (keys[j] == keys[j+1] && keys[j] == keys[j+2]))
+            candidates |= 1u << j;
+    }
+    return n;
+}
+
+static bool FillMeshInstance(SInstanceStream::Mesh& dst, CCompoundObj* obj,
+                             const D3DXMATRIX* world, const D3DXVECTOR3& direction)
+{
+    const D3DXMATRIX& viewMat = *g_GlobalObj.m_pView;
+    const float v13 = viewMat._13, v23 = viewMat._23, v33 = viewMat._33, v43 = viewMat._43;
+    D3DXVECTOR3 light;
+    if (!world || !TransformLightByInverse3x3(&light, direction, *world))
+        return false;
+    D3DXMATRIX wvp;
+    D3DXMatrixMultiplyTranspose(&wvp, world, g_GlobalObj.m_pViewProjection);
+    memcpy(dst.wvp, &wvp, sizeof(wvp));
+    dst.viewZ[0] = world->_11 * v13 + world->_12 * v23 + world->_13 * v33 + world->_14 * v43;
+    dst.viewZ[1] = world->_21 * v13 + world->_22 * v23 + world->_23 * v33 + world->_24 * v43;
+    dst.viewZ[2] = world->_31 * v13 + world->_32 * v23 + world->_33 * v33 + world->_34 * v43;
+    dst.viewZ[3] = world->_41 * v13 + world->_42 * v23 + world->_43 * v33 + world->_44 * v43;
+    dst.light[0] = light.x;
+    dst.light[1] = light.y;
+    dst.light[2] = light.z;
+    dst.light[3] = world->_42;
+    const SCompoundVec4& color = obj->m_material.rgba[1];
+    dst.ambient[0] = color.x * g_RStateMgr.m_light0Ambient.r;
+    dst.ambient[1] = color.y * g_RStateMgr.m_light0Ambient.g;
+    dst.ambient[2] = color.z * g_RStateMgr.m_light0Ambient.b;
+    dst.ambient[3] = 1.0f;
+    return true;
+}
+
+unsigned CObjRendererVS::DrawStaticRun(const SRenderItem* items, unsigned count)
+{
+    CRTGeometry* g = BatchGeometry(items[0]);
+    if (!g)
         return 0;
+    CResObject* resource = g->m_resource;
+    const int variant = g->GetIndexBufferVariant();
+    unsigned n = 1;
+    for (; n < count && n < SInstanceStream::MAX_ITEMS; ++n)
+    {
+        CRTGeometry* other = PlainGeometry(items[n]);
+        if (!other || other->m_resource != resource || other->m_materialSet != g->m_materialSet ||
+            other->GetIndexBufferVariant() != variant)
+            break;
+    }
+    if (n < 3)
+        return 0;
+    const SCRTGeometryRangeElem& range = GetMaterialSlots(g)[0].ranges[0];
+    CPrimMtrl* material = FindMaterial(g, 0);
+    const DWORD flags = material->m_data.dwFlags | MTRL_MODULATE2X;
     DWORD blend = TRUE, depthWrite = FALSE;
     g_RStateMgr.GetRenderState(D3DRS_ALPHABLENDENABLE, &blend);
     g_RStateMgr.GetRenderState(D3DRS_ZWRITEENABLE, &depthWrite);
@@ -116,32 +209,12 @@ unsigned CObjRendererVS::DrawStaticRun(const SRenderItem* items, unsigned count)
 
     SInstanceStream::Mesh batch[SInstanceStream::MAX_ITEMS];
     const D3DXMATRIX* world = NULL;
-    const D3DXMATRIX& viewMat = *g_GlobalObj.m_pView;
-    const float v13 = viewMat._13, v23 = viewMat._23, v33 = viewMat._33, v43 = viewMat._43;
     for (unsigned i = 0; i < n; ++i)
     {
         CCompoundObj* obj = static_cast<CCompoundObj*>(items[i].pModel);
         world = static_cast<const D3DXMATRIX*>(obj->GetTransform());
-        D3DXVECTOR3 light;
-        if (!world || !TransformLightByInverse3x3(&light, m_vNegatedLightDirection, *world))
+        if (!FillMeshInstance(batch[i], obj, world, m_vNegatedLightDirection))
             return 0;
-        D3DXMATRIX wvp;
-        D3DXMatrixMultiplyTranspose(&wvp, world, g_GlobalObj.m_pViewProjection);
-        SInstanceStream::Mesh& dst = batch[i];
-        memcpy(dst.wvp, &wvp, sizeof(wvp));
-        dst.viewZ[0] = world->_11 * v13 + world->_12 * v23 + world->_13 * v33 + world->_14 * v43;
-        dst.viewZ[1] = world->_21 * v13 + world->_22 * v23 + world->_23 * v33 + world->_24 * v43;
-        dst.viewZ[2] = world->_31 * v13 + world->_32 * v23 + world->_33 * v33 + world->_34 * v43;
-        dst.viewZ[3] = world->_41 * v13 + world->_42 * v23 + world->_43 * v33 + world->_44 * v43;
-        dst.light[0] = light.x;
-        dst.light[1] = light.y;
-        dst.light[2] = light.z;
-        dst.light[3] = world->_42;
-        const SCompoundVec4& color = obj->m_material.rgba[1];
-        dst.ambient[0] = color.x * g_RStateMgr.m_light0Ambient.r;
-        dst.ambient[1] = color.y * g_RStateMgr.m_light0Ambient.g;
-        dst.ambient[2] = color.z * g_RStateMgr.m_light0Ambient.b;
-        dst.ambient[3] = 1.0f;
     }
 
     const float mode[4] = { GetRenderOption() ? 1.0f : 0.0f, GetRenderMode() ? 1.0f : 0.0f, 0, 0 };

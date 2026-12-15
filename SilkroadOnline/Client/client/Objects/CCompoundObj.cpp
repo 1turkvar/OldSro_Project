@@ -464,8 +464,9 @@ void CCompoundObj::SetNormalizedLod(float normalized, int forced)
     if (forced || clamped != m_lodNormalized)
     {
         m_lodNormalized = clamped;
+        const int oldLevel = m_lodIndex;
         m_lodIndex = (int)(clamped * 4.0f);
-        if (m_pMixer)
+        if (m_pMixer && (forced || oldLevel != m_lodIndex))
             m_pMixer->SetFrameSkipLevel(m_lodIndex);   // 0xC52A70
     }
 }

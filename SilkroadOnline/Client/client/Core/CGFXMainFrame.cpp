@@ -1,4 +1,5 @@
 #include "CGFXMainFrame.h"
+#include "PerformancePanel.h"
 #include "BSLib/BSDebug.h"   // BSAssertDialog (0x49E490)
 #include "CProcess.h"
 #include "CGWnd.h"
@@ -204,6 +205,7 @@ void CGFXMainFrame::ProcessFrame()
 
     if ( m_FrameTimer.Update() )
     {
+        PerformancePanel::UpdateTiming(true);
         DWORD dwTime = m_FrameTimer.m_dwTime;
         DWORD dwPrevTick = g_dwFrameTick;
         g_dwFrameTick = dwTime / 50;
@@ -221,6 +223,7 @@ void CGFXMainFrame::ProcessFrame()
         m_pProcess->m_fElapsedTime += g_fElapsedTime;
         CObjChild::UpdateAllObjectTimers();
         UpdateProcess();   // slot 11
+        PerformancePanel::UpdateTiming(false);
     }
 
     if ( m_RenderTimer.Update() )
@@ -290,13 +293,18 @@ char CGFXMainFrame::RenderProcess()
         return 0;
     if ( !g_bAppActive )
     {
+        PerformancePanel::CancelFrame();
         Sleep(20);   // inactive window: do not render, do not spin
         return 1;
     }
 
+    PerformancePanel::StartFrame();
     SendGraphicsMessage(GFXMSG_PRE_RENDER, 0, 0);
     if ( !g_pCamera->BeginScene() )                   // video slot 25
+    {
+        PerformancePanel::CancelFrame();
         return 1;
+    }
     SendGraphicsMessage(GFXMSG_RENDER_3D, 0, 0);
     m_pProcess->DispatchEnabledPhases();              // process slot 13: the 3D pass
     SendGraphicsMessage(GFXMSG_RENDER_2D, 0, 0);
@@ -305,7 +313,9 @@ char CGFXMainFrame::RenderProcess()
         (*it)->CGWnd::DispatchEnabledPhasesAlias();   // draw each root window
     SendGraphicsMessage(GFXMSG_POST_RENDER, 0, 0);
     g_pCamera->EndScene();                            // video slot 26
-    g_pCamera->Present(NULL, NULL, NULL, NULL);       // video slot 27
+    PerformancePanel::BeforePresent();
+    bool presented = g_pCamera->Present(NULL, NULL, NULL, NULL);       // video slot 27
+    PerformancePanel::AfterPresent(presented);
     return 1;
 }
 

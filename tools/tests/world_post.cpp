@@ -126,7 +126,9 @@ static void CheckPasses(IDirect3DDevice9* d)
             OK(d->Clear(1, &r, D3DCLEAR_TARGET, 0xffffffff, 1, 0));
         }
         s_post.fxaa = (mode & 1) != 0;
+        s_post.drawCalls = 0;
         s_post.Finish(d, out, scene, a, b, (mode & 2) != 0, 40, 198);
+        CHECK(s_post.drawCalls == ((mode & 2) ? 4u : 1u));
         OK(d->EndScene());
         IDirect3DSurface9* restored = NULL;
         OK(d->GetDepthStencilSurface(&restored));

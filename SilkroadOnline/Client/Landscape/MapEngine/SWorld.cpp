@@ -1,5 +1,6 @@
 #include "NavMesh_new/RegionManagerBody.h"      // g_pRegionManager / IDungeon (winsock2.h before windows.h)
 #include "Landscape/MapEngine/SWorld.h"
+#include "SkinQueue.h"
 #include <math.h>                               // pow
 #include <stdio.h>                              // sprintf_s
 #include <stdlib.h>                             // free
@@ -2510,8 +2511,12 @@ void SWorld::DrawOutdoorWorld()
         {
             CIObject* pObject = FindIndexedObject(pNode);
             if ( pObject && (short)pObject->m_wRegionId >= 0 && m_fWaterHeight > pObject->m_vWorldPos.y )
+            {
+                SkinQueue::Before(pObject);
                 pObject->Render();
+            }
         }
+        SkinQueue::Flush();
         EndRendererPass();
     }
 
@@ -2547,8 +2552,12 @@ void SWorld::DrawOutdoorWorld()
         {
             CIObject* pObject = FindIndexedObject(pNode);
             if ( pObject && (short)pObject->m_wRegionId >= 0 && m_fWaterHeight <= pObject->m_vWorldPos.y )
+            {
+                SkinQueue::Before(pObject);
                 pObject->Render();
+            }
         }
+        SkinQueue::Flush();
         EndRendererPass();
     }
 
@@ -3248,9 +3257,12 @@ void SWorld::ApplyGlow()
         return;
     if (UseShaderPost())
     {
+        s_post.drawCalls = 0;
         s_post.Finish(g_RStateMgr.m_pDevice, m_pSavedRenderTarget, m_pScreenTexture,
                       m_pGlowTexture1, m_pGlowTexture2, m_adwOption[OPTION_GLOW] != 0,
                       m_byGlowThreshold, m_byGlowAlpha);
+        g_RStateMgr.m_nDrawCallCount += s_post.drawCalls;
+        g_RStateMgr.m_nPrimitiveCount += 2 * s_post.drawCalls;
         ReleaseAndClear(m_pScreenSurface);
         ReleaseAndClear(m_pSavedRenderTarget);
         return;

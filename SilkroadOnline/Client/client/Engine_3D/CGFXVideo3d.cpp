@@ -276,10 +276,10 @@ bool CGFXVideo3d::Present(const RECT* pSourceRect, const RECT* pDestRect, HWND h
                           const RGNDATA* pDirtyRegion)
 {
     // Presents through the global device pointer (the same device as m_pd3dDevice).
-    if (g_pd3dDevice->Present(pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion) != D3DERR_DEVICELOST)
-        return true;
-    m_bDeviceLost = true;
-    return false;
+    HRESULT hr = g_pd3dDevice->Present(pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion);
+    if (hr == D3DERR_DEVICELOST)
+        m_bDeviceLost = true;
+    return SUCCEEDED(hr);
 }
 
 // 0xBAD7B0
@@ -431,7 +431,7 @@ bool CGFXVideo3d::CheckDeviceState()
         return true;
     }
     if (hr == D3DERR_DEVICELOST)
-        return true;   // still lost: the caller draws anyway (the device ignores it)
+        return false;  // Do not submit another scene or Present while lost.
     if (hr == D3DERR_DEVICENOTRESET)
     {
         // Windowed: take the current desktop format for the back buffer.

@@ -1,4 +1,5 @@
 #include "CEntityManager.h"
+#include "SkinQueue.h"
 #include <new>                                  // placement new
 #include <stdlib.h>                             // free
 #include <string.h>                             // memcpy
@@ -148,8 +149,12 @@ int CEntityManager::RenderEntities()
     {
         CIEntity* pEntity = EntityFromLink(pLink);
         if ( pEntity->m_dwEntityId && pEntity->m_dwState )
+        {
+            SkinQueue::Before(pEntity);
             pEntity->Render();
+        }
     }
+    SkinQueue::Flush();
     return 0;
 }
 

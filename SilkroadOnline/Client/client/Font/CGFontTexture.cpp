@@ -602,7 +602,7 @@ void CGFontTexture::DrawTextRun(int x, int y, BYTE byAlpha, bool label)
     }
 
     // The glyphs, wrapped as laid out.
-    const bool batch = label && !m_dwUnderline && g_instanceStream.enabled;
+    const bool batch = label && !m_dwUnderline && g_instanceStream.Active();
     SGlyphRun run((m_nStyle & STYLE_SHADOW) != 0, m_fScale, dwColor);
     const int nLineHeight = GetFontHeight();
     unsigned int nLineWidth = 0;

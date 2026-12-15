@@ -8,6 +8,8 @@ $temp = [IO.Path]::GetTempFileName()
 try {
     $jobs = @(
         @('vs_3_0', 'StaticInstance'),
+        @('vs_3_0', 'SkinInstance'),
+        @('vs_3_0', 'TextureSkinInstance'),
         @('vs_3_0', 'GlyphInstance'),
         @('ps_3_0', 'StaticPixel'),
         @('ps_3_0', 'GlyphPixel')
@@ -15,7 +17,9 @@ try {
     foreach ($job in $jobs) {
         $profile = $job[0]
         $entry = $job[1]
-        & $fxc /nologo /WX /O3 /T $profile /E $entry /Fo $temp $source
+        $defines = @()
+        if ($entry -eq 'TextureSkinInstance') { $defines = @('/D','TEXTURE_POSE=1') }
+        & $fxc /nologo /WX /O3 @defines /T $profile /E $entry /Fo $temp $source
         if ($LASTEXITCODE -ne 0) { throw "fxc failed for $entry ($profile)" }
         $bytes = [IO.File]::ReadAllBytes($temp)
         $lines += "static const DWORD s_${entry}[] = {"

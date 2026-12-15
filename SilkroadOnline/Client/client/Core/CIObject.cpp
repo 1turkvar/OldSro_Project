@@ -1,4 +1,5 @@
 #include "CIObject.h"
+#include "SkinQueue.h"
 #include "CCObjCharacter.h"               // the character model (m_pAnimation)
 #include "SGWndRuntimeClass.h"
 #include <new>                                  // placement new
@@ -368,6 +369,8 @@ void CIObject::Render()
     }
 
     pModel->SetNormalizedLod(fLod, 0);                                   // ICompoundObj slot 2
+    if (SkinQueue::Collect(this))
+        return;
     GetModelRenderer()->QueueRenderItem(GetCompoundObj(), 0);
     GetModelRenderer()->ResetAlphaTestState();
     GetModelRenderer()->RenderQueue();

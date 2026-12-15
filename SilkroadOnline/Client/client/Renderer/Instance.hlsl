@@ -31,6 +31,40 @@ LitVertex StaticInstance(float4 pos : POSITION, float3 normal : NORMAL, float2 u
     return o;
 }
 
+// RGB declaration swizzles packed byte slots. Slot zero is the identity matrix.
+#ifdef TEXTURE_POSE
+sampler2D poseTexture : register(s0);
+float4 PoseRow(int row, float actor)
+{
+    return tex2Dlod(poseTexture,float4((row+0.5)/256.0,(actor+0.5)/16.0,0,0));
+}
+#define SkinInstance TextureSkinInstance
+#else
+float4 boneRows[216] : register(c32);
+float4 PoseRow(int row, float baseRow)
+{
+    return boneRows[row + (int)baseRow];
+}
+#endif
+LitVertex SkinInstance(float4 pos : POSITION, float weight : BLENDWEIGHT,
+                       float4 slots : BLENDINDICES, float3 normal : NORMAL, float2 uv : TEXCOORD0,
+                       float4 x : TEXCOORD1, float4 y : TEXCOORD2, float4 z : TEXCOORD3,
+                       float4 w : TEXCOORD4, float4 viewZ : TEXCOORD5,
+                       float4 light : TEXCOORD6, float4 ambient : TEXCOORD7)
+{
+    int2 idx = (int2)(slots.zy * 255.0 + 0.5) * 3;
+    float4 a = lerp(PoseRow(idx.y,ambient.w),   PoseRow(idx.x,ambient.w),   weight);
+    float4 b = lerp(PoseRow(idx.y+1,ambient.w), PoseRow(idx.x+1,ambient.w), weight);
+    float4 c = lerp(PoseRow(idx.y+2,ambient.w), PoseRow(idx.x+2,ambient.w), weight);
+    float4 p = float4(dot(pos,a), dot(pos,b), dot(pos,c), 1);
+    float3 n = float3(dot(normal,a.xyz), dot(normal,b.xyz), dot(normal,c.xyz));
+    n *= rsqrt(max(dot(n,n), 1e-12));
+    // vss2 linear height fog uses the unposed height, exponential uses the posed height.
+    if (!mode.x)
+        light.w += pos.y - p.y;
+    return StaticInstance(p,n,uv,x,y,z,w,viewZ,light,ambient);
+}
+
 LitVertex GlyphInstance(float2 corner : POSITION, float4 bounds : TEXCOORD0,
                         float4 atlas : TEXCOORD1, float4 tint : COLOR0)
 {
@@ -43,6 +77,7 @@ LitVertex GlyphInstance(float2 corner : POSITION, float4 bounds : TEXCOORD0,
     return o;
 }
 
+#ifndef TEXTURE_POSE
 sampler2D atlasTex : register(s0);
 float4 fogColor : register(c0); // rgb = fog colour, a = fog enable
 float4 texMode  : register(c1); // x = textured (0 or 1), y = modulate scale (1 or 2)
@@ -65,3 +100,4 @@ float4 GlyphPixel(float4 color : COLOR0, float2 uv : TEXCOORD0) : COLOR0
 {
     return tex2D(atlasTex, uv) * color;
 }
+#endif

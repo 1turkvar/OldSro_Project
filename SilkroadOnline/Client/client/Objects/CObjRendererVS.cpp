@@ -1,5 +1,7 @@
 #include "CObjRendererVS.h"
 #include "InstanceStream.h"
+#include "CrowdRender.h"
+#include "SkinQueue.h"
 #include <stdio.h>
 #include <string.h>              // strlen
 #include <intrin.h>              // __debugbreak
@@ -434,22 +436,39 @@ void CObjRendererVS::SelectVertexShader(int nTechnique, int nLight, int nTexCoor
 }
 
 // 0xBF0310
-void CObjRendererVS::UploadBoneMatrices(const LVector<CRTSocket*>::Type* pBones, const LVector<WORD>::Type* pBoneIndices)
+bool CObjRendererVS::UploadBoneMatrices(const LVector<CRTSocket*>::Type* pBones, const LVector<WORD>::Type* pBoneIndices)
 {
+    if (!pBones || !pBoneIndices)
+        return false;
     if (pBoneIndices == m_pLastBoneSet)
-        return;
-    m_pLastBoneSet = pBoneIndices;
+        return true;
+    m_pLastBoneSet = NULL;
 
     UINT nRegister = VSC_BONE_MATRICES;
-    for (LVector<WORD>::Type::const_iterator it = pBoneIndices->begin(); it != pBoneIndices->end(); ++it, nRegister += 3)
+    float block[12 * CrowdRender::BonesPerBlock];
+    unsigned used = 0;
+    for (LVector<WORD>::Type::const_iterator it = pBoneIndices->begin(); it != pBoneIndices->end(); ++it)
     {
+        if (*it >= pBones->size())
+            return false;
         const CRTSocket* pBone = (*pBones)[*it];
+        if (!pBone || ((pBone->m_flags & 2) ? !pBone->m_pWorldMatrix : !pBone->m_pPose))
+            return false;
         // A bone with its own world matrix (flag 2) uses it, the others the third matrix of the pose.
         const D3DXMATRIX* pMatrix = (pBone->m_flags & 2) ? pBone->m_pWorldMatrix : &pBone->m_pPose[2];
-        D3DXMATRIX transposed;
-        D3DXMatrixTranspose(&transposed, pMatrix);
-        SetShaderConstant(nRegister, transposed, 3);
+        CrowdRender::PackBone(block + used * 12, *pMatrix);
+        if (++used == CrowdRender::BonesPerBlock)
+        {
+            if (FAILED(g_RStateMgr.m_pDevice->SetVertexShaderConstantF(nRegister, block, used * 3)))
+                return false;
+            nRegister += used * 3;
+            used = 0;
+        }
     }
+    if (used && FAILED(g_RStateMgr.m_pDevice->SetVertexShaderConstantF(nRegister, block, used * 3)))
+        return false;
+    m_pLastBoneSet = pBoneIndices;
+    return true;
 }
 
 // slot 36 (0xBEEAA0)
@@ -897,13 +916,41 @@ void CObjRendererVS::RenderObjects(int nCount, const LVector<SRenderItem>::Type*
     g_RStateMgr.GetRenderState(D3DRS_FOGENABLE, &m_dwSavedFogEnable);
     g_RStateMgr.SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_MODULATE2X);
     m_dwFogOverrideFlags = 0;
+    SRenderItem grouped[CrowdRender::Window];
+    DWORD drawn[SkinQueue::Capacity] = {0};
+    SkinQueue::Coverage coverage[SkinQueue::Capacity][32];
+    const bool skinPass = SkinQueue::Drawing() && pItems == &m_queue &&
+                          nCount >= 2 && nCount <= SkinQueue::Capacity;
+    if (skinPass && !m_bPointLight && g_instanceStream.Active() && g_instanceStream.skinVS && OpaqueQueueState())
+        DrawSkinGroups(&(*pItems)[0], nCount, drawn, coverage);
+    else if (skinPass)
+        memset(coverage, 0, sizeof(coverage));
+    unsigned first = 0, end = 0;
+    DWORD candidates = 0;
+    bool reordered = false;
     for (unsigned int nItem = 0; nItem < (unsigned int)nCount; ++nItem)
     {
-        const SRenderItem& item = (*pItems)[nItem];
-        if (g_instanceStream.enabled && !m_bPointLight && !m_dwFogOverrideFlags &&
-            !g_GlobalObj.IsSoftwareSkinning() && nItem + 2 < (unsigned)nCount)
+        const SRenderItem* source = &(*pItems)[nItem];
+        unsigned available = nCount - nItem;
+        const bool canBatch = !skinPass && available >= 3 && g_instanceStream.Active() && !m_bPointLight &&
+                              !m_dwFogOverrideFlags && !g_GlobalObj.IsSoftwareSkinning();
+        if (nItem >= end)
         {
-            unsigned consumed = DrawStaticRun(&item, nCount - nItem);
+            reordered = false;
+            first = nItem;
+            candidates = 1;
+            if (canBatch && available >= 4)
+                end = first + PrepareWindow(source, available, grouped, reordered, candidates);
+        }
+        if (reordered)
+        {
+            source = grouped + (nItem - first);
+            available = end - nItem;
+        }
+        const SRenderItem& item = *source;
+        if (canBatch && available >= 3 && (candidates & (1u << (nItem - first))))
+        {
+            unsigned consumed = DrawStaticRun(source, available);
             if (consumed)
             {
                 nItem += consumed - 1;
@@ -925,6 +972,20 @@ void CObjRendererVS::RenderObjects(int nCount, const LVector<SRenderItem>::Type*
         m_bPointLightDisabled = pObject->m_movementEnabled;
         m_pModDriver = pObject->GetModDriver();
         const int nCallbackFlags = pObject->InvokeAttachedCallback(5);
+        if (skinPass && drawn[nItem] && pObject->m_geometry.size() <= 32 &&
+            drawn[nItem] == (0xffffffffu >> (32 - pObject->m_geometry.size())))
+        {
+            // Every part has been submitted. Keep the callback pair and last world transform.
+            const D3DXMATRIX* world = static_cast<const D3DXMATRIX*>(pObject->GetTransform());
+            g_RStateMgr.m_pTransformCache->matWorld = *world;
+            g_RStateMgr.m_pDevice->SetTransform(D3DTS_WORLD, world);
+            BindIndexBuffer(NULL);
+            EndObjectPass();
+            if (m_pModDriver)
+                m_pModDriver->ResetModifiers();
+            pObject->InvokeAttachedCallback(6);
+            continue;
+        }
         if (pObject->GetBehaviorByte() && pObject->m_packedColor)
         {
             const D3DXMATRIX* pWorld = m_pItemWorldMatrix ? m_pItemWorldMatrix
@@ -967,8 +1028,12 @@ void CObjRendererVS::RenderObjects(int nCount, const LVector<SRenderItem>::Type*
 
             m_nCurrentShaderKey = NO_SHADER;
             GeometryMap& geometries = GetGeometries(pObject);
-            for (GeometryMap::iterator it = geometries.begin(); it != geometries.end(); ++it)
+            DWORD skip = skinPass ? drawn[nItem] : 0;
+            unsigned part = 0;
+            for (GeometryMap::iterator it = geometries.begin(); it != geometries.end(); ++it, skip >>= 1, ++part)
             {
+                if (skip & 1)
+                    continue;
                 m_dwGeometryKey = it->first;
                 m_pCurrentGeometry = it->second;
                 m_pCurrentGeometryResource = m_pCurrentGeometry->m_resource;
@@ -978,7 +1043,9 @@ void CObjRendererVS::RenderObjects(int nCount, const LVector<SRenderItem>::Type*
                 if (m_pModDriver)
                     m_pModDriver->SetModifierRange(m_dwGeometryKey, &pObject->m_material, &m_dwModifierFlags);
                 BindIndexBuffer(SelectIndexBuffer(m_pCurrentGeometry));
-                if (m_pCurrentGeometryResource->m_dwFileFlags & CResObject::FILEFLAG_TWO_SIDED)
+                if (skinPass && part < 32 && coverage[nItem][part].bits)
+                    RenderSkinnedMeshes(coverage[nItem][part].bits);
+                else if (m_pCurrentGeometryResource->m_dwFileFlags & CResObject::FILEFLAG_TWO_SIDED)
                     RenderMeshTwoSided();
                 else
                     RenderMesh();
@@ -1030,6 +1097,8 @@ namespace
         return range.sourceRange ? &range.sourceRange->indices : &range.indices;
     }
 }
+
+#include "SkinRun.inl"
 
 void CObjRendererVS::SetMaterialColorConstants(const D3DCOLORVALUE& diffuse)
 {
@@ -1353,8 +1422,8 @@ void CObjRendererVS::RenderSkinnedPass(const D3DXMATRIX* pWorld, BOOL bSingleObj
         {
             if (!it->indexCount)
                 continue;
-            if (pBones)
-                UploadBoneMatrices(pBones, GetRangeBones(*it));
+            if (pBones && !UploadBoneMatrices(pBones, GetRangeBones(*it)))
+                continue;
             DrawRange(*it);
         }
         if (bSingleObject)
@@ -1365,8 +1434,10 @@ void CObjRendererVS::RenderSkinnedPass(const D3DXMATRIX* pWorld, BOOL bSingleObj
 }
 
 // 0xBF29A0
-void CObjRendererVS::RenderSkinnedMeshes()
+void CObjRendererVS::RenderSkinnedMeshes(unsigned completed)
 {
+    SkinQueue::Coverage coverage = { completed };
+    unsigned ordinal = 0;
     CCompoundObj* pObject = static_cast<CCompoundObj*>(m_pCurrentObject);
     m_pLastBoneSet = NULL;
     if (m_bPointLightDisabled)
@@ -1419,7 +1490,8 @@ void CObjRendererVS::RenderSkinnedMeshes()
         {
             if (!it->indexCount)
                 continue;
-            UploadBoneMatrices(pBones, GetRangeBones(*it));   // quirk: pBones is not checked here
+            if (coverage.Has(ordinal++) || !UploadBoneMatrices(pBones, GetRangeBones(*it)))
+                continue;
             DrawRange(*it);
         }
         RestoreColorBlend(dwBlendColor);

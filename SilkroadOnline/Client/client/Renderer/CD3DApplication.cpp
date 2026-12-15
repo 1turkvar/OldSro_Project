@@ -1,4 +1,5 @@
 #include "CD3DApplication.h"
+#include "PresentPolicy.h"
 #include "CD3DSettingsDialog.h"
 #include "CMsgHandler.h"
 #include "DXUtil.h"                 // DXUtil_Timer, D3DUtil_SetDeviceCursor, D3DUtil_D3DFormatToString
@@ -43,6 +44,7 @@ namespace
     // Initialize3DEnvironment and Reset3DEnvironment.
     void PublishBackBuffer(CD3DApplication* pApp)
     {
+        PresentPolicy::ReadBack(pApp->m_pd3dDevice, pApp->m_d3dpp);
         IDirect3DSurface9* pBackBuffer = NULL;
         pApp->m_pd3dDevice->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &pBackBuffer);
         pBackBuffer->GetDesc(&pApp->m_d3dsdBackBuffer);
@@ -193,9 +195,16 @@ HRESULT CD3DApplication::Reset3DEnvironment()
     }
 
     // Reset the device
+    D3DPRESENT_PARAMETERS requested = m_d3dpp;
     HRESULT hr = m_pd3dDevice->Reset(&m_d3dpp);
+    if (PresentPolicy::RetrySingle(hr, requested))
+    {
+        m_d3dpp = requested;
+        hr = m_pd3dDevice->Reset(&m_d3dpp);
+    }
     if (FAILED(hr))
     {
+        m_d3dpp = requested;
         switch (hr)
         {
         case D3DERR_DRIVERINTERNALERROR:
@@ -493,7 +502,8 @@ EndWindowedDeviceComboSearch:
     m_d3dSettings.Windowed_MultisampleType = *(D3DMULTISAMPLE_TYPE*)pBestDeviceCombo->pMultiSampleTypeList->GetPtr(0);
     m_d3dSettings.Windowed_MultisampleQuality = 0;
     m_d3dSettings.Windowed_VertexProcessingType = *(VERTEXPROCESSING_TYPE*)pBestDeviceCombo->pVertexProcessingTypeList->GetPtr(0);
-    m_d3dSettings.Windowed_PresentInterval = *(UINT*)pBestDeviceCombo->pPresentIntervalList->GetPtr(0);
+    m_d3dSettings.Windowed_PresentInterval = PresentPolicy::InitialInterval(
+        pBestDeviceInfo->Caps.PresentationIntervals, PresentPolicy::Preference());
     return true;
 }
 
@@ -599,7 +609,8 @@ EndFullscreenDeviceComboSearch:
     m_d3dSettings.Fullscreen_MultisampleType = *(D3DMULTISAMPLE_TYPE*)pBestDeviceCombo->pMultiSampleTypeList->GetPtr(0);
     m_d3dSettings.Fullscreen_MultisampleQuality = 0;
     m_d3dSettings.Fullscreen_VertexProcessingType = *(VERTEXPROCESSING_TYPE*)pBestDeviceCombo->pVertexProcessingTypeList->GetPtr(0);
-    m_d3dSettings.Fullscreen_PresentInterval = D3DPRESENT_INTERVAL_DEFAULT;
+    m_d3dSettings.Fullscreen_PresentInterval = PresentPolicy::InitialInterval(
+        pBestDeviceInfo->Caps.PresentationIntervals, PresentPolicy::Preference());
     return true;
 }
 
@@ -661,7 +672,6 @@ HRESULT CD3DApplication::HandlePossibleSizeChange()
 void CD3DApplication::BuildPresentParamsFromSettings()
 {
     m_d3dpp.Windowed = m_d3dSettings.IsWindowed;
-    m_d3dpp.BackBufferCount = 1;
     m_d3dpp.MultiSampleType = m_d3dSettings.MultisampleType();
     m_d3dpp.MultiSampleQuality = m_d3dSettings.MultisampleQuality();
     m_d3dpp.SwapEffect = D3DSWAPEFFECT_DISCARD;
@@ -686,6 +696,7 @@ void CD3DApplication::BuildPresentParamsFromSettings()
         m_d3dpp.FullScreen_RefreshRateInHz = m_d3dSettings.Fullscreen_DisplayMode.RefreshRate;
     }
     m_d3dpp.PresentationInterval = m_d3dSettings.PresentInterval();
+    m_d3dpp.BackBufferCount = PresentPolicy::Buffers(m_d3dpp, PresentPolicy::Preference());
 }
 
 // 0xBB1200: draws the scene.
@@ -862,13 +873,20 @@ HRESULT CD3DApplication::Initialize3DEnvironment()
     behaviorFlags |= D3DCREATE_MULTITHREADED;
 
     // Create the device
+    D3DPRESENT_PARAMETERS requested = m_d3dpp;
     hr = m_pD3D->CreateDevice(m_d3dSettings.AdapterOrdinal(), pDeviceInfo->DeviceType, m_hWndFocus,
                               behaviorFlags, &m_d3dpp, &m_pd3dDevice);
+    if (PresentPolicy::RetrySingle(hr, requested))
+    {
+        m_d3dpp = requested;
+        hr = m_pD3D->CreateDevice(m_d3dSettings.AdapterOrdinal(), pDeviceInfo->DeviceType, m_hWndFocus,
+                                  behaviorFlags, &m_d3dpp, &m_pd3dDevice);
+    }
     g_pd3dDevice = m_pd3dDevice;
     ClientLog_Write(
         SUCCEEDED(hr) ? CLOG_RENDER : CLOG_ERR,
         "D3D9",
-        "CreateDevice hr=0x%08X win=%d size=%ux%u bbFmt=%d dsFmt=%d ms=%d(%u) vp=0x%X",
+        "CreateDevice hr=0x%08X win=%d size=%ux%u bbFmt=%d dsFmt=%d ms=%d(%u) vp=0x%X interval=0x%X buffers=%u",
         (unsigned)hr,
         (int)m_d3dpp.Windowed,
         (unsigned)m_d3dpp.BackBufferWidth,
@@ -877,7 +895,7 @@ HRESULT CD3DApplication::Initialize3DEnvironment()
         (int)m_d3dpp.AutoDepthStencilFormat,
         (int)m_d3dpp.MultiSampleType,
         (unsigned)m_d3dpp.MultiSampleQuality,
-        (unsigned)behaviorFlags
+        (unsigned)behaviorFlags, m_d3dpp.PresentationInterval, m_d3dpp.BackBufferCount
     );
 
     if (SUCCEEDED(hr))

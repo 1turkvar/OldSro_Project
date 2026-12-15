@@ -1,6 +1,8 @@
 #include "NavMesh_new/RegionManagerBody.h"      // g_pRegionManager (winsock2.h before windows.h)
 #include "AnimationSetNames.h"            // g_aAnimationSetNames (0x00EC6280)
 #include "CGame.h"
+#include "InstanceStream.h"
+#include "PerformancePanel.h"
 #include "NumberFormat.h"   // FormatUnsignedNumber (0xBAA2A0)
 #include "AsyncTextureList.h"                    // ShutdownAsyncObjects
 #include "CTextStringManager.h"                 // g_TextStringManager (0x00EEDE90): the UI text table
@@ -77,6 +79,7 @@
 #include "CIDecoMoveObj.h"                     // CClassLink<CIDecoMoveObj>::ms_nCount (the overlay's Ref count)
 #include <intrin.h>                             // __debugbreak
 #include <strsafe.h>                            // StringCchPrintfA (last: it deprecates the unsafe CRT names)
+#include "PerformancePanel.inl"
 
 // --- the request / acknowledge opcode table (0x00EC2474) and its three maps -------------------------
 // Every request opcode the client may send only once until the server acknowledges it: the request
@@ -487,6 +490,7 @@ char CGame::Shutdown()
         delete g_pEntityManager;
         g_pEntityManager = NULL;
     }
+    PerformancePanel::Interrupt();
     if ( m_pFontTexture )
     {
         delete m_pFontTexture;                             // slot 0, flags 1
@@ -590,6 +594,7 @@ char CGame::OnGraphicsMessage(SGFXMessage* pMsg)
     }
     case 0x801:   // device lost: drop the device objects
     {
+        PerformancePanel::Interrupt();
         IResourceMgr* pResourceManager = g_GlobalObj.m_pResourceMgr;
         pResourceManager->DestroyDynamicVertexBuffer(g_pFontDynVB_EECD74);   // slot 16
         g_pFontDynVB_EECD74 = NULL;
@@ -622,6 +627,7 @@ char CGame::OnGraphicsMessage(SGFXMessage* pMsg)
         break;
     }
     case 0x803:   // device deleted
+        PerformancePanel::Interrupt();
         g_World.OnDeviceDeleted();
         if ( g_GlobalObj.m_pEffectManager )
             ShutdownEasyFx();
@@ -631,10 +637,14 @@ char CGame::OnGraphicsMessage(SGFXMessage* pMsg)
         TraceCacheEntries(m_mediaTextures);
         TraceCacheEntries(m_particleTextures);
         break;
+    case GFXMSG_PROCESS_CHANGED:
+        PerformancePanel::Interrupt();
+        break;
     case GFXMSG_RENDER_3D:
         PrepareSceneRendering();
         break;
     case GFXMSG_RENDER_2D:
+        PerformancePanel::sceneCalls = g_RStateMgr.m_nDrawCallCount;
         PrepareOverlayRenderState();
         break;
     case GFXMSG_POST_RENDER:
@@ -950,6 +960,7 @@ void CGame::PrepareSceneRendering()
 {
     g_RStateMgr.m_nPrimitiveCount = 0;
     g_RStateMgr.m_nDrawCallCount = 0;
+    PerformancePanel::Begin();
     m_Camera.UpdateMatrices(TRUE);
     g_pCamera->ApplyCameraTransforms(&m_Camera);   // slot 23
 
@@ -969,6 +980,7 @@ void CGame::PrepareSceneRendering()
 // 0x8423D0
 void CGame::RenderOverlay()
 {
+    PerformancePanel::End();
     // The debug console is not in the process tree: draw it here (slot 16).
     if ( m_pConsole->IsVisible() )
         m_pConsole->DispatchEnabledPhasesAlias();
@@ -1079,7 +1091,9 @@ void CGame::RenderOverlay()
         }
     }
 
-    if ( g_pCGInterface && m_pFontTexture && m_pProcess )
+    if ( PerformancePanel::meter.visible && g_pCGInterface && g_pLocalPlayer && m_pProcess )
+        PerformancePanel::Draw(GetFontHandle(0));
+    else if ( g_pCGInterface && m_pFontTexture && m_pProcess )
     {
         char szFps[32];
         sprintf_s(szFps, sizeof(szFps), "FPS: %d", m_RenderTimer.m_nFps);
