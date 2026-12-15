@@ -1,3 +1,4 @@
+#include "CIFItemChest.h"
 #include "../../../ConsignmentTrade.h"
 #include "NavMesh_new/RegionManagerBody.h"   // (winsock2.h before windows.h, as the other CIGIDObject users)
 #include "CInterfaceNetSender.h"
@@ -1901,7 +1902,7 @@ void CInterfaceNetSender::SendMultiLetter(LVector<LWString>::Type* pNames, LWStr
 }
 
 // 0x826460
-void CInterfaceNetSender::SendItemMallPurchase(DWORD dwPackageId, DWORD dwShopId, BYTE byTab, BYTE bySlot,
+bool CInterfaceNetSender::SendItemMallPurchase(DWORD dwPackageId, DWORD dwShopId, BYTE byTab, BYTE bySlot,
                                                WORD wQuantity, int nUnused, __int64 llPointPrice,
                                                LString strItemCode)
 {
@@ -1917,14 +1918,22 @@ void CInterfaceNetSender::SendItemMallPurchase(DWORD dwPackageId, DWORD dwShopId
     op.wQuantity = wQuantity;
     op.dwObjectId = dwPackageId;
     op.payment.SetPrice(PAYMENT_DEVICE_SILK_POINT, llPointPrice);   // (inlined)
-    if ( BeginNetRequest(OPCODE_ITEM_OPERATION, FALSE) )
-    {
-        CMsgStreamBuffer msg(OPCODE_ITEM_OPERATION);
-        msg.BeginWrite();
-        op.Serialize(&msg, 0);
-        Send(msg);
-    }
+    const bool chest = CIFItemChest::MallDelivery();
+    GUID request;
+    if ( chest && FAILED(CoCreateGuid(&request)) )
+        return false;
+    if ( !BeginNetRequest(OPCODE_ITEM_OPERATION, FALSE) )
+        return false;
+    g_pCGInterface->SetItemMovePending(1);
+    CIFItemChest::TrackPurchase(chest ? dwPackageId : 0);
+    CMsgStreamBuffer msg(OPCODE_ITEM_OPERATION);
+    msg.BeginWrite();
+    op.Serialize(&msg, 0);
+    if ( chest )
+        msg.WriteBytes(&request,sizeof(request));
+    Send(msg);
     BSDebugOutput("SendNetMsgItemMall : ShopID(%d), Tab(%d), Index(%d)", dwShopId, byTab, bySlot);
+    return true;
 }
 
 namespace

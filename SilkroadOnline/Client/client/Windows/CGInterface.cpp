@@ -1685,6 +1685,7 @@ void CGInterface::RaiseOverlayWindows()
 // login (the default camera is set); 2: a teleport (the warp sound plays).
 char CGInterface::OnCreate(int nParam)
 {
+    CIFItemChest::ResetMallDelivery();
     if (!g_Game.m_settings.dwLanguage)
     {
         HIMC hImc = ImmGetContext(g_pMainFrame->GetHWnd());
@@ -6336,8 +6337,10 @@ char CGInterface::SendBuyItemMallItem(int nMallKind, DWORD dwShopId, BYTE byTab,
     GUID chestRequest;
     if ( toItemChest && FAILED(CoCreateGuid(&chestRequest)) )
         return 0;
+    if ( !BeginNetRequest(kOpItemOperation, FALSE) )
+        return 0;
     SetItemMovePending(1);
-    if ( BeginNetRequest(kOpItemOperation, FALSE) )
+    CIFItemChest::TrackPurchase(toItemChest ? op.dwObjectId : 0);
     {
         CMsgStreamBuffer msg(kOpItemOperation);
         msg.BeginWrite();

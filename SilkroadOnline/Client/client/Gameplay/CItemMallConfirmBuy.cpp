@@ -1,3 +1,4 @@
+#include "CIFItemChest.h"
 #include "CItemMallConfirmBuy.h"
 #include "CIFItemMall.h"
 #include "CIFItemMallConfirmSlot.h"
@@ -38,6 +39,7 @@ SGWndRuntimeClass g_CItemMallConfirmBuyRuntimeClass("CItemMallConfirmBuy",
 
 // 0xDC9554: the CItemMallConfirmBuy message map, walked by the dispatcher.
 BEGIN_MSGMAP(CItemMallConfirmBuy, CIFWnd)
+    MSGMAP_ENTRY(0x1, 0x0, CIFItemChest::DELIVERY_BAG, CIFItemChest::DELIVERY_CHEST, MSGSIG_V_ID, CItemMallConfirmBuy::OnMallDelivery)
     MSGMAP_ENTRY(0x1, 0x0, 61, 61, MSGSIG_V, CItemMallConfirmBuy::OnBuy)                        // 0x7C4880
     MSGMAP_ENTRY(0x1, 0x0, 62, 62, MSGSIG_V, CItemMallConfirmBuy::OnCancel)                     // 0x7C2A10
     MSGMAP_ENTRY(0x1, 0x0, 60, 60, MSGSIG_V, CItemMallConfirmBuy::OnPointButton)                // 0x7C3630
@@ -368,6 +370,7 @@ void CItemMallConfirmBuy::OnBuy()
     const int nSilk = (int)(g_pCGInterface->m_dw4AC + g_pCGInterface->m_dw4B0 + g_pCGInterface->m_dw4B4);
     const __int64 n64Gold = Inventory()->m_n64Gold;
 
+    const bool chest = GetParent()->IsExactKindOf(&g_CIFItemMallShopSlotRuntimeClass) && CIFItemChest::MallDelivery();
     // The free inventory slots: one per stack of a stackable item, else one per item bought.
     if ( !m_pPackageItem->HasSeveralItems() )
     {
@@ -378,14 +381,14 @@ void CItemMallConfirmBuy::OnBuy()
             if ( (*it)->m_Data.nScrapItemID != (int)pItem->dwID )
                 continue;
             const int nNeeded = IsStackableEntry(pItem, *it) ? 1 : m_wQuantity;
-            if ( pInventory->CountEmptySlots() < nNeeded )
+            if ( !chest && pInventory->CountEmptySlots() < nNeeded )
             {
                 g_pCGInterface->ShowSystemMessage(1, kTextNoSlots, kMessageColor, 0, 1);
                 return;
             }
         }
     }
-    else if ( pInventory->CountEmptySlots() < m_wQuantity )
+    else if ( !chest && pInventory->CountEmptySlots() < m_wQuantity )
     {
         g_pCGInterface->ShowSystemMessage(1, kTextNoSlots, kMessageColor, 0, 1);
         return;
@@ -413,7 +416,8 @@ void CItemMallConfirmBuy::OnBuy()
             OnCancel();
             return;
         }
-        pOldMall->TryLockPendingId(wQuantity);
+        if ( !pOldMall->TryLockPendingId(chest ? 1 : wQuantity) )
+            return;
         if ( (int)pOldMall->m_dwPendingPurchase <= 0 )
         {
             if ( !BSAssertDialog(ASSERT_LINE_DEALING, s_szSourceFile, "ItemMallDealing[%d] <= 0",
@@ -425,10 +429,10 @@ void CItemMallConfirmBuy::OnBuy()
         const SMallItemSlotKey* pKey = pTile->m_pItem->GetSlotKey();
         const SRefPackageItemData* pPackage = m_pPackageItem->GetPackage()->GetData();
         const LString strItemCode(WideToLString(pPackage->strCodeName).c_str());
-        g_pCGInterface->SetItemMovePending(1);
-        g_InterfaceNetSender.SendItemMallPurchase(pPackage->nID,
-                                                  (WORD)pKey->dwShopId, pKey->byTab, pKey->bySlot, m_wQuantity, 0,
-                                                  m_allPrice[PRICE_KIND_SILK_POINT], strItemCode);
+        if ( !g_InterfaceNetSender.SendItemMallPurchase(pPackage->nID,
+                                                  pKey->dwShopId, pKey->byTab, pKey->bySlot, m_wQuantity, 0,
+                                                  m_allPrice[PRICE_KIND_SILK_POINT], strItemCode) )
+            pOldMall->EndPendingTransaction(1);
         OnCancel();
         return;
     }
@@ -562,9 +566,16 @@ void CItemMallConfirmBuy::InitializePurchaseDetails()
 
     // The rows, the quantity text back to 1, the name, the icon; centred.
     LayoutPriceRows();
+    if ( GetParent()->IsExactKindOf(&g_CIFItemMallShopSlotRuntimeClass) )
+        CIFItemChest::AddMallDelivery(this);
     m_pQuantityEdit->SetTextFormatted(s_szQuantityFormat, 1u);
     static_cast<CIFEdit*>(m_resource.FindValueByKey(CONTROL_NAME, true))->AddEditStyle(kNameEditStyle);
     m_resource.FindValueByKey(CONTROL_NAME, true)->SetText(g_TextStringManager.GetText(strName)->c_str());
     m_resource.FindValueByKey(CONTROL_ICON, true)->SetPrimaryTextureName(LString(strIcon.c_str()), 0, 0);
     g_pCGInterface->CenterWndOnScreen(this, 0);
+}
+
+void CItemMallConfirmBuy::OnMallDelivery(int id)
+{
+    CIFItemChest::SelectMallDelivery(this,id);
 }

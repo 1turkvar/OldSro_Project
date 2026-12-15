@@ -143,6 +143,7 @@ public:
     // --- message-map handlers ---
     // 0x7D9C10 (button 1609): add the item to the basket or take it out (the shop panel rebuilt);
     // the box closes.
+    void OnMallDelivery(int id);
     void OnBasketConfirm();
     // 0x7D9C90 / 0x7D9DB0 / 0x7D9D30 (buttons 1608 / 1817 / 2016): the box closes.
     void OnBasketCancel();

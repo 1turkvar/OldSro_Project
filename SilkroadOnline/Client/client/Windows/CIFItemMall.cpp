@@ -332,6 +332,7 @@ char CIFItemMall::OnCreate(int nParam)
         pIcon->SetSelected(0);
     }
 
+    m_bWishlistPurchase = 0;
     m_dwPendingPurchase = 0;
     m_llRemainingPoints = 0;
     m_bShowEventFirst = 0;
@@ -527,6 +528,7 @@ void CIFItemMall::ShowBasketConfirmList()
     m_pConfirmBox->m_pMaximumEdit->SetMaxNumber(llTotal);
     m_pConfirmBox->SetVisible(1);
     m_pConfirmBox->SetMessageType(kStoreMsgAvatarLumpBuy);
+    CIFItemChest::AddMallDelivery(m_pConfirmBox);
 }
 
 // 0x7BD630 (control 6)
@@ -679,14 +681,19 @@ BOOL CIFItemMall::TryLockPendingId(DWORD dwPending)
 void CIFItemMall::EndPendingTransaction(int nResult)
 {
     if ( nResult == 1 || nResult == 2 )
+    {
+        CIFItemChest::TrackPurchase(0);
         m_dwPendingPurchase = 0;
+        m_bPurchasing = 0;
+        m_bWishlistPurchase = 0;
+    }
     if ( HasTimer(TIMER_PURCHASE) )
         KillTimer(TIMER_PURCHASE);
 }
 
 void CIFItemMall::ReleasePendingPurchase()
 {
-    if ( !m_bPurchasing || (int)--m_dwPendingPurchase <= 0 )
+    if ( !(m_bPurchasing || m_bWishlistPurchase) || (int)--m_dwPendingPurchase <= 0 )
         m_dwPendingPurchase = 0;
     if ( HasTimer(TIMER_PURCHASE) )
         KillTimer(TIMER_PURCHASE);
@@ -695,7 +702,6 @@ void CIFItemMall::ReleasePendingPurchase()
 // 0x7BFBD0
 void CIFItemMall::BeginPurchase()
 {
-    m_bPurchasing = 1;
     // The silk, the gift silk and the silk points of the account (inline getters 0x778E20 / 30 / 40).
     const DWORD dwBalance = g_pCGInterface->m_dw4AC + g_pCGInterface->m_dw4B0 + g_pCGInterface->m_dw4B4;
     const int nPackages = m_pConfirmBox->m_nRowCount;   // one inventory slot each
@@ -710,7 +716,10 @@ void CIFItemMall::BeginPurchase()
         PostItemOperationError(kTextMallNoSlots);
         return;
     }
-    TryLockPendingId((DWORD)nPackages);
+    if ( nPackages <= 0 || (int)m_listPurchases.size() != nPackages || !TryLockPendingId((DWORD)nPackages) )
+        return;
+    m_bPurchasing = 1;
+    m_llRemainingPoints = 0;
     BSDebugOutput("\xC2\xF8\xBF\xEB\xB9\xB0\xC7\xB0\xB1\xB8\xC0\xD4 : \xC3\xD1 %d \xBC\xBC\xC6\xAE", nPackages);
     if ( m_listPurchases.empty() )
         return;
@@ -762,6 +771,7 @@ void CIFItemMall::RemovePurchaseAndContinue(int nPackageId, char bContinue)
     if ( m_llRemainingPoints <= llPrice )
     {
         llPointPrice = m_llRemainingPoints;
+        m_llRemainingPoints = 0;
     }
     else
     {

@@ -2091,26 +2091,49 @@ BOOL AQ_StorageUpdaterForPacakageItem::Init(STORAGE_UPDATE* pUpdate)
         m_dwOwnerID = GObj_GetObjectID(pOwner);
         const BYTE* pOrder = (const BYTE*)(DWORD_PTR)m_Update.m_dwPackageOrder;
         if (!pOrder || !*(const BYTE* const*)(pOrder + 4))
+        {
+            LogPrintf(0x2000000, "AQ_StorageUpdaterForPacakageItem::Init op=%u char=%u invalid pOrder=%p",
+                      (unsigned)byOperation, (unsigned)m_dwCharID, pOrder);
             return FALSE;
+        }
         const RefPrice& price = StorageUpdate_GetPrice(m_Update);
         if (byOperation == 24)
         {
             // CGShop already split the charge across own, gift and point balances.
             // Each pair is one byte of slot and four bytes of reference ID, big endian.
             char key[37], slots[2551], shop[16] = "NULL";
+            // Msg_ReadStorageUpdate always sets bit 0 (gold) to 0 even for op 24.
+            const DWORD allowedMask = price.aCost[0] ? 0x16UL : 0x17UL;
             if (pOwner != pPC || !m_dwJID || m_Update.m_vec64.empty() ||
                 m_Update.m_vec64.size() > 255 || !NewSilkRequest(key) ||
-                !price.dwMask || (price.dwMask & ~0x16UL))
+                !(price.dwMask & 0x16UL) || (price.dwMask & ~allowedMask))
+            {
+                LogPrintf(0x2000000,
+                          "AQ_Pkg::Init op=24 failed header char=%u jid=%u sameOwner=%d vec=%u mask=0x%X cost0=%I64d cost1=%I64d cost2=%I64d cost4=%I64d",
+                          (unsigned)m_dwCharID, (unsigned)m_dwJID, (int)(pOwner == pPC),
+                          (unsigned)m_Update.m_vec64.size(), (unsigned)price.dwMask,
+                          price.aCost[0], price.aCost[1], price.aCost[2], price.aCost[4]);
                 return FALSE;
+            }
             for (int j = 1; j <= 4; j *= 2)
                 if (price.aCost[j] < 0 || price.aCost[j] > 0x7fffffff ||
                     (price.aCost[j] && !(price.dwMask & (1UL << j))))
+                {
+                    LogPrintf(0x2000000,
+                              "AQ_Pkg::Init op=24 failed price char=%u j=%d cost=%I64d mask=0x%X",
+                              (unsigned)m_dwCharID, j, price.aCost[j], (unsigned)price.dwMask);
                     return FALSE;
+                }
             if (*(const DWORD*)(pOrder + 0x18))
             {
                 WORD group = PackageOrder_GetStockQuantity(pOrder);
                 if (!group || StringCchPrintfA(shop, 16, "%u", (unsigned)group))
+                {
+                    LogPrintf(0x2000000,
+                              "AQ_Pkg::Init op=24 failed group char=%u group=%u",
+                              (unsigned)m_dwCharID, (unsigned)group);
                     return FALSE;
+                }
             }
             bool used[256] = { false };
             for (size_t i = 0; i < m_Update.m_vec64.size(); ++i)
@@ -2120,7 +2143,14 @@ BOOL AQ_StorageUpdaterForPacakageItem::Init(STORAGE_UPDATE* pUpdate)
                 if (used[slot] || !item || !item->GetRecord() || item->GetID64() ||
                     item->GetSerial() || StringCchPrintfA(slots + i * 10, 11, "%02X%08X",
                     (unsigned)slot, (unsigned)item->GetRefObjID()))
+                {
+                    LogPrintf(0x2000000,
+                              "AQ_Pkg::Init op=24 failed slot char=%u idx=%u slot=%u used=%d item=%p rec=%p id64=%I64d serial=%I64d",
+                              (unsigned)m_dwCharID, (unsigned)i, (unsigned)slot, (int)used[slot],
+                              item, item ? item->GetRecord() : NULL,
+                              item ? item->GetID64() : 0, item ? item->GetSerial() : 0);
                     return FALSE;
+                }
                 used[slot] = true;
             }
             if (StringCchPrintfA(szSql, STORAGE_SQL_SIZE,
@@ -2128,7 +2158,12 @@ BOOL AQ_StorageUpdaterForPacakageItem::Init(STORAGE_UPDATE* pUpdate)
                 (unsigned)m_dwJID, (unsigned)m_dwCharID, (unsigned)PackageOrder_GetValue(pOrder),
                 (short)m_Update.m_wCount, shop, (int)price.aCost[1], (int)price.aCost[2],
                 (int)price.aCost[4], key, slots))
+            {
+                LogPrintf(0x2000000,
+                          "AQ_Pkg::Init op=24 failed sql format char=%u slots=%u",
+                          (unsigned)m_dwCharID, (unsigned)m_Update.m_vec64.size());
                 return FALSE;
+            }
             m_strQuery = szSql;
             return TRUE;
         }

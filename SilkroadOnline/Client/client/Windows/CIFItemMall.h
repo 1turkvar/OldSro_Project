@@ -184,7 +184,8 @@ public:
     CIFMessageBox*      m_pConfirmBox;              // +0x814 the lump-buy confirmation (not zeroed by
                                                     //        the ctor)
     BYTE                m_bConfirmBoxShown;         // +0x818
-    BYTE                m_abyPad819[3];             // +0x819
+    BYTE                m_bWishlistPurchase;
+    BYTE                m_abyPad81A[2];             // +0x819
     DWORD               m_dwPendingPurchase;        // +0x81C the purchase lock (TryLockPendingId)
     CCObjCharacter      m_previewChar;              // +0x820 the preview model (no owner)
     PreviewItemList     m_listPreviewItems;         // +0x9C4 the items the preview wears

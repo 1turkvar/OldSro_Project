@@ -1,3 +1,4 @@
+#include "CIFItemChest.h"
 #include "CIFItemMallZzim.h"
 #include "CIFItemMall.h"                        // the mall: its confirmation box and purchase lock
 #include "CIFItemMallShopSlot.h"
@@ -106,6 +107,7 @@ namespace
         if ( llPoints <= llPrice )
         {
             llPointPrice = llPoints;
+            *pllRemaining = 0;
         }
         else
         {
@@ -231,7 +233,7 @@ char CIFItemMallZzim::OnCreate(int nParam)
 void CIFItemMallZzim::FinishWishlistPurchase()
 {
     m_nPendingPackages = 0;
-    g_pCGInterface->m_listQueuedActions.clear();
+    ItemMall()->m_bWishlistPurchase = 0;
     SelectTab(m_bySelectedTab);
 }
 
@@ -240,6 +242,8 @@ void CIFItemMallZzim::BeginWishlistPurchase()
 {
     CIFItemMall* pMall = ItemMall();
     LList<SGInterfaceValuePair>::Type& basket = g_pCGInterface->m_listQueuedActions;
+    if ( basket.empty() || pMall->m_dwPendingPurchase || m_nPendingPackages > 0 )
+        return;
     m_nPendingPackages = 0;
     __int64 llTotal = 0;
     for ( LList<SGInterfaceValuePair>::Type::iterator it = basket.begin(); it != basket.end(); ++it )
@@ -256,13 +260,18 @@ void CIFItemMallZzim::BeginWishlistPurchase()
         PostItemOperationError(kTextMallNoSilk);
         return;
     }
-    if ( g_pCGInterface->GetMainPopup()->GetInventory()->CountEmptySlots() < m_nPendingPackages )
+    if ( !CIFItemChest::MallDelivery() && g_pCGInterface->GetMainPopup()->GetInventory()->CountEmptySlots() < m_nPendingPackages )
     {
         m_nPendingPackages = 0;
         PostItemOperationError(kTextMallNoSlots);
         return;
     }
-    pMall->TryLockPendingId((DWORD)m_nPendingPackages);
+    if ( !pMall->TryLockPendingId((DWORD)m_nPendingPackages) )
+    {
+        m_nPendingPackages = 0;
+        return;
+    }
+    pMall->m_bWishlistPurchase = 1;
     BSDebugOutput(s_szLumpBuyLog, m_nPendingPackages);
 
     // The first package; the silk points typed in the box pay as much of it as they cover.
@@ -324,6 +333,7 @@ void CIFItemMallZzim::ShowWishlistPurchaseConfirm()
     pTotal->SetExtentAlias(28, 14);
     pTotal->FontTexture().SetAllColorSlots(kTotalColor);
     pTotal->SetNumberText(llTotal, false);
+    CIFItemChest::AddMallDelivery(m_pConfirmBox);
 }
 
 // 0x7D0650
@@ -363,14 +373,21 @@ void CIFItemMallZzim::UpdateChildrenAndOrder()
     const int nPending = m_nPendingPackages;
     if ( nPending <= nLocked )
         return;
-    if ( nLocked <= 0 )
+    // Only a successful reply consumes the current entry. Keep rejected items for review.
+    LList<SGInterfaceValuePair>::Type& basket = g_pCGInterface->m_listQueuedActions;
+    if ( !ItemMall()->m_bWishlistPurchase || basket.empty() || nLocked != nPending-1 )
     {
+        ItemMall()->EndPendingTransaction(1);
         FinishWishlistPurchase();
         return;
     }
-    m_nPendingPackages = nPending - 1;
-    if ( nPending == 1 )
+    basket.pop_front();
+    --m_nPendingPackages;
+    if ( !nLocked || basket.empty() )
+    {
+        ItemMall()->EndPendingTransaction(1);
         FinishWishlistPurchase();
+    }
     else
         ProcessNextWishlistItem();
 }

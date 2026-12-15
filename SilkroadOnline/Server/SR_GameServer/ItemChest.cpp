@@ -604,15 +604,41 @@ bool PurchaseToChest(CGObjPC* player, const GUID& key, DWORD package,
 
 bool DeliverAtLogin(DWORD jid, DWORD charID)
 {
-    if (!g_pShardDB) return false;
+    if (!g_pShardDB)
+    {
+        GameLog_Write(GLOG_ERR,"Chest","DeliverAtLogin char=%lu jid=%lu shardDB=NULL",charID,jid);
+        return false;
+    }
     char sql[192];
     if (FAILED(StringCchPrintfA(sql,ARRAYSIZE(sql),
         "SET NOCOUNT ON; IF OBJECT_ID('ItemChest.DeliverPending', 'P') IS NOT NULL EXEC ItemChest.DeliverPending %lu,%lu",
         jid,charID))) return false;
     SQLHSTMT statement = CDatabase::AllocStmt(g_pShardDB->GetSession(),0);
-    if (!statement) return false;
+    if (!statement)
+    {
+        GameLog_Write(GLOG_ERR,"Chest","DeliverAtLogin char=%lu jid=%lu AllocStmt failed",charID,jid);
+        return false;
+    }
     const SQLRETURN rc = SQLExecDirect(statement,reinterpret_cast<SQLCHAR*>(sql),SQL_NTS);
-    const bool ok = (SQL_SUCCEEDED(rc) || rc == SQL_NO_DATA) && SQLMoreResults(statement) == SQL_NO_DATA;
+    const bool execOk = SQL_SUCCEEDED(rc) || rc == SQL_NO_DATA;
+    const SQLRETURN moreRc = execOk ? SQLMoreResults(statement) : SQL_ERROR;
+    const bool ok = execOk && moreRc == SQL_NO_DATA;
+    if (!ok)
+    {
+        SQLCHAR state[6];
+        SQLCHAR message[256];
+        SQLINTEGER error = 0;
+        if (SQL_SUCCEEDED(SQLGetDiagRecA(SQL_HANDLE_STMT,statement,1,state,&error,message,sizeof(message),NULL)))
+        {
+            GameLog_Write(GLOG_ERR,"Chest","DeliverAtLogin char=%lu jid=%lu rc=%d moreRc=%d SQLSTATE=%s native=%ld msg=%s",
+                          charID,jid,(int)rc,(int)moreRc,state,(long)error,message);
+        }
+        else
+        {
+            GameLog_Write(GLOG_ERR,"Chest","DeliverAtLogin char=%lu jid=%lu rc=%d moreRc=%d no diag",
+                          charID,jid,(int)rc,(int)moreRc);
+        }
+    }
     SQLFreeHandle(SQL_HANDLE_STMT,statement);
     return ok;
 }

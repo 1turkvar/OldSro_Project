@@ -384,7 +384,12 @@ void CIFNewItemMall::ReleasePendingPurchase()
 void CIFNewItemMall::EndPendingTransaction(int nResult)
 {
     if ( nResult == 1 || nResult == 2 )
+    {
+        CIFItemChest::TrackPurchase(0);
         m_dwPendingPurchase = 0;
+        m_bPurchasing = 0;
+        m_dwSelectedItemId = 0;
+    }
     if ( HasTimer(TIMER_PURCHASE) )
         KillTimer(TIMER_PURCHASE);
 }
@@ -405,7 +410,6 @@ void CIFNewItemMall::ShowPurchaseAllDialog()
 // 0x7D7D80
 void CIFNewItemMall::PurchaseItems(int nCount, __int64 llTotal)
 {
-    m_bPurchasing = 1;
     // The silk, the gift silk and the silk points of the account (inline getters 0x778E20 / 30 / 40).
     const DWORD dwBalance = g_pCGInterface->m_dw4AC + g_pCGInterface->m_dw4B0 + g_pCGInterface->m_dw4B4;
     if ( (__int64)dwBalance < llTotal )
@@ -418,7 +422,10 @@ void CIFNewItemMall::PurchaseItems(int nCount, __int64 llTotal)
         PostItemOperationError(kTextMallNoSlots);
         return;
     }
-    TryLockPendingId((DWORD)nCount);
+    if ( nCount <= 0 || (int)m_listPurchases.size() != nCount || !TryLockPendingId((DWORD)nCount) )
+        return;
+    m_bPurchasing = 1;
+    m_llRemainingPoints = 0;
     BSDebugOutput("\xC2\xF8\xBF\xEB\xB9\xB0\xC7\xB0\xB1\xB8\xC0\xD4 : \xC3\xD1 %d \xBC\xBC\xC6\xAE", nCount);
     if ( m_listPurchases.empty() )
         return;
@@ -439,7 +446,6 @@ void CIFNewItemMall::PurchaseItems(int nCount, __int64 llTotal)
         m_llRemainingPoints = llPoints - llPrice;
     }
     const LString strItemCode = WideToLString(PackageOf(pItem)->GetData()->strCodeName);
-    g_pCGInterface->SetItemMovePending(1);
     if ( !g_pCGInterface->SendBuyItemMallItem(kMallKindItemMall, pKey->dwShopId, pKey->byTab, pKey->bySlot,
                                               llPrice, 1, 0, llPointPrice, strItemCode) )
         EndPendingTransaction(1);
@@ -470,6 +476,7 @@ char CIFNewItemMall::RemovePurchaseAndContinue(int nPackageId, char bContinue)
     if ( m_llRemainingPoints <= llPrice )
     {
         llPointPrice = m_llRemainingPoints;
+        m_llRemainingPoints = 0;
         m_llRemainingPoints = 0;
     }
     else

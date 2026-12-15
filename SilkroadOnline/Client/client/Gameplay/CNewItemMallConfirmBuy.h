@@ -78,6 +78,7 @@ public:
     // --- message-map handlers ---
     // 0x7E8320: buy: the free inventory slots checked (text 6151), then the mall purchase (the silk,
     // text 6272; the purchase lock) or the NPC shop purchase (the gold, text 6159); the dialog closes.
+    void OnMallDelivery(int id);
     void OnBuy();
     // 0x7E6960: CloseWindow.
     void OnCancel();

@@ -299,7 +299,7 @@ public:
     // mall package dwPackageId (shop dwShopId, tab byTab, slot bySlot; the shop's index and the mall
     // group added), llPointPrice silk points of it unless the point device is the only kind-3 one;
     // strItemCode is logged. nUnused is not read.
-    void SendItemMallPurchase(DWORD dwPackageId, DWORD dwShopId, BYTE byTab, BYTE bySlot, WORD wQuantity,
+    bool SendItemMallPurchase(DWORD dwPackageId, DWORD dwShopId, BYTE byTab, BYTE bySlot, WORD wQuantity,
                               int nUnused, __int64 llPointPrice, LString strItemCode);
     // 0x823350 (index SendPacket751A): request 0x751A, summon the party member dwPlayerId.
     void SendPartySummonRequest(DWORD dwPlayerId);

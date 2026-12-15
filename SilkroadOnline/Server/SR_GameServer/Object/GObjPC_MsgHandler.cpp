@@ -1105,10 +1105,16 @@ WORD PostUpdaterJob(T* pJob, STORAGE_UPDATE* pUpdate)
 {
     if (!pJob->Init(pUpdate))
     {
+        LogPrintf(0x2000000, "PostUpdaterJob: Init failed [op: %d]", (int)pUpdate->m_byOperation);
         pJob->ReturnToPool();
         return STORAGE_ERR_POST_FAILED;
     }
-    return GameDBJob_Post(pJob, 1) ? 1 : STORAGE_ERR_POST_FAILED;
+    if (!GameDBJob_Post(pJob, 1))
+    {
+        LogPrintf(0x2000000, "PostUpdaterJob: GameDBJob_Post failed [op: %d]", (int)pUpdate->m_byOperation);
+        return STORAGE_ERR_POST_FAILED;
+    }
+    return 1;
 }
 
 const WORD MSG_TRADE_REQUEST_ACK    = 0xB081;

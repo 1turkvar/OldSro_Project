@@ -1,3 +1,4 @@
+#include "CIFItemChest.h"
 #include "CIFMessageBox.h"
 #include "CIFTimeDrivenWnd.h"
 #include "CIFPML.h"
@@ -50,6 +51,7 @@ template <> BOOL CClassLink<CIFMessageBox>::ms_bAutoLink = TRUE;
 // 0xD9B174: the CIFMessageBox message map (its button handlers are the On*/Accept*/Cancel* members).
 // The entry table is filled by a dynamic initializer; the dispatcher is CObjChild::DispatchMessageToHandlers (0xB92790).
 BEGIN_MSGMAP(CIFMessageBox, CIFWnd)
+    MSGMAP_ENTRY(0x1, 0x0, CIFItemChest::DELIVERY_BAG, CIFItemChest::DELIVERY_CHEST, MSGSIG_V_ID, CIFMessageBox::OnMallDelivery)
     MSGMAP_ENTRY(0x102, 0x0, 0, 0, MSGSIG_I_WPARAM_LOWORD_LPARAM, CIFMessageBox::HandleMessageBoxKey)   // 0x6449D0
     MSGMAP_ENTRY(0x1, 0x0, 200, 200, MSGSIG_V, CIFMessageBox::AcceptMessageBox)                         // 0x63B6E0
     MSGMAP_ENTRY(0x1, 0x0, 201, 201, MSGSIG_V, CIFMessageBox::CancelMessageBox)                         // 0x63B8B0
@@ -377,10 +379,15 @@ void CIFMessageBox::UpdateChildrenAndOrder()
         case 10:
             m_pTotalLabel->SetNumberText(m_nSecondValue, false);
             break;
-        case 15:
-        case 21:
-            m_pTotalLabel->SetNumberText(m_nMaximumQuantity, false);
+        case STOREMSG_SILKMALL_LUMP_BUY:
+        case STOREMSG_AVATAR_LUMP_BUY:
+        {
+            // Both old mall dialogs pass the gross price as low/high DWORDs.
+            // Match the new mall: show the Silk due separately from applied points.
+            const __int64 total = ((__int64)m_dwUserParam2 << 32) | m_dwUserParam1;
+            m_pTotalLabel->SetNumberText(total - m_nMaximumQuantity, false);
             break;
+        }
         default:
             break;
         }
@@ -576,6 +583,16 @@ void CIFMessageBox::SetRowPrice(int nIndex, __int64 nPrice)
 void CIFMessageBox::SetMaximumQuantity(int nMaximum)
 {
     m_nMaximumQuantity = nMaximum;
+    if ( m_pMaximumEdit && (m_nTotalMode == STOREMSG_SILKMALL_LUMP_BUY ||
+                             m_nTotalMode == STOREMSG_AVATAR_LUMP_BUY) )
+    {
+        const __int64 total = ((__int64)m_dwUserParam2 << 32) | m_dwUserParam1;
+        if ( m_nMaximumQuantity < 0 )
+            m_nMaximumQuantity = 0;
+        if ( m_nMaximumQuantity > total )
+            m_nMaximumQuantity = total;
+        m_pMaximumEdit->SetTextFormatted(L"%I64d", m_nMaximumQuantity);
+    }
     ShowConfirmPoint(0);
 }
 
@@ -2679,4 +2696,9 @@ void CIFMessageBox::OnExtraTextClicked()
 // 0x63BFB0
 void CIFMessageBox::OnControl301Clicked()
 {
+}
+
+void CIFMessageBox::OnMallDelivery(int id)
+{
+    CIFItemChest::SelectMallDelivery(this,id);
 }

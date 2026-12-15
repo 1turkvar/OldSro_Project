@@ -191,6 +191,7 @@ public:
     void  AcceptPayloadMessage();
     // 0x6449D0 (message-map key handler): Enter / Escape press the visible button the layout maps
     // them to. Returns 1 when the key belongs to the layout.
+    void OnMallDelivery(int id);
     int   HandleMessageBoxKey(UINT nKey, UINT nRepeat, UINT nFlags);
     // 0x648810: HandleMessageBoxKey(VK_RETURN, 1, 0).
     int   SimulateAcceptKey();

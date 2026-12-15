@@ -1,3 +1,4 @@
+#include "CIFItemChest.h"
 #include "CIFNewItemMallMessageBox.h"
 #include "CIFNewItemMall.h"
 #include "CIFNewItemMallShopItemSlot.h"
@@ -42,6 +43,7 @@ SGWndRuntimeClass g_CIFNewItemMallMessageBoxRuntimeClass("CIFNewItemMallMessageB
 
 // 0xDCC3EC: the CIFNewItemMallMessageBox message map, walked by the dispatcher.
 BEGIN_MSGMAP(CIFNewItemMallMessageBox, CIFMainFrame)
+    MSGMAP_ENTRY(0x1, 0x0, CIFItemChest::DELIVERY_BAG, CIFItemChest::DELIVERY_CHEST, MSGSIG_V_ID, CIFNewItemMallMessageBox::OnMallDelivery)
     MSGMAP_ENTRY(0x1, 0x0, 1609, 1609, MSGSIG_V, CIFNewItemMallMessageBox::OnBasketConfirm)                        // 0x7D9C10
     MSGMAP_ENTRY(0x1, 0x0, 1608, 1608, MSGSIG_V, CIFNewItemMallMessageBox::OnBasketCancel)                         // 0x7D9C90
     MSGMAP_ENTRY(0x1, 0x0, 1704, 1704, MSGSIG_V, CIFNewItemMallMessageBox::OnInfoAddToBasket)                      // 0x7D9CA0
@@ -237,10 +239,17 @@ void CIFNewItemMallMessageBox::UpdateChildrenAndOrder()
     CIFNewItemMall* pMall = NewItemMall();
     if ( (int)pMall->m_dwPendingPurchase > 0 )
         return;
+    LList<SGInterfaceValuePair>::Type& basket = g_pCGInterface->m_listQueuedActions;
+    if ( basket.empty() || !pMall->m_dwSelectedItemId ||
+         (DWORD)basket.front().nFirst != pMall->m_dwSelectedItemId )
+    {
+        EndBasketPurchase();
+        return;
+    }
     --m_nPendingCount;
-    // The answered item (the mall keeps its package id) leaves the basket.
-    g_pCGInterface->RemoveQueuedAction(pMall->m_dwSelectedItemId);
-    if ( m_nPendingCount )
+    basket.pop_front();
+    pMall->m_dwSelectedItemId = 0;
+    if ( m_nPendingCount && !basket.empty() )
         PurchaseNextBasketItem();
     else
         EndBasketPurchase();
@@ -438,6 +447,7 @@ void CIFNewItemMallMessageBox::ShowPurchaseAllSummary(LList<CMallItemData*>::Typ
     m_pPointPriceText = m_resource.FindValueByKey(CONTROL_POINT_PRICE, true);
     SetNumberText(m_pPointPriceText, m_pCurrentPackage->GetPaymentData().allPrice[kPointDevice]);
     pListCtrl->SetFirstVisibleRow(0);
+    CIFItemChest::AddMallDelivery(this);
 }
 
 // 0x7DA950
@@ -456,7 +466,12 @@ void CIFNewItemMallMessageBox::ShowBasketPurchaseSummary()
     m_pTotalText = m_resource.FindValueByKey(CONTROL_BASKET_TOTAL, true);
     SetNumberText(m_pTotalText, m_llTotalPrice);
     SetNumberText(m_resource.FindValueByKey(CONTROL_BASKET_EMPTY_SLOTS, true), EmptyInventorySlots());
-    // The last basket item's package (the original reads it even with an empty basket).
+    if ( basket.empty() )
+    {
+        CloseWindow();
+        return;
+    }
+    CIFItemChest::AddMallDelivery(this);
     m_llPointPrice = m_pCurrentPackage->GetPaymentData().allPrice[kPointDevice];
     m_pPointPriceText = m_resource.FindValueByKey(CONTROL_BASKET_POINT_PRICE, true);
     SetNumberText(m_pPointPriceText, m_llPointPrice);
@@ -511,17 +526,24 @@ void CIFNewItemMallMessageBox::PurchaseBasketItems()
         return;
     }
 
-    // The original reads the first entry unchecked (the library asserts on an empty basket).
+    if ( basket.empty() ) return;
     CMallItemData* pItem = BasketItem(basket.front());
     const int nItemCount = (int)pItem->GetPackageItem()->GetPackage()->GetItems()->size();
-    if ( EmptyInventorySlots() < nItemCount )
+    if ( !CIFItemChest::MallDelivery() && EmptyInventorySlots() < nItemCount )
     {
         m_nPendingCount = 0;
         PostItemOperationError(kTextMallNoSlots);
         return;
     }
+    // Chest acknowledges a complete package once, inventory acknowledges each piece.
+    if ( nItemCount <= 0 || !pMall->TryLockPendingId(CIFItemChest::MallDelivery() ? 1 : (DWORD)nItemCount) )
+    {
+        m_nPendingCount = 0;
+        return;
+    }
+    pMall->m_dwSelectedItemId = 0;
     pMall->m_bBuyFromBasket = 1;
-    pMall->TryLockPendingId((DWORD)nItemCount);
+    m_bBasketPurchase = 1;
     // The sets and the pieces (the original passes only the sets).
     BSDebugOutput(s_szBasketDebug, m_nPendingCount, nItemCount);
 
@@ -542,10 +564,13 @@ void CIFNewItemMallMessageBox::PurchaseBasketItems()
 // 0x7DB160
 void CIFNewItemMallMessageBox::PurchaseNextBasketItem()
 {
-    // The original reads the first entry unchecked (the library asserts on an empty basket).
-    CMallItemData* pItem = BasketItem(g_pCGInterface->m_listQueuedActions.front());
+    LList<SGInterfaceValuePair>::Type& basket = g_pCGInterface->m_listQueuedActions;
+    CMallItemData* pItem = basket.empty() ? NULL : BasketItem(basket.front());
     if ( !pItem )
+    {
+        EndBasketPurchase();
         return;
+    }
     const SMallItemSlotKey* pKey = pItem->GetSlotKey();
     CRefPackageItemData* pPackage = pItem->GetPackageItem()->GetPackage();
     const __int64 llPrice = pPackage->GetPaymentData().allPrice[kSilkDevice];
@@ -553,7 +578,11 @@ void CIFNewItemMallMessageBox::PurchaseNextBasketItem()
     m_llRemainingPoints -= llPointPrice;
     const LString strItemCode = WideToLString(pPackage->GetData()->strCodeName);
     const int nItemCount = (int)pItem->GetPackageItem()->GetPackage()->GetItems()->size();
-    NewItemMall()->TryLockPendingId((DWORD)nItemCount);
+    if ( nItemCount <= 0 || !NewItemMall()->TryLockPendingId(CIFItemChest::MallDelivery() ? 1 : (DWORD)nItemCount) )
+    {
+        EndBasketPurchase();
+        return;
+    }
     if ( !g_pCGInterface->SendBuyItemMallItem(kMallKindItemMall, pKey->dwShopId, pKey->byTab, pKey->bySlot,
                                               llPrice, 1, 0, llPointPrice, strItemCode) )
     {
@@ -567,7 +596,7 @@ void CIFNewItemMallMessageBox::EndBasketPurchase()
 {
     m_llRemainingPoints = 0;
     m_nPendingCount = 0;
-    g_pCGInterface->m_listQueuedActions.clear();
+    // Keep unacknowledged entries on rejection or a failed send.
     CIFNewItemMall* pMall = NewItemMall();
     pMall->m_pShopSlot->RefreshBasket();
     pMall->m_bBuyFromBasket = 0;
@@ -649,7 +678,6 @@ void CIFNewItemMallMessageBox::OnBasketPurchase()
 {
     if ( m_nPendingCount > 0 || NewItemMall()->m_dwPendingPurchase )
         return;
-    m_bBasketPurchase = 1;
     PurchaseBasketItems();
 }
 
@@ -678,4 +706,10 @@ int CIFNewItemMallMessageBox::OnKey(int nKey, int /*nParam2*/, int /*nParam3*/)
         return 0;
     CloseWindow();
     return 1;
+}
+
+void CIFNewItemMallMessageBox::OnMallDelivery(int id)
+{
+    if ( !m_bBasketPurchase )
+        CIFItemChest::SelectMallDelivery(this,id);
 }

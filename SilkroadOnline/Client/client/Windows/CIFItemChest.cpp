@@ -489,7 +489,7 @@ CIFItemChest::CIFItemChest()
     , m_nItemOffset(0)
     , m_nLogOffset(0)
     , m_delivery(NULL)
-    , m_toChest(false)
+
     , m_bActionPending(false)
     , m_bUpdatingControls(false)
     , m_wFreeInvSlots(0)
@@ -637,7 +637,7 @@ int CIFItemChest::OnBindControls(const int* /*pInfo*/, const void* /*pArgument*/
             m_delivery->SetLayoutValue2(1);
             m_delivery->SetPrimaryTextureName(LString("interface\\ifcommon\\com_button.ddj"),0,0);
             m_delivery->RebuildGeometry();
-            m_delivery->SetText(L"F10: Canta");
+            m_delivery->SetText(m_toChest ? L"F10: Item Chest" : L"F10: \x00C7" L"anta");
         }
     }
     // Activate Items tab by default (hides Log page 315, shows Get page 314)
@@ -857,19 +857,82 @@ void CIFItemChest::Toggle()
     if (wnd) wnd->ToggleWindow();
 }
 
+bool CIFItemChest::m_toChest=false;
+static DWORD s_pendingChestPackage=0;
+
+void CIFItemChest::ResetMallDelivery()
+{
+    m_toChest=false;
+    s_pendingChestPackage=0;
+}
+
+void CIFItemChest::TrackPurchase(DWORD package)
+{
+    s_pendingChestPackage=package;
+}
+
 bool CIFItemChest::MallDelivery()
 {
-    CIFItemChest* wnd=Find();
-    return wnd && wnd->m_toChest;
+    return m_toChest;
+}
+
+static bool MallBusy()
+{
+    if (s_pendingChestPackage || !g_pCGInterface) return true;
+    if (CUIWindowSwitch::Instance().bOldItemMall)
+    {
+        CIFItemMall* mall=g_pCGInterface->GetOldItemMallWnd();
+        return mall && mall->m_dwPendingPurchase;
+    }
+    CIFNewItemMall* mall=static_cast<CIFNewItemMall*>(g_pCGInterface->GetNewItemMallWnd());
+    return mall && mall->m_dwPendingPurchase;
+}
+
+void CIFItemChest::SelectMallDelivery(CGWnd* dialog, int id)
+{
+    if (id && !MallBusy())
+        m_toChest=(id==DELIVERY_CHEST);
+    CIFItemChest* chest=Find();
+    if (chest && chest->m_delivery)
+        chest->m_delivery->SetText(m_toChest ? L"F10: Item Chest" : L"F10: \x00C7" L"anta");
+    if (!dialog) return;
+    CIFButton* bag=static_cast<CIFButton*>(dialog->GetChildById(DELIVERY_BAG));
+    CIFButton* box=static_cast<CIFButton*>(dialog->GetChildById(DELIVERY_CHEST));
+    if (bag && box)
+    {
+        bag->SetText(m_toChest ? L"\x00C7" L"antaya g\x00F6nder" : L"[x] \x00C7" L"antaya g\x00F6nder");
+        box->SetText(m_toChest ? L"[x] Item Chest'e g\x00F6nder" : L"Item Chest'e g\x00F6nder");
+    }
+}
+
+void CIFItemChest::AddMallDelivery(CGWnd* dialog)
+{
+    if (!dialog || dialog->GetChildById(DELIVERY_BAG)) return;
+    SIZE size;
+    dialog->GetSize(&size);
+    const int width=(size.cx-24)/2;
+    dialog->SetExtentAlias(size.cx,size.cy+28);
+    for (int i=0;i<2;++i)
+    {
+        RECT r={10+i*(width+4),size.cy-5,width,22};
+        CIFButton* button=static_cast<CIFButton*>(CGWnd::CreateWnd(dialog,&g_CIFButtonRuntimeClass,&r,DELIVERY_BAG+i,0));
+        if (!button) return;
+        button->SetFontHandle(g_pMainFrame->GetFontHandle(0));
+        button->SetLayoutValue1(1);
+        button->SetLayoutValue2(1);
+        button->SetPrimaryTextureName(LString("interface\\ifcommon\\com_button.ddj"),0,0);
+        button->RebuildGeometry();
+    }
+    SelectMallDelivery(dialog,0);
+    g_pCGInterface->CenterWndOnScreen(dialog,0);
 }
 
 void CIFItemChest::OnDelivery()
 {
-    if (!m_delivery) return;
-    m_toChest=!m_toChest;
-    m_delivery->SetText(m_toChest ? L"F10: Sandik" : L"F10: Canta");
+    CIFWnd* mall=g_pCGInterface->GetNewItemMallWnd();
+    if (mall && mall->IsVisible()) return;
+    SelectMallDelivery(NULL,m_toChest ? DELIVERY_BAG : DELIVERY_CHEST);
 }
-
 static void SendChestRequest(BYTE op,DWORD arg)
 {
     CMsgStreamBuffer msg(ItemChest::Request);
@@ -911,22 +974,41 @@ void CIFItemChest::Receive(CMsgStreamBuffer* msg)
     }
     if (op==ItemChest::Purchase && !count && msg->m_nRead==msg->m_nWritten && g_pCGInterface)
     {
+        // Purchase replies have arg=0. Only one F10 package can be outstanding.
+        const DWORD package=s_pendingChestPackage;
+        if (!package) return;
+        s_pendingChestPackage=0;
         g_pCGInterface->SetItemMovePending(0);
         if (CUIWindowSwitch::Instance().bOldItemMall)
         {
             CIFItemMall* mall=g_pCGInterface->GetOldItemMallWnd();
-            if (mall)
+            if (mall && mall->m_dwPendingPurchase)
             {
-                if (result==1) mall->ReleasePendingPurchase();
+                if (result==1)
+                {
+                    if (mall->m_bWishlistPurchase && (g_pCGInterface->m_listQueuedActions.empty() ||
+                        (DWORD)g_pCGInterface->m_listQueuedActions.front().nFirst!=package))
+                        mall->EndPendingTransaction(1);
+                    else
+                    {
+                        if (mall->m_bPurchasing) mall->RemovePurchaseAndContinue(package,1);
+                        mall->ReleasePendingPurchase();
+                    }
+                }
                 else mall->EndPendingTransaction(1);
             }
         }
         else
         {
             CIFNewItemMall* mall=static_cast<CIFNewItemMall*>(g_pCGInterface->GetNewItemMallWnd());
-            if (mall)
+            if (mall && mall->m_dwPendingPurchase)
             {
-                if (result==1) mall->ReleasePendingPurchase();
+                if (result==1)
+                {
+                    if (mall->m_bBuyFromBasket) mall->m_dwSelectedItemId=package;
+                    if (mall->m_bPurchasing) mall->RemovePurchaseAndContinue(package,1);
+                    mall->ReleasePendingPurchase();
+                }
                 else mall->EndPendingTransaction(1);
             }
         }

@@ -88,7 +88,12 @@ public:
     static CIFItemChest* Find(bool create=false);
     static void Toggle();
     static void Receive(CMsgStreamBuffer* msg);
+    enum { DELIVERY_BAG = 17640, DELIVERY_CHEST = 17641 };
+    static void AddMallDelivery(CGWnd* dialog);
+    static void SelectMallDelivery(CGWnd* dialog, int id);
     static bool MallDelivery();
+    static void ResetMallDelivery();
+    static void TrackPurchase(DWORD package);
     static void RefreshBadge();
     void OnDelivery();
 
@@ -157,7 +162,7 @@ private:
     int                     m_nItemOffset;
     int                     m_nLogOffset;
     CIFButton*              m_delivery;
-    bool                    m_toChest;
+    static bool             m_toChest;
     bool                    m_queued[MAX_ENTRIES];
     bool                    m_bActionPending;
     bool                    m_bUpdatingControls;

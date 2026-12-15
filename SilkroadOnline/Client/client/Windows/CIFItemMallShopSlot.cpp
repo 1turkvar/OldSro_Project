@@ -441,7 +441,8 @@ int CIFItemMallShopSlot::OnMessageBoxResult(int /*nParam*/, int nAnswer)
             // Buy the typed quantity of the goods for its shop price.
             const SMallItemSlotKey* pKey = m_pItem->GetSlotKey();
             const int nPrice = m_pItem->GetShopItem()->GetData()->anValue08[1];   // +0x0C the price
-            pMall->TryLockPendingId((DWORD)pBox->m_nQuantity);
+            if ( !pMall->TryLockPendingId((DWORD)pBox->m_nQuantity) )
+                return 1;
             BSDebugOutput(s_szBuyLog, (int)m_pItem->m_shopItemRef->GetItem()->GetRefItemId(),
                           (int)pBox->m_nQuantity);
             const SRefPackageItemData* pPackage = m_pPackageItem->GetPackage()->GetData();
