@@ -48,6 +48,7 @@ END_MSGMAP()
 
 // --- unported callees ---
 #include "TextUtil.h"   // FormatInt / FormatInt64Grouped / WStringLessNoCase
+#include "FmnTidGroupMapRecord.h"               // SFmnTidGroupMapRecord
 
 namespace
 {
@@ -568,8 +569,9 @@ void CNIFOpenMarketRegistrationWnd::SendRegistrations()
             BYTE    byItemSlot  = (BYTE)(slotItem.GetSlot() + INVENTORY_SLOT_OFFSET);
             DWORD   dwQuantity  = pRow->GetQuantity();
             DWORD   dwRefItemId = pRow->GetWaitingItemRefId();
-            // BUG(CL-2035): the original sends the address of the type group record, not its id.
-            DWORD   dwTypeGroup = reinterpret_cast<DWORD>(g_GlobalDataManager.FindFmnTidGroup(slotItem.GetRefObjData()->wTypeBits));
+            // Not in the original (fix): send nTidGroupID instead of the record address.
+            const SFmnTidGroupMapRecord* pGroup = g_GlobalDataManager.FindFmnTidGroup(slotItem.GetRefObjData()->wTypeBits);
+            DWORD   dwTypeGroup = pGroup ? static_cast<DWORD>(pGroup->nTidGroupID) : 0;
             __int64 n64Price    = pRow->GetPrice();
             msg.WriteBytes(&byItemSlot, 1);
             msg.WriteBytes(&dwQuantity, 4);

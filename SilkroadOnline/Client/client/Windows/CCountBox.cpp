@@ -239,9 +239,8 @@ void CCountBox::OnTimer(DWORD dwTimerId)
 
         if (m_wBatteryLevel <= kBlinkLevel)
         {
-            // BUG(CL-2200): HasTimer takes a timer id, but kBlinkIntervalMs (an interval) is passed, so the
-            // test never finds the running blink timer and TIMER_BLINK is added again on every poll.
-            if (!HasTimer(kBlinkIntervalMs))
+            // Not in the original (fix): check timer id instead of blink interval.
+            if (!HasTimer(TIMER_BLINK))
                 AddTimer(TIMER_BLINK, kBlinkIntervalMs);
         }
         else if (!m_dwBlinking)

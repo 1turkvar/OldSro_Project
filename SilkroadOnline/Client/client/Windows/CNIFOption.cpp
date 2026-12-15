@@ -360,6 +360,8 @@ void CNIFOption::OnAccept()
 // 0x5F6490
 void CNIFOption::OnCancel()
 {
+    // Not in the original (fix): revert audio preview on cancel.
+    g_Game.ApplyAudioOptions(&g_Game.m_audioOptions);
     CloseWindow();
 }
 
@@ -568,14 +570,22 @@ void CNIFOption::AddGameOptionSlot(CNIFGameOptionSlot* pSlot)
 
 void CNIFOption::StoreQualityLevels(SDisplayQuality* pQuality) const
 {
-    for ( int i = 1; i <= 13; ++i )
-        pQuality->abEntry[i] = m_aVideoOption[i].bySelection;
+    // Not in the original (fix): include visible graphics option at index 15.
+    for ( int i = 1; i <= 15; ++i )
+    {
+        if ( i != 14 )
+            pQuality->abEntry[i] = m_aVideoOption[i].bySelection;
+    }
 }
 
 void CNIFOption::LoadQualityLevels(const SDisplayQuality& quality)
 {
-    for ( int i = 1; i <= 13; ++i )
-        m_aVideoOption[i].bySelection = quality.abEntry[i];
+    // Not in the original (fix): include visible graphics option at index 15.
+    for ( int i = 1; i <= 15; ++i )
+    {
+        if ( i != 14 )
+            m_aVideoOption[i].bySelection = quality.abEntry[i];
+    }
 }
 
 void CNIFOption::RefreshGraphicsRows()

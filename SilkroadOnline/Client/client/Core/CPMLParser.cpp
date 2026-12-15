@@ -299,7 +299,7 @@ void CPMLParser::ProcessTableRow(const __PML_TAG_COMMAND* pTag)
 {
     if (m_pDocument->m_mapTables.empty())
         return;
-    SPMLTableInfo* pInfo = m_pDocument->FindTable((char)m_tableStack.front());
+    SPMLTableInfo* pInfo = m_pDocument->FindTable(m_tableStack.front());
     if (!pInfo)
         return;
 
@@ -323,7 +323,7 @@ void CPMLParser::ProcessTableCell(const __PML_TAG_COMMAND* pTag)
 {
     if (m_pDocument->m_mapTables.empty())
         return;
-    SPMLTableInfo* pInfo = m_pDocument->FindTable((char)m_tableStack.front());
+    SPMLTableInfo* pInfo = m_pDocument->FindTable(m_tableStack.front());
     if (!pInfo || pTag->m_btClosing)
         return;
 
@@ -485,13 +485,12 @@ void CPMLParser::ProcessTableTag(const __PML_TAG_COMMAND* pTag)
         m_tableStack.pop_front();
         return;
     }
-    // BUG(CL-2219): the table is looked up by its TAG id (always 10, <table>) but stored by its own id,
-    // so any table whose id truncates to the char 10 makes every later <table> be skipped.
-    if (m_pDocument->FindTable((char)pTag->m_dwTagId))
+    // Not in the original (fix): key and lookup tables by full DWORD id.
+    if (m_pDocument->FindTable(pTag->m_dwId))
         return;
 
     SPMLTableInfo info;
     info.dwTagId = pTag->m_dwId;
-    m_pDocument->m_mapTables.insert(std::make_pair((char)pTag->m_dwId, info));
+    m_pDocument->m_mapTables.insert(std::make_pair(pTag->m_dwId, info));
     m_tableStack.push_front(pTag->m_dwId);
 }

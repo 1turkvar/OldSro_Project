@@ -408,8 +408,8 @@ void CPMLLayer::AddTableRow(const __PML_TAG_COMMAND* pTag)
         case 4:     // bgcolor
             pRow->dwBackColor = it->second;
             break;
-        case 7:     // align - BUG(CL-2216): stored into the TABLE's default alignment, not the row's
-            m_pTableData->byAlign = (BYTE)it->second;
+        case 7:     // align - Not in the original (fix): store alignment on row instead of table default.
+            pRow->byAlign = (BYTE)it->second;
             break;
         case 8:     // valign
             pRow->byVAlign = (BYTE)it->second;
@@ -425,7 +425,7 @@ SIZE CPMLLayer::ComputeTableLayout(DWORD dwTableId)
     SIZE size = { 0, 0 };
     if (!m_pTableData)
         return size;
-    const SPMLTableInfo* pInfo = m_pDocument->FindTable((char)dwTableId);
+    const SPMLTableInfo* pInfo = m_pDocument->FindTable(dwTableId);
     if (!pInfo)
         return size;
 

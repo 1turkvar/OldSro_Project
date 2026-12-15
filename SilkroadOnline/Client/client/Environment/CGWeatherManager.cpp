@@ -491,7 +491,7 @@ void CGWeatherManager::Render()
     // alpha, red, green, blue); only visible for a fade colour whose green and blue differ.
     if (!m_colorFade.bDone)
         DrawWeatherOverlay((BYTE)(int)m_colorFade.vCurrent.w, (BYTE)(int)m_colorFade.vCurrent.x,
-                           (BYTE)(int)m_colorFade.vCurrent.z, (BYTE)(int)m_colorFade.vCurrent.y);
+                           (BYTE)(int)m_colorFade.vCurrent.y, (BYTE)(int)m_colorFade.vCurrent.z);
 
     // Back to the 3D scene states.
     g_RStateMgr.SetRenderState(D3DRS_ZENABLE, D3DZB_TRUE);

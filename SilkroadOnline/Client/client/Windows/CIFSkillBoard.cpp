@@ -331,8 +331,11 @@ void CIFSkillBoard::PopulateSkillGroups(DWORD dwMasteryId, int nMode)
     RefreshMasteryControls();
     const int nGroups = g_GlobalDataManager.FindMasteryData(m_dwMasteryId)->GetData()->nGroupNum;
     m_pGroupList->ClearItems();
-    // 0x69D80D: allocate the pointer array through the global CRT, not CObjChild::operator new.
+    // Not in the original (fix): guard negative/zero group count and zero-initialize the pointer array.
+    if ( nGroups <= 0 )
+        return;
     m_ppGroups = new CIFSkillGroup*[nGroups];
+    memset(m_ppGroups, 0, nGroups * sizeof(CIFSkillGroup*));
     for ( int i = 0; i < nGroups; ++i )
     {
         RECT rcGroup = { 0, 0, GROUP_WIDTH, GROUP_HEIGHT };

@@ -286,6 +286,8 @@ CNIFWorldMap::~CNIFWorldMap()
             ReleaseCachedTextureByName(LString(szName));
         }
     }
+    // Not in the original (fix): release destination markers and cached textures on destroy.
+    ClearMapDestinationMarkers(m_listDestinationMarkers);
     CGWnd::ScheduleWindowDelete(m_pDestinationPopup);
 
     if ( m_pDungeonInfo )
@@ -1847,6 +1849,8 @@ void CNIFWorldMap::ClearMapOverlays()
 // 0x6192F0
 void CNIFWorldMap::LoadDestinationMarkers()
 {
+    // Not in the original (fix): release previous markers before rebuilding.
+    ClearMapDestinationMarkers(m_listDestinationMarkers);
     g_GlobalDataManager.BuildMapDisplayRecords(&m_listDestinationMarkers);
     for ( LList<SMapMarker*>::Type::iterator it = m_listDestinationMarkers.begin(); it != m_listDestinationMarkers.end(); ++it )
     {

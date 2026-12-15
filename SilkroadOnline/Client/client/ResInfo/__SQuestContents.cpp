@@ -94,16 +94,10 @@ void __SQuestContents::ReadFromPacket(CMsgStreamBuffer* pMsg)
         m_buffer44 = 0;
     }
 
-    // BUG(CL-2107): the count is bumped to size the buffer (count + 1 entries after the header) and
-    // a count of 255 wraps to 0: no buffer, the count stays 0 and the 255 entry DWORDs are not read,
-    // which desynchronises the rest of the packet.
-    if ( ++m_entryCount40 == 0 )
-        return;
-
-    const unsigned int nSlots = m_entryCount40;
+    // Not in the original (fix): size buffer for count + 1 entries without overflowing BYTE count.
+    const unsigned int nSlots = (unsigned int)m_entryCount40 + 1;
     m_buffer44 = AllocEntryBuffer(nSlots);
     memset(m_buffer44, 0, (3 + nSlots) * sizeof(DWORD));
-    --m_entryCount40;
 
     for ( unsigned int i = 0; i < m_entryCount40; ++i )
     {

@@ -249,6 +249,7 @@ void CIDPHawk::OnRegionShift(const D3DXVECTOR3* pOffset)
     m_wRegionId = g_wOriginRegionId;
     m_vLocalPos = m_vWorldPos;
     if (m_pAnimation->m_pAnim)
+        if (m_pAnimation->m_pAnim)      // Not in the original (fix): a hawk without a model
         m_pAnimation->m_pAnim->OnRegionShift(pOffset);
     if (m_effect.pEffect)
         m_effect.pEffect->SetPosition(&m_vWorldPos);
