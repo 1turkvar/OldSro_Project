@@ -16,6 +16,8 @@ $test = @'
 #include <stdio.h>
 #include <assert.h>
 #include <string>
+#include <vector>
+#include <list>
 #include "SilkroadOnline/ItemLinkCommon.h"
 using namespace ItemLinkCommon;
 const Serial id = 0x1234567800000001ui64;
@@ -32,6 +34,9 @@ struct CMsgStreamBuffer {
     template<class T> CMsgStreamBuffer& Read(T& v){ReadBytes(&v,sizeof(v));return *this;}
     template<class T> CMsgStreamBuffer& operator>>(T& v){return Read(v);}
     template<class T> CMsgStreamBuffer& put(T v){WriteBytes(&v,sizeof(v));return *this;}
+    template<class T> CMsgStreamBuffer& operator<<(T v){return put(v);}
+    void BeginWrite(){}
+    void BeginRead(){}
 };
 #define m_wReadPos m_nRead
 typedef CMsgStreamBuffer CMsg;
@@ -56,13 +61,49 @@ struct CIFChatViewer {
     static void CacheItemLink(Serial s,const BYTE*,WORD n){assert(s==id && n==8);++cached;}
     static void DisplayItemLink(Serial s,const BYTE*,WORD n){assert(s==id && n==8);++shown;}
 };
-struct UI {void ShowSystemMessageByType(int,const wchar_t*){++errors;}} ui,*g_pCGInterface=&ui;
+struct CIFHelperBubbleWindow {
+    int* m_pTargetWnd;
+    int visible;
+    void SetVisible(int v){visible=v;}
+} bubble;
+struct UI {
+    CIFHelperBubbleWindow* m_pHelperBubble;
+    void ShowSystemMessageByType(int,const wchar_t*){++errors;}
+} ui,*g_pCGInterface=&ui;
+struct Snapshot {Serial id; DWORD tick; WORD size; BYTE data[8];} s_snapshots[128];
+int host,requests,other;
+int* s_pLinkTooltipSlot=&host;
+Serial s_requested;
+bool BeginNetRequest(int op,BOOL){return op==OpcodeInfoReq;}
+void SendNetMessage(CMsg* m){assert(m->m_nWritten==8);++requests;}
 const int CHAT_SYSTEM_MESSAGE_TYPE=1;
 struct CNetProcessIn {
     void OnItemLinkCreateAnswer(CMsg*);
     void OnItemLinkInfoAnswer(CMsg*);
     void OnChatMessage(CMsg* p){assert(p->m_wMsgID==0x3026);++region;}
 };
+struct SPendingItemLink { Serial dwLinkId; LWString strDisplayName; };
+std::vector<SPendingItemLink> s_vecDisplayedLinks;
+struct CGFontTexture {
+    struct SExtent16 {int cx,cy;};
+    LWString text;
+    int m_nStyle;
+    void GetText(LWString* out){*out=text;}
+    DWORD MeasureGlyph(int,wchar_t){return 5<<16;}
+    void MeasureText(SExtent16* out,int n){out->cx=n*5;}
+};
+template<class T> struct LList {typedef std::list<T> Type;};
+struct SIFListItem {enum {ID_GROUP_START=255};int byId;CGFontTexture* pFont;};
+struct CIFListCtrl {
+    int m_nHoverRow,m_nTextOffsetX;
+    std::list<SIFListItem> rows;
+    bool IsVisible(){return true;}
+    int GetRowHeight(){return 12;}
+    void GetClientAreaRect(RECT* r){r->left=10;r->top=20;r->right=240;r->bottom=36;}
+    int HitTestItem(MSG* m){return (m->pt.y-20)/12;}
+    std::list<SIFListItem>* GetItems(){return &rows;}
+};
+struct Mouse {int m_nMouseX,m_nMouseY;} mouse,*g_pControler=&mouse;
 struct CGObjChar {
     CMsg reply;
     int OnItemLinkCreateRequest(CMsg*);
@@ -84,9 +125,42 @@ $test += "`n" + (Get-HandlerBody $server 'int CGObjChar::OnItemLinkCreateRequest
 $test += Get-HandlerBody $server 'static bool ReadLinkedChat' '// CGObjChar::vf382'
 $test += Get-HandlerBody $client 'void CNetProcessIn::OnItemLinkCreateAnswer' '// 0x877340 [0xB025]'
 $test += Get-HandlerBody $viewer '    bool ParseItemLinkTokens' '    Serial FindDisplayedItemLinkId'
+$test += Get-HandlerBody $viewer '    Serial FindDisplayedItemLinkId' '    Serial s_hoveredLink'
+$test += Get-HandlerBody $viewer '    Serial s_hoveredLink' '    // The anti-spam window'
 $test += Get-HandlerBody $viewer 'bool CIFChatViewer::FormatItemLinkText' 'bool CIFChatViewer::BeginPendingItemLink'
 $test += @'
 int main(){
+    SPendingItemLink link={id,L"Crescent"};
+    s_vecDisplayedLinks.push_back(link);
+    link.dwLinkId=id+1;link.strDisplayName=L"Crescent #2";s_vecDisplayedLinks.push_back(link);
+    CIFListCtrl board;board.m_nHoverRow=0;board.m_nTextOffsetX=2;
+    CGFontTexture fonts[3]={};
+    fonts[0].text=L"Test:<Crescent> <Crescent #2>";
+    fonts[1].text=L"Test:<Cres";
+    fonts[2].text=L"    cent>";
+    for(int i=0;i<3;++i){
+        SIFListItem row={i==2?0:255,&fonts[i]};board.rows.push_back(row);
+    }
+    mouse.m_nMouseY=22;mouse.m_nMouseX=36;assert(!LinkUnderMouse(&board));
+    mouse.m_nMouseX=37;assert(LinkUnderMouse(&board)==id);
+    mouse.m_nMouseX=87;assert(!LinkUnderMouse(&board));
+    mouse.m_nMouseX=94;assert(LinkUnderMouse(&board)==id+1);
+    mouse.m_nMouseY=34;mouse.m_nMouseX=40;assert(LinkUnderMouse(&board)==id);
+    mouse.m_nMouseY=46;mouse.m_nMouseX=31;assert(!LinkUnderMouse(&board));
+    mouse.m_nMouseX=33;assert(LinkUnderMouse(&board)==id);
+    board.m_nHoverRow=-1;assert(!LinkUnderMouse(&board));
+    puts("PASS hover: sender, edges, two links, wrap, indent, leave");
+    ui.m_pHelperBubble=&bubble;
+    SetHoveredLink(id);SetHoveredLink(id);assert(requests==1 && s_requested==id);
+    SetHoveredLink(id+1);assert(requests==2 && s_requested!=id);
+    SetHoveredLink(0);assert(!s_requested);
+    s_snapshots[0].id=id;s_snapshots[0].tick=GetTickCount();s_snapshots[0].size=8;
+    SetHoveredLink(id);assert(shown==1 && requests==2);shown=0;
+    bubble.visible=1;bubble.m_pTargetWnd=&host;
+    SetHoveredLink(0);assert(!bubble.visible && !bubble.m_pTargetWnd);
+    bubble.visible=1;bubble.m_pTargetWnd=&other;
+    SetHoveredLink(id+1);SetHoveredLink(0);assert(bubble.visible && bubble.m_pTargetWnd==&other);
+    puts("PASS cache hit, duplicate suppression, stale request cancellation, tooltip ownership");
     LWString rendered;
     LWString token=L"\03772339069015688483:24188\037";
     assert(CIFChatViewer::FormatItemLinkText(token.c_str(),&rendered) && rendered==L"<Crescent>");

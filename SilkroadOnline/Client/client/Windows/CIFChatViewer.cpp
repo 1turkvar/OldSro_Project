@@ -269,23 +269,125 @@ namespace
         return count > 0;
     }
 
-    Serial FindDisplayedItemLinkId(const LWString& line, CGFontTexture* font, int x)
+    Serial FindDisplayedItemLinkId(const LWString& line, CGFontTexture* font, int x,
+                                   size_t first, size_t length, size_t indent)
     {
-        for (size_t i = s_vecDisplayedLinks.size(); i > 0; --i)
+        for (size_t pos = line.find(L'<'); pos != LWString::npos; pos = line.find(L'<', pos + 1))
         {
-            const SPendingItemLink& entry = s_vecDisplayedLinks[i - 1];
-            LWString marker = L"<" + entry.strDisplayName + L">";
-            for (size_t pos = line.find(marker); pos != LWString::npos;
-                 pos = line.find(marker, pos + marker.size()))
-            {
-                CGFontTexture::SExtent16 left, right;
-                font->MeasureText(&left, (int)pos);
-                font->MeasureText(&right, (int)(pos + marker.size()));
-                if (x >= left.cx && x < right.cx)
-                    return entry.dwLinkId;
-            }
+            size_t end = line.find(L'>', pos + 1);
+            if (end == LWString::npos)
+                break;
+            ++end;
+            if (end <= first || pos >= first + length)
+                continue;
+
+            CGFontTexture::SExtent16 left, right;
+            font->MeasureText(&left, (int)(indent + (pos > first ? pos - first : 0)));
+            font->MeasureText(&right, (int)(indent + (end < first + length ? end - first : length)));
+            if (x < left.cx || x >= right.cx)
+                continue;
+            const LWString name = line.substr(pos + 1, end - pos - 2);
+            for (size_t i = s_vecDisplayedLinks.size(); i > 0; --i)
+                if (s_vecDisplayedLinks[i - 1].strDisplayName == name)
+                    return s_vecDisplayedLinks[i - 1].dwLinkId;
         }
         return 0;
+    }
+
+    Serial LinkUnderMouse(CIFListCtrl* board)
+    {
+        if (!board || !board->IsVisible() || board->m_nHoverRow < 0 ||
+            !g_pControler || board->GetRowHeight() <= 0 || s_vecDisplayedLinks.empty())
+            return 0;
+        MSG mouse = {0};
+        mouse.pt.x = g_pControler->m_nMouseX;
+        mouse.pt.y = g_pControler->m_nMouseY;
+        RECT area;
+        board->GetClientAreaRect(&area);
+        int x = mouse.pt.x - area.left - board->m_nTextOffsetX;
+        if (x < 0 || mouse.pt.x >= area.left + area.right ||
+            mouse.pt.y < area.top || mouse.pt.y >= area.top + area.bottom)
+            return 0;
+        int row = board->HitTestItem(&mouse);
+        if (row < 0)
+            return 0;
+
+        // CIFTextBox adds indentation to each continuation before laying out its glyphs.
+        typedef LList<SIFListItem>::Type Rows;
+        Rows* rows = board->GetItems();
+        Rows::iterator hit = rows->begin();
+        while (hit != rows->end() && row-- > 0)
+            ++hit;
+        if (hit == rows->end() || !hit->pFont)
+            return 0;
+        Rows::iterator start = hit;
+        while (start != rows->begin() && start->byId != SIFListItem::ID_GROUP_START)
+            --start;
+        LWString line;
+        size_t first = 0, length = 0, indent = 0;
+        for (Rows::iterator it = start; it != rows->end(); ++it)
+        {
+            if (it != start && it->byId == SIFListItem::ID_GROUP_START)
+                break;
+            if (!it->pFont)
+                return 0;
+            LWString part;
+            it->pFont->GetText(&part);
+            size_t skip = 0;
+            if (it->byId != SIFListItem::ID_GROUP_START)
+            {
+                const int width = (int)(it->pFont->MeasureGlyph(it->pFont->m_nStyle, L' ') >> 16);
+                const int spaces = width > 0 && width <= 20 ? 20 / width : 1;
+                while (skip < (size_t)spaces && skip < part.size() && part[skip] == L' ')
+                    ++skip;
+            }
+            if (it == hit)
+            {
+                first = line.size();
+                length = part.size() - skip;
+                indent = skip;
+            }
+            line += part.substr(skip);
+        }
+        return FindDisplayedItemLinkId(line, hit->pFont, x, first, length, indent);
+    }
+
+    Serial s_hoveredLink;
+
+    void SetHoveredLink(Serial id)
+    {
+        if (id == s_hoveredLink)
+            return;
+        s_hoveredLink = id;
+        s_requested = 0;
+        CIFHelperBubbleWindow* bubble = g_pCGInterface ? g_pCGInterface->m_pHelperBubble : NULL;
+        if (bubble && s_pLinkTooltipSlot && bubble->m_pTargetWnd == s_pLinkTooltipSlot)
+        {
+            bubble->SetVisible(0);
+            bubble->m_pTargetWnd = NULL;
+        }
+        if (!id || !bubble)
+            return;
+        s_requested = id;
+        for (int i = 0; i < 128; ++i)
+        {
+            const Snapshot& s = s_snapshots[i];
+            if (s.id == id && GetTickCount() - s.tick < ItemLinkCommon::LinkTtlMs)
+            {
+                CIFChatViewer::DisplayItemLink(id, s.data, s.size);
+                return;
+            }
+        }
+        if (!BeginNetRequest(ItemLinkCommon::OpcodeInfoReq, FALSE))
+        {
+            s_requested = s_hoveredLink = 0;
+            return;
+        }
+        CMsgStreamBuffer msg(ItemLinkCommon::OpcodeInfoReq);
+        msg.BeginWrite();
+        msg << id;
+        msg.BeginRead();
+        SendNetMessage(&msg);
     }
 
     // The anti-spam window: 4 lines in 4 s or 6 lines in 10 s start a 10 s cooldown.
@@ -412,6 +514,7 @@ CIFChatViewer::CIFChatViewer()   // : CIFWnd() (0x654520), the history list and 
 // 0x7AA530 (scalar deleting 0x7AB900, CTextBoard thunk 0x7AA630)
 CIFChatViewer::~CIFChatViewer()
 {
+    KillTimer(CTRL_LINK_TOOLTIP_HOST);
     if ( m_ppTabButtons )
     {
         free(m_ppTabButtons);       // operator new is malloc in this CRT
@@ -474,6 +577,15 @@ int CIFChatViewer::ReturnMinusOneForArgument(void* pId)
 // slot 5 (0x7A9F70)
 void CIFChatViewer::OnTimer(DWORD dwTimerId)
 {
+    if (dwTimerId == CTRL_LINK_TOOLTIP_HOST)
+    {
+        Serial id = 0;
+        if (IsVisible() && CUIWindowSwitch::Instance().bItemLinking && g_pLocalPlayer)
+            for (int i = 0; i < TAB_COUNT && !id; ++i)
+                id = LinkUnderMouse(m_apBoards[i]);
+        SetHoveredLink(id);
+        return;
+    }
     if ( dwTimerId != TIMER_COOLDOWN )
         return;
     wchar_t szText[256];
@@ -607,6 +719,7 @@ char CIFChatViewer::OnCreate(int /*nParam*/)
     SetCollapsed(0);
     m_pCooldownLabel = static_cast<CIFStatic*>(m_resource.FindValueByKey(CONTROL_COOLDOWN, true));
     UpdateLayout();
+    AddTimer(CTRL_LINK_TOOLTIP_HOST, 50);
     return 1;
 }
 
@@ -619,6 +732,8 @@ int CIFChatViewer::DispatchEnabledPhases()
 // slot 23 (0x7A9B60)
 int CIFChatViewer::SetVisible(unsigned char bVisible)
 {
+    if (!bVisible)
+        SetHoveredLink(0);
     m_pAutoOffButton->SetVisible(bVisible);
     return CIFWnd::SetVisible(bVisible);
 }
@@ -721,31 +836,10 @@ void CIFChatViewer::OnChatLineClicked(const int* /*pInfo*/, const void* /*pArgum
 
     if ( CUIWindowSwitch::Instance().bItemLinking )
     {
-        if (!g_pControler)
-            return;
-        POINT origin;
-        pBoard->GetPosition(&origin);
-        const Serial dwLinkId = FindDisplayedItemLinkId(strLine, pSelected->pFont,
-                                                        g_pControler->m_nMouseX - origin.x);
-        if (dwLinkId)
+        const Serial id = LinkUnderMouse(pBoard);
+        if (id)
         {
-            s_requested = dwLinkId;
-            for (int i = 0; i < 128; ++i)
-            {
-                const Snapshot& s = s_snapshots[i];
-                if (s.id == dwLinkId && GetTickCount() - s.tick < ItemLinkCommon::LinkTtlMs)
-                {
-                    DisplayItemLink(s.id, s.data, s.size);
-                    return;
-                }
-            }
-            if (!BeginNetRequest(ItemLinkCommon::OpcodeInfoReq, FALSE))
-                return;
-            CMsgStreamBuffer msg(ItemLinkCommon::OpcodeInfoReq);
-            msg.BeginWrite();
-            msg << dwLinkId;
-            msg.BeginRead();
-            SendNetMessage(&msg);
+            SetHoveredLink(id);
             return;
         }
     }
@@ -1676,6 +1770,7 @@ void CIFChatViewer::ClearPendingItemLinks()
 {
     s_strAwaitingLinkName.clear();
     s_vecItemLinks.clear();
+    SetHoveredLink(0);
     s_vecDisplayedLinks.clear();
     ZeroMemory(s_snapshots, sizeof(s_snapshots));
     s_requested = 0;
@@ -1708,6 +1803,14 @@ void CIFChatViewer::DisplayItemLink(Serial id, const BYTE* data, WORD size)
     if (s_requested != id || !id || !data || size < 8 || size > ItemLinkCommon::MaxSnapshotBytes)
         return;
     s_requested = 0;
+    if (!g_pLocalPlayer || !g_pControler || !g_pCGInterface || !g_pCGInterface->GetChatViewer())
+        return;
+    CIFChatViewer* viewer = static_cast<CIFChatViewer*>(g_pCGInterface->GetChatViewer());
+    bool hovered = false;
+    for (int i = 0; i < TAB_COUNT && !hovered; ++i)
+        hovered = LinkUnderMouse(viewer->m_apBoards[i]) == id;
+    if (!hovered || !viewer->IsVisible())
+        return;
     CMsgStreamBuffer stream(ItemLinkCommon::OpcodeInfoAck, data, size, 1);
     CSOItem item;
     try
@@ -1727,6 +1830,13 @@ void CIFChatViewer::DisplayItemLink(Serial id, const BYTE* data, WORD size)
     for (size_t i = 0; i < s_vecDisplayedLinks.size(); ++i)
         if (s_vecDisplayedLinks[i].dwLinkId == id && s_vecDisplayedLinks[i].ref == item.GetRefItemId())
         {
+            // Cache a lookup reply once. Do not refresh the TTL on a local hit.
+            bool local = false;
+            for (int j = 0; j < 128; ++j)
+                if (data == s_snapshots[j].data)
+                    local = true;
+            if (!local)
+                CacheItemLink(id, data, size);
             ShowItemLinkTooltip(&item);
             return;
         }
@@ -1763,9 +1873,7 @@ void CIFChatViewer::ShowItemLinkTooltip(const CSOItem* pItem)
     s_pLinkTooltipSlot->AppendItemHelp(pBubble);
     pBubble->ResizeToText();
 
-    RECT rcAnchor = { 0, 0, 0, 0 };
-    if ( g_pCGInterface->GetChatViewer() )
-        g_pCGInterface->GetChatViewer()->GetRect(&rcAnchor);
+    RECT rcAnchor = { g_pControler->m_nMouseX, g_pControler->m_nMouseY, 12, 12 };
     pBubble->PositionNear(&rcAnchor, 0);
     pBubble->SetVisible(1);
 }
