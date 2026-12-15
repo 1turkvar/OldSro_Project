@@ -1,3 +1,4 @@
+#include "SR_GameServer/GameRates.h"
 #include "SR_GameServer/GameTime.h"
 
 #include "BSLib/Util/TimeSpan.h"
@@ -41,26 +42,17 @@ inline void ReadPercent(const char* pszName, float& fValue)
         fValue = (float)((double)atol(pszValue) / 100.0);
 }
 
-// The rates that are logged: below 1.0 they become 1.0 ("system default"), from the limit on
-// the limit; exactly 1.0 is logged as the default too.
-void LoadLoggedRate(const char* pszName, float& fValue, float fLimit, const char* pszLog,
-                    const char* pszDefaultLog)
+int LoadRewardPercent(const char* name)
 {
-    ReadPercent(pszName, fValue);
-    if (fValue < 1.0f)
+    const char* text=GameConfig_GetValue(name);
+    int percent=GameRates::Percent(text);
+    if (!percent)
     {
-        fValue = 1.0f;
-        LogPrintf(0x1000000, pszDefaultLog);
-        return;
+        if (text) LogPrintf(0x2000001,"Invalid %s: expected positive integer percent, using 100",name);
+        percent=100;
     }
-    if (fValue >= fLimit)
-        fValue = fLimit;
-    else if (fValue == 1.0f)
-    {
-        LogPrintf(0x1000000, pszDefaultLog);
-        return;
-    }
-    LogPrintf(0x1000000, pszLog, (int)(fValue * 100.0));
+    LogPrintf(0x1000000,"[Rates] %s = %d percent (%.2fx)",name,percent,percent/100.0);
+    return percent;
 }
 
 // The rates that are only clamped to 1.0 .. fLimit.
@@ -235,6 +227,22 @@ const BYTE* GameReferenceData_FindObjByCodeName(CGameReferenceData* pRef,
     return it->second;
 }
 
+namespace GameRates
+{
+    Experience experience;
+    int goldPercent=100;
+    static void UpdateRatios()
+    {
+        g_fExpRatio=(float)experience.Scale(1.0,false);
+        g_fExpRatio2=(float)experience.Scale(1.0,true);
+    }
+    void SetEvent(unsigned source,bool active)
+    {
+        experience.SetEvent(source,active);
+        UpdateRatios();
+    }
+}
+
 float   g_fExpRatio = 0.0f;
 
 float   g_fExpRatio2 = 0.0f;
@@ -293,14 +301,12 @@ void GameConfig_LoadRates()
     GetLocalTime(&time);
 
     ReadPercent("MONSTER_AGGRO_LINK_DECREASE_RATIO", g_fMonsterAggroLinkDecreaseRatio);
-    LoadLoggedRate("ExpRatio", g_fExpRatio, 2.5f, "Individual Exp Gain Ratio: %d",
-                   "Individual Exp Gain Ratio: system default");
-    LoadLoggedRate("ExpRatioParty", g_fExpRatio2, 2.5f, "Party Exp Gain Ratio: %d",
-                   "Party Exp Gain Ratio: system default");
-    LoadLoggedRate("DropItemRatio", g_fDropItemRatio, 3.0f, "Item Drop Ratio: %d",
-                   "Item Drop Ratio: system default");
-    LoadLoggedRate("DropGoldAmountCoef", g_fDropGoldAmountCoef, 2.5f,
-                   "Gold Drop Amount Factor: %d", "Gold Drop Amount Factor: system default");
+    GameRates::experience.solo=LoadRewardPercent("ExpRatio");
+    GameRates::experience.party=LoadRewardPercent("ExpRatioParty");
+    GameRates::UpdateRatios();
+    g_fDropItemRatio=(float)(LoadRewardPercent("DropItemRatio")/100.0);
+    GameRates::goldPercent=LoadRewardPercent("DropGoldAmountCoef");
+    g_fDropGoldAmountCoef=(float)(GameRates::goldPercent/100.0);
     LoadClampedRate("HwanGainFactor", g_fHwanGainFactor, 10.0f);
 
     const char* pszValue = GameConfig_GetValue("ShowFormulaDetail");

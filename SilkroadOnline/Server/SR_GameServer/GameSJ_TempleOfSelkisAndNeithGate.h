@@ -870,7 +870,7 @@ GAME_BATTLE_ARENA_JOB(CGame_BattleArenaJob, CGame_BattleArenaSchedule);
 // ---------------------------------------------------------------------------------------------
 // CGmaeSJ_EUBusinessEventUpdate (the binary's spelling; vftable 0xB07738, 11 slots, 0x70
 // bytes; ctor 0x676390, chunk 111, define SCHEDULE_DEF_EVENT_EUBUSINESS): the European
-// business event. It sets the exp ratios g_fExpRatio / g_fExpRatio2 to 1.2 while it runs.
+// business event. It adds 20% to configured solo and party rates while active.
 // Slots 8 .. 10 are the base's.
 
 class CGmaeSJ_EUBusinessEventUpdate : public IGame_ScheduleJob

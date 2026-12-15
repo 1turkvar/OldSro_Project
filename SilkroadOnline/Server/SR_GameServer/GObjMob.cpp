@@ -283,9 +283,7 @@ int CGObjMob::CreateInventory(DWORD dwArg1)
         nMinSize = 9;
         break;
     }
-    float fRatio = 1.0f;
-    if (g_fDropItemRatio > 1.01f)
-        fRatio = g_fDropItemRatio;
+    const float fRatio = g_fDropItemRatio > 0.0f ? g_fDropItemRatio : 1.0f;
 
     CDBRecordList listItems;
     const RefObjChar* pRefObj = (const RefObjChar*)m_pRecord->m_pRefObj;

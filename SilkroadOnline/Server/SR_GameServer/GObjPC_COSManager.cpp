@@ -1,4 +1,5 @@
 #include "SR_GameServer/GObjPC_COSManager.h"
+#include "SR_GameServer/GameRates.h"
 
 #include <math.h>
 #include <new>
@@ -1235,16 +1236,12 @@ void CGObjPC_COSManager::ShareExpWithGoldPet(CGObjChar* pTarget, DWORD dwDamage,
     if (!pTarget || !dwDamage)
         return;
     COSData* pData = NULL;
-    int nEventExp = 0;
-    int nEventSp = 0;
     COSDataMap::iterator it;
     for (it = m_mapCOS.begin(); it != m_mapCOS.end(); ++it)
     {
         pData = it->second;
         if (pData->m_pCOS)
         {
-            nEventExp = 0;
-            nEventSp = 0;
             if (pData->m_pCOS->IsGoldPet() == 1)
                 break;
         }
@@ -1261,59 +1258,28 @@ void CGObjPC_COSManager::ShareExpWithGoldPet(CGObjChar* pTarget, DWORD dwDamage,
     if (nExp <= 0 && nSp <= 0)
         return;
 
-    float fEvent;
-    if (fRate > 0.0f)
+    // Solo kills also have a positive damage share. Use the same party as the owner.
+    const bool grouped=m_pOwner && m_pOwner->GetParty()!=NULL;
+    if (fRate>0.0f)
     {
-        nExp = (int)(__int64)((double)nExp * fRate);
-        nSp = (int)(__int64)(fRate * (double)nSp);
-        if (byFlags & 2)
-        {
-            fEvent = g_fExpRatio2;
-            if (fEvent >= 1.01f)
-            {
-                nEventExp = (int)(__int64)((double)nExp * (fEvent - 1.0));
-                nEventSp = (int)(__int64)((fEvent - 1.0) * (double)nSp);
-            }
-        }
+        nExp=GameRates::Exp((double)nExp*fRate);
+        nSp=GameRates::Points((double)nSp*fRate);
     }
-    else if (byFlags & 2)
+    const double petBonus=pData->m_pCOS->m_Param.GetValue(0xBA)/100.0;
+    double bonusExp=(double)GameRates::Exp(nExpBonus/100.0*(double)nExp);
+    double bonusSp=GameRates::Points(nSpBonus/100.0*nSp);
+    if (petBonus>0.0)
     {
-        fEvent = g_fExpRatio;
-        if (fEvent >= 1.01f)
-        {
-            nEventExp = (int)(__int64)((double)nExp * (fEvent - 1.0));
-            nEventSp = (int)(__int64)((fEvent - 1.0) * (double)nSp);
-        }
+        bonusExp+=(double)GameRates::Exp((double)nExp*petBonus);
+        bonusSp+=GameRates::Points(nSp*petBonus);
     }
-
-    int nBonusExp;
-    int nBonusSp;
-    if (nExpBonus > 0 || nSpBonus > 0)
+    if (byFlags & 2)
     {
-        nBonusExp = (int)(__int64)((double)nExpBonus / 100.0 * (double)nExp);
-        nBonusSp = (int)(__int64)((double)nSpBonus / 100.0 * (double)nSp);
+        nExp=GameRates::Exp(GameRates::experience.Scale((double)nExp,grouped));
+        nSp=GameRates::Points(GameRates::experience.Scale(nSp,grouped));
     }
-    else
-    {
-        nBonusExp = 0;
-        nBonusSp = 0;
-    }
-    float fParam = (float)(pData->m_pCOS->m_Param.GetValue(0xBA) / 100.0);
-    if (fParam > 0.0f)
-    {
-        nBonusExp += (int)(__int64)((double)nExp * fParam);
-        nBonusSp += (int)(__int64)(fParam * (double)nSp);
-    }
-    if (nEventExp < 0)
-        nEventExp = 0;
-    if (nEventSp < 0)
-        nEventSp = 0;
-    if (nBonusExp < 0)
-        nBonusExp = 0;
-    if (nBonusSp < 0)
-        nBonusSp = 0;
-    __int64 nTotalExp = nExp + (__int64)nEventExp + (__int64)nBonusExp;
-    __int64 nTotalSp = (__int64)(nSp + nBonusSp + nEventSp);
+    __int64 nTotalExp=GameRates::Exp((double)nExp+bonusExp);
+    __int64 nTotalSp=GameRates::Points(nSp+bonusSp);
     pData->m_pCOS->OffsetExpPoint(pTarget->m_dwGameID, (DWORD)nTotalExp, (int)(nTotalExp >> 32),
                                   (int)nTotalSp, (int)(nTotalSp >> 32), 0);
 }

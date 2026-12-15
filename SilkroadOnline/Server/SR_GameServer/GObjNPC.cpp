@@ -1,4 +1,5 @@
 #include "SR_GameServer/GObjNPC.h"
+#include "SR_GameServer/GameRates.h"
 
 #include <string.h>
 
@@ -413,8 +414,6 @@ int CGObjNPC::DropItems(CGObjChar* pKiller)
     int nCount = m_Inventory.m_nSize;
     // The extra gold: the configured coefficient above 1 plus parameter 0xB6 of the killer.
     float fGoldBonus = 0.0f;
-    if (g_fDropGoldAmountCoef > 1.001f)
-        fGoldBonus = (float)(g_fDropGoldAmountCoef - 1.0);
     if (pKiller && pKiller->IsPC())
     {
         float fParam = (float)(pKiller->GetParam(0xB6) / 100.0);
@@ -434,10 +433,10 @@ int CGObjNPC::DropItems(CGObjChar* pKiller)
             GetSingleton_CGame()->RemoveObject(pItemObj);                                // sub_485E50
             continue;
         }
-        if (pItemObj->IsGold() && fGoldBonus > 0.000001f)
+        if (pItemObj->IsGold() && (GameRates::goldPercent!=100 || fGoldBonus>0.0f))
         {
             DWORD dwGold = *(const DWORD*)((const BYTE*)pItemObj->m_pRecord + 0x38);
-            pItem->SetCount((int)((fGoldBonus + 1.0) * (double)dwGold)); // sub_49A090
+            pItem->SetCount(GameRates::Gold(dwGold,GameRates::goldPercent,fGoldBonus)); // sub_49A090
         }
         nResult = 1;
         if (pKiller && pKiller->IsPC() && !pItemObj->IsSpecialty() && !bRoc)

@@ -25,6 +25,7 @@
 #include "BSLib/BSDebug.h"
 #include "SR_GameServer/TJ_PenaltyKeeper.h"     // g_pRocTopManager
 #include "SR_GameServer/BattleArenaInfoFlag.h" // CBattleArenaManager
+#include "SR_GameServer/GameRates.h"
 #include "SR_GameServer/GameTime.h"            // g_fExpRatio
 #include "SR_GameServer/GObjStruct.h"          // CGObjStruct::AttachTeleportByCodeName
 #include "SR_GameServer/TriggeredActor.h"      // CFlagWorldManager
@@ -1368,8 +1369,7 @@ BOOL CGmaeSJ_EUBusinessEventUpdate::OnBegin()
 {
     CMsg* pMsg = g_pBSNet->AllocMsg(FALSE);
     pMsg->SetOpcode(MSG_TEMPLE_WORLD_NOTIFY);
-    g_fExpRatio = 1.2f;
-    g_fExpRatio2 = 1.2f;
+    GameRates::SetEvent(GameRates::BusinessEvent,true);
     WORD wKind = EU_BUSINESS_EVENT_STARTED;
     pMsg->WriteBytes(&wKind, 2);
     GetSingleton_CGameWorldMgr()->Broadcast(pMsg);
@@ -1385,8 +1385,7 @@ void CGmaeSJ_EUBusinessEventUpdate::OnEnd(CDateTime& /*now*/)
 {
     CMsg* pMsg = g_pBSNet->AllocMsg(FALSE);
     pMsg->SetOpcode(MSG_TEMPLE_WORLD_NOTIFY);
-    g_fExpRatio = 1.0f;
-    g_fExpRatio2 = 1.0f;
+    GameRates::SetEvent(GameRates::BusinessEvent,false);
     WORD wKind = EU_BUSINESS_EVENT_FINISHED;
     pMsg->WriteBytes(&wKind, 2);
     GetSingleton_CGameWorldMgr()->Broadcast(pMsg);

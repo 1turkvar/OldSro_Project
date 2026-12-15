@@ -1,6 +1,7 @@
 #include "SR_GameServer/ConsignmentMgr.h"
 #include "../../GoriExchange.h"
 #include "SR_GameServer/GObjPC.h"
+#include "SR_GameServer/GameRates.h"
 #include "SR_GameServer/MakeStuff.h"
 #include "SR_GameServer/WorldContextController.h"
 
@@ -5368,7 +5369,7 @@ BOOL CGObjPC::OffsetExpPoint(int nArg1, DWORD dwValue, int nArg3, int nArg4, int
 
     float fRate = m_fDropRate;
     if (nExp > 0)
-        nExp = (__int64)((double)nExp * fRate);
+        nExp = GameRates::Exp((double)nExp * fRate);
     if (nSkillExp > 0)
         nSkillExp = (__int64)((double)nSkillExp * fRate);
 
@@ -7096,8 +7097,6 @@ int CGObjPC::GainKillExp(CGObjChar* pTarget, DWORD dwDamage, float fRate, int nF
     if (!dwDamage)
         return 0;
 
-    __int64 nPartyExp = 0;
-    __int64 nPartySP = 0;
     __int64 nBonusExp = 0;
     __int64 nBonusSP = 0;
     int nExpBonus = 0;
@@ -7129,21 +7128,12 @@ int CGObjPC::GainKillExp(CGObjChar* pTarget, DWORD dwDamage, float fRate, int nF
 
     if (nExp > 0 || nSP > 0)
     {
-        nExp = (__int64)(fExp * fRate);
-        nSP = (int)(fSP * fRate);
-        if (nFlags & 2)
-        {
-            float fRatio = m_pParty ? g_fExpRatio2 : g_fExpRatio;
-            if (fRatio >= 1.01f)
-            {
-                nPartyExp = (__int64)((double)nExp * (fRatio - 1.0));
-                nPartySP = (int)((fRatio - 1.0) * nSP);
-            }
-        }
+        nExp = GameRates::Exp(fExp * fRate);
+        nSP = GameRates::Points(fSP * fRate);
         if (nExpBonus > 0 || nSpBonus > 0)
         {
-            nBonusExp = (__int64)(nExpBonus / 100.0 * (double)nExp);
-            nBonusSP = (int)(nSpBonus / 100.0 * nSP);
+            nBonusExp = GameRates::Exp(nExpBonus / 100.0 * (double)nExp);
+            nBonusSP = GameRates::Points(nSpBonus / 100.0 * nSP);
         }
         __int64 nPremiumSP = 0;
         if (nPremium >= 0)
@@ -7153,20 +7143,18 @@ int CGObjPC::GainKillExp(CGObjChar* pTarget, DWORD dwDamage, float fRate, int nF
             if (nPremium)
                 nPremiumSP = (__int64)((double)nPremium / 100.0 * nSP);
         }
-        if (nPartyExp < 0)
-            nPartyExp = 0;
-        if (nPartySP < 0)
-            nPartySP = 0;
-        if (nBonusExp < 0)
-            nBonusExp = 0;
-        if (nBonusSP < 0)
-            nBonusSP = 0;
-        nExp += nBonusExp + nPartyExp;
-        nSP += (int)nPartySP + (int)nPremiumSP + (int)nBonusSP;
+        // Character bonuses still use the original base, not the configured multiplier.
+        if (nFlags & 2)
+        {
+            nExp=GameRates::Exp(GameRates::experience.Scale((double)nExp,m_pParty!=NULL));
+            nSP=GameRates::Points(GameRates::experience.Scale(nSP,m_pParty!=NULL));
+        }
+        nExp=GameRates::Exp((double)nExp+nBonusExp);
+        nSP=GameRates::Points((double)nSP+nPremiumSP+nBonusSP);
         if (g_fServerEventExpBonus > 0.0f)
-            nExp += (__int64)(g_fServerEventExpBonus * (double)nExp);
+            nExp=GameRates::Exp((double)nExp*(1.0+g_fServerEventExpBonus));
         if (g_fServerEventSPBonus > 0.0f)
-            nSP += (int)(g_fServerEventSPBonus * nSP);
+            nSP=GameRates::Points(nSP*(1.0+g_fServerEventSPBonus));
 
         // A trainee of a training camp: the camp bonus, at most 30% of the experience.
         DWORD dwCampPercent = 0;
@@ -7189,7 +7177,7 @@ int CGObjPC::GainKillExp(CGObjChar* pTarget, DWORD dwDamage, float fRate, int nF
                 if (pMember->CountDonorBuffs() > 0)
                 {
                     double dRate = (double)dwBonus / 100.0;
-                    __int64 nCampExp = (__int64)((double)nExp * dRate);
+                    __int64 nCampExp = GameRates::Exp((double)nExp * dRate);
                     __int64 nCampSP = (__int64)(dRate * nSP);
                     if (nCampExp < 0)
                         nCampExp = 0;
@@ -7199,8 +7187,8 @@ int CGObjPC::GainKillExp(CGObjChar* pTarget, DWORD dwDamage, float fRate, int nF
                         nCampSP = 0;
                     else if (nCampSP >= (__int64)dwSPCap)
                         nCampSP = dwSPCap;
-                    nExp += nCampExp;
-                    nSP += (int)nCampSP;
+                    nExp=GameRates::Exp((double)nExp+nCampExp);
+                    nSP=GameRates::Points((double)nSP+nCampSP);
                 }
                 if (!dwCampDone)
                     UpdateTrainingCampExpBuff(5, 0, dwCampValue);

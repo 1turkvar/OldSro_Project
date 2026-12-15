@@ -68,6 +68,7 @@
 #include "SR_GameServer/AsyncJobMgr.h"
 #include "SR_GameServer/InstanceItem.h"
 #include "SR_GameServer/FleaMarket.h"
+#include "SR_GameServer/GameRates.h"
 #include "SR_GameServer/GameTime.h"
 #include "EngineCommon/EngineMath.h"
 #include "SR_GameServer/GameServerExtern.h"
@@ -2262,7 +2263,7 @@ void GameMsg_B11B_RelayToClient(CMsg* pMsg)
     pPC->SendClientMsg(pOut);
 }
 
-// sub_4187C0 (0x3C90, packet in esi): the exp ratio event (1 start: 1.2, 2 stop: 1.0); the
+// sub_4187C0 (0x3C90, packet in esi): the exp ratio event (1 start, 2 stop, +20% on configured rates); the
 // notice 0x300C (0xC0E / 0xC0F) goes to every player, empty for an unknown type.
 void GameMsg_OnChangeExpRatioEvent(CMsg* pMsg)
 {
@@ -2272,8 +2273,7 @@ void GameMsg_OnChangeExpRatioEvent(CMsg* pMsg)
     pMsg->Read(byType);
     if (byType == 1)
     {
-        g_fExpRatio = 1.2f;
-        g_fExpRatio2 = 1.2f;
+        GameRates::SetEvent(GameRates::WorldEvent,true);
         WORD wNotice = 0xC0E;
         pOut->WriteBytes(&wNotice, 2);
         LogPrintf(0x2000001, "OnChangeExpRatioEvent CHANGE_EXP_RATIO_EVENT_START (%f)",
@@ -2281,8 +2281,7 @@ void GameMsg_OnChangeExpRatioEvent(CMsg* pMsg)
     }
     else if (byType == 2)
     {
-        g_fExpRatio = 1.0f;
-        g_fExpRatio2 = 1.0f;
+        GameRates::SetEvent(GameRates::WorldEvent,false);
         WORD wNotice = 0xC0F;
         pOut->WriteBytes(&wNotice, 2);
         LogPrintf(0x2000001, "OnChangeExpRatioEvent CHANGE_EXP_RATIO_EVENT_STOP");

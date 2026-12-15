@@ -70,13 +70,13 @@ const char* GameConfig_GetValue(const char* pszName);
 void GameConfig_LoadRates();
 
 // The values sub_427050 sets (the rates are percent values / 100).
-extern float    g_fExpRatio;                    // 0xC82518 ExpRatio, 1.0 .. 2.5
+extern float    g_fExpRatio;                    // 0xC82518 ExpRatio (server.cfg percent)
 
-extern float    g_fExpRatio2;                   // 0xC8251C ExpRatioParty, 1.0 .. 2.5
+extern float    g_fExpRatio2;                   // 0xC8251C ExpRatioParty (server.cfg percent)
 
-extern float    g_fDropItemRatio;               // 0xC82520 DropItemRatio, 1.0 .. 3.0
+extern float    g_fDropItemRatio;               // 0xC82520 DropItemRatio (server.cfg percent)
 
-extern float    g_fDropGoldAmountCoef;          // 0xC82524 DropGoldAmountCoef, 1.0 .. 2.5
+extern float    g_fDropGoldAmountCoef;          // 0xC82524 DropGoldAmountCoef (server.cfg percent)
 
 extern float    g_fHwanGainFactor;              // 0xC82528 HwanGainFactor, 1.0 .. 10.0
 
