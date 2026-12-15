@@ -32,7 +32,7 @@ CEffectParticle::CEffectParticle()
     m_field5C = 0;
     m_field54 = 0;
     m_field50 = 0;
-    m_fieldAC = 0;
+    m_visibilityTicket = 0;
     m_fieldB0 = 0;
     m_fieldCC = 0;
     m_fieldB4 = 0;
@@ -61,6 +61,7 @@ CEffectParticle::~CEffectParticle()
 // 0xC80EF0
 void CEffectParticle::ReleaseRuntime()
 {
+    m_visibilityTicket = 0;
     m_fieldB4 = 0;
     if (m_field54)
     {

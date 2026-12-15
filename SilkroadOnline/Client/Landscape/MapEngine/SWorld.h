@@ -189,15 +189,12 @@ struct SWorld : public IMAP
     void  ReleaseEnvironmentTextures();
     // 0xA1B360 (LoadEnvironmentAndObjectInfo): the region, block, object and model caches cleared.
     void  ClearObjectCaches();
-    // 0x9FB180 (104 bytes; index BindShadowRenderSurface; Draw): with OPTION_GLOW and m_pScreenTexture the
-    // frame is drawn into m_pScreenTexture (the render target saved), else OPTION_GLOW is cleared.
+    // Capture the world for FXAA and/or glow when the target is compatible.
     void  BeginGlowCapture();
     // 0xA26F60 (2321 bytes): the scene (Draw, DrawReflectionTexture): the sky around the eye, the fog,
     // the field or dungeon scene, the grid overlay of the editor views.
     void  DrawWorldScene();
-    // 0xA1D790 (3474 bytes; index RenderProjectedShadow; Draw): with OPTION_GLOW, the captured frame
-    // darkened and thresholded into a 512x512 glow texture, blurred across and down with tinted taps,
-    // then the frame and the glow drawn onto the saved render target.
+    // Shader composite after the flare, or legacy fixed-function glow on older devices.
     void  ApplyGlow();
     // 0xA21280 (3618 bytes): the sun flare (Draw): with the sun high enough and in view, its
     // occlusion sampled at five points, the eased visibility m_fSunFlareAlpha; over 0.1 the 30 lens
@@ -257,7 +254,7 @@ struct SWorld : public IMAP
     void  DrawWaterSurfaces();
     // 0xA2DC20 (844 bytes; index DrawReflectionTexture): the scene mirrored at fWaterHeight (clip
     // plane on the water) into m_pReflectionTexture, the blocks re-sorted for the mirrored camera.
-    void  DrawReflectionTexture(float fWaterHeight);
+    bool  DrawReflectionTexture(float fWaterHeight);
     // 0xA1EBD0 (4569 bytes; DrawWorldScene, the editor views): over the 32 nearest sorted blocks, the
     // tile cells whose attribute byte meets m_dwTileAttributeMask (bTileAttributes), the steep cells
     // (m_bShowSlopeOverlay) and the cells in the tile range pnSelectMin .. pnSelectMax (both given;
@@ -438,12 +435,12 @@ public:
     BYTE                    m_ab2797[0x10];             // +0x2797
     D3DMULTISAMPLE_TYPE     m_multiSampleType;          // +0x27A7 of the reflection depth-stencil surface
     BYTE                    m_ab27AB[0xC];              // +0x27AB
-    IDirect3DTexture9*      m_pShadowMapTexture;        // +0x27B7 96x96 (SetOption 2 = 2)
+    IDirect3DTexture9*      m_pShadowMapTexture;        // +0x27B7 reserved, slots now own the render targets
     IDirect3DTexture9*      m_pReflectionTexture;       // +0x27BB 512x512 render target (SetOption 6)
     IDirect3DSurface9*      m_pReflectionDepth;         // +0x27BF 512x512 depth-stencil (SetOption 6)
     IDirect3DTexture9*      m_pScreenTexture;           // +0x27C3 back-buffer sized render target (SetOption 1)
-    IDirect3DTexture9*      m_pGlowTexture1;            // +0x27C7 512x512 render target (SetOption 1)
-    IDirect3DTexture9*      m_pGlowTexture2;            // +0x27CB 512x512 render target (SetOption 1)
+    IDirect3DTexture9*      m_pGlowTexture1;            // +0x27C7 bloom ping target
+    IDirect3DTexture9*      m_pGlowTexture2;            // +0x27CB bloom pong target
     IDirect3DSurface9*      m_pSavedRenderTarget;       // +0x27CF BeginGlowCapture: the frame's render target while the scene goes to m_pScreenTexture (ApplyGlow sets it back)
     IDirect3DSurface9*      m_pScreenSurface;           // +0x27D3 BeginGlowCapture: level 0 of m_pScreenTexture (released by ApplyGlow)
     BYTE                    m_ab27D7[4];                // +0x27D7

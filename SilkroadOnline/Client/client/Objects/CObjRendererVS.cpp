@@ -1,4 +1,5 @@
 #include "CObjRendererVS.h"
+#include "InstanceStream.h"
 #include <stdio.h>
 #include <string.h>              // strlen
 #include <intrin.h>              // __debugbreak
@@ -887,6 +888,8 @@ void CObjRendererVS::RenderQueuedObjects()
 // slot 38 (0xBF5830): the first nCount items of a queue: per model its light, colour and transform
 // constants, then every geometry through RenderMesh / RenderMeshTwoSided with the model's modifiers, then
 // its trail overlays.
+#include "StaticRun.inl"
+
 void CObjRendererVS::RenderObjects(int nCount, const LVector<SRenderItem>::Type* pItems)
 {
     if (!nCount)
@@ -897,6 +900,16 @@ void CObjRendererVS::RenderObjects(int nCount, const LVector<SRenderItem>::Type*
     for (unsigned int nItem = 0; nItem < (unsigned int)nCount; ++nItem)
     {
         const SRenderItem& item = (*pItems)[nItem];
+        if (g_instanceStream.enabled && !m_bPointLight && !m_dwFogOverrideFlags &&
+            !g_GlobalObj.IsSoftwareSkinning() && nItem + 2 < (unsigned)nCount)
+        {
+            unsigned consumed = DrawStaticRun(&item, nCount - nItem);
+            if (consumed)
+            {
+                nItem += consumed - 1;
+                continue;
+            }
+        }
         m_pCurrentObject = item.pModel;
         if (!m_pCurrentObject)
             continue;
@@ -1106,11 +1119,7 @@ void CObjRendererVS::RenderStaticMeshes()
 
         const D3DCOLOR dwBlendColor = GetBlendColor();
         ApplyColorBlend(dwBlendColor, dwFlags);
-        for (LVector<SCRTGeometryRangeElem>::Type::const_iterator it = slot.ranges.begin(); it != slot.ranges.end(); ++it)
-        {
-            if (it->indexCount)
-                DrawRange(*it);
-        }
+        DrawStaticRanges(slot);
         RestoreColorBlend(dwBlendColor);
         if (!(dwFlags & MTRL_KEEP_STATES))
             RestoreMaterialFlags(dwFlags);

@@ -1,4 +1,7 @@
 #include "CGFontTexture.h"
+#include "InstanceStream.h"
+#include "CD3DApplication.h"
+#include <math.h>
 #include "CGFontCharManager.h"     // g_GFontCharManager, SGFontChar, g_aGFontQuad_EEDDA8
 #include "CNGFontCharManager.h"   // SNGFont, STexDescEG, SNGFontVertex
 #include "CRStateMgr.h"           // g_RStateMgr (0x01112428): the render-state cache and the device
@@ -546,8 +549,15 @@ CGFontTexture::SExtent16* CGFontTexture::UpdateTextExtent(SExtent16* pOut)
     return pOut;
 }
 
+#include "GlyphRun.inl"
+
 // 0x8B48B0
 void CGFontTexture::DrawTextAt(int x, int y, BYTE byAlpha)
+{
+    DrawTextRun(x, y, byAlpha, false);
+}
+
+void CGFontTexture::DrawTextRun(int x, int y, BYTE byAlpha, bool label)
 {
     const float fLeft = (float)x - 0.5f;
     float fX = fLeft;
@@ -592,6 +602,8 @@ void CGFontTexture::DrawTextAt(int x, int y, BYTE byAlpha)
     }
 
     // The glyphs, wrapped as laid out.
+    const bool batch = label && !m_dwUnderline && g_instanceStream.enabled;
+    SGlyphRun run((m_nStyle & STYLE_SHADOW) != 0, m_fScale, dwColor);
     const int nLineHeight = GetFontHeight();
     unsigned int nLineWidth = 0;
     for ( LList<SGFontChar*>::Type::iterator it = m_listGlyphs.begin(); it != m_listGlyphs.end(); ++it )
@@ -617,7 +629,10 @@ void CGFontTexture::DrawTextAt(int x, int y, BYTE byAlpha)
         else
         {
             const float fGlyphX = (float)nOrigin + fX;
-            pGlyph->Draw(fGlyphX, fY, dwColor, m_nStyle & STYLE_SHADOW, m_fScale);
+            if (batch)
+                run.Append(pGlyph, fGlyphX, fY);
+            else
+                pGlyph->Draw(fGlyphX, fY, dwColor, m_nStyle & STYLE_SHADOW, m_fScale);
             if ( m_dwUnderline )
             {
                 const int nLineY = (int)(((float)(unsigned int)nLineHeight + fY + (float)(unsigned int)m_nLineSpacing)
@@ -629,6 +644,7 @@ void CGFontTexture::DrawTextAt(int x, int y, BYTE byAlpha)
             fX = fWidth + fGlyphX;
         }
     }
+    run.Flush();
 
     if ( dwFog )
         g_RStateMgr.SetRenderState(D3DRS_FOGENABLE, TRUE);
@@ -709,8 +725,8 @@ void CGFontTexture::RenderBackground(const D3DXVECTOR3* pScreen, BYTE byAlpha)
     g_RStateMgr.SetTextureStageState(0, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
     for ( int i = 0; i < 4; ++i )
         g_aGFontQuad_EEDDA8[i].z = pScreen->z;
-    DrawTextAt((int)(pScreen->x - (float)(m_nTextWidth / 2)), (int)(pScreen->y - (float)(m_nTextHeight / 2)),
-               byAlpha);
+    DrawTextRun((int)(pScreen->x - (float)(m_nTextWidth / 2)), (int)(pScreen->y - (float)(m_nTextHeight / 2)),
+                byAlpha, true);
     g_RStateMgr.SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
     g_RStateMgr.SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
     g_RStateMgr.SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);

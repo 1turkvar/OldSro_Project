@@ -1,4 +1,5 @@
 #include "CObjRenderer.h"
+#include "InstanceStream.h"
 #include "CVBDynamic.h"
 #include "CPrimTexture.h"
 #include "CEffectParticle.h"
@@ -7,7 +8,7 @@
 #include "CFrustum.h"            // g_matrixPool64_1112F10 (the 64-byte matrix pool)
 #include "CPhysiqueModifier.h"   // g_PhysiqueModifier (0x0111456C)
 
-// CEffectParticle's visibility members (unported; ParticleEntry in CRTModParticle.cpp is its view).
+SInstanceStream g_instanceStream = { 0 };
 
 namespace
 {
@@ -107,6 +108,7 @@ void CObjRenderer::Release()
 // slot 7 (0xC41010)
 void CObjRenderer::InvalidateDeviceObjects()
 {
+    g_instanceStream.Release();
     if (m_pObjectVB)
     {
         delete m_pObjectVB;
@@ -125,6 +127,7 @@ void CObjRenderer::InvalidateDeviceObjects()
     IEasyFxSystem* pEffectManager = g_GlobalObj.GetEffectManager();
     if (pEffectManager)
         pEffectManager->InvalidateDeviceObjects();
+    m_visibilityQueue.clear();
     m_visibleChecker.ReleaseQuery();
 }
 
@@ -173,6 +176,7 @@ BOOL CObjRenderer::RestoreDeviceObjects()
     if (pEffectManager)
         pEffectManager->RestoreDeviceObjects();
     g_GlobalObj.SetOcclusionQueryAvailable(m_visibleChecker.CreateQuery() ? TRUE : FALSE);
+    g_instanceStream.Init(g_RStateMgr.m_pDevice);
     ResetShaderConstants();
     return TRUE;
 }
@@ -460,75 +464,59 @@ void CObjRenderer::UpdateVisibilityChecks(DWORD dwElapsed)
     if (m_visibilityQueue.empty())
         return;
 
-    // The eye: the translation row of inverse(view * projection), in the render context's scratch
-    // block.
-    D3DXMATRIX* pInverse = static_cast<D3DXMATRIX*>(g_GlobalObj.m_pBlock192);
-    D3DXMatrixInverse(pInverse, NULL, g_GlobalObj.m_pViewProjection);
-    D3DXVECTOR3 vEye(pInverse->_41, pInverse->_42, pInverse->_43);
-
-    LList<D3DXVECTOR3>::Type testPoints;
-    LList<CEffectParticle*>::Type testedParticles;
+    typedef LList<CEffectParticle*>::Type ParticleList;
+    // Consume old tickets before submitting new ones, even on a long frame.
+    for (ParticleList::iterator it = m_visibilityQueue.begin(); it != m_visibilityQueue.end(); ++it)
+    {
+        CEffectParticle* p = *it;
+        if (!IsParticleTestable(p) || !p->m_field54)
+        {
+            p->m_visibilityTicket = 0;
+            p->UpdateVisibilityAlpha(FALSE);
+            continue;
+        }
+        BOOL visible = FALSE;
+        if (m_visibleChecker.ReadParticle(p->m_visibilityTicket, visible))
+            p->UpdateVisibilityAlpha(visible);
+        else
+            p->TickVisibilityAlpha();
+    }
 
     m_dwVisibilityElapsed += dwElapsed;
-    if (m_dwVisibilityElapsed <= VISIBILITY_TEST_INTERVAL)
-    {
-        g_RStateMgr.SetRenderState(D3DRS_ZENABLE, FALSE);
-        for (LList<CEffectParticle*>::Type::iterator it = m_visibilityQueue.begin();
-             it != m_visibilityQueue.end(); ++it)
-        {
-            CEffectParticle* pParticle = *it;
-            if (IsParticleTestable(pParticle))
-            {
-                pParticle->TickVisibilityAlpha();   // 0xC81180
-                pParticle->RenderVisibleRuntime();   // 0xC81130
-            }
-            else
-            {
-                pParticle->UpdateVisibilityAlpha(FALSE);   // 0xC81080
-            }
-        }
-        g_RStateMgr.SetRenderState(D3DRS_ZENABLE, TRUE);
-    }
-    else
+    if (m_dwVisibilityElapsed > VISIBILITY_TEST_INTERVAL)
     {
         m_dwVisibilityElapsed %= VISIBILITY_TEST_INTERVAL;
-        for (LList<CEffectParticle*>::Type::iterator it = m_visibilityQueue.begin();
-             it != m_visibilityQueue.end(); ++it)
+        D3DXMATRIX inverse;
+        if (D3DXMatrixInverse(&inverse, NULL, g_GlobalObj.m_pViewProjection))
         {
-            CEffectParticle* pParticle = *it;
-            if (IsParticleTestable(pParticle))
+            const D3DXVECTOR3 eye(inverse._41, inverse._42, inverse._43);
+            const unsigned count = m_visibilityQueue.size();
+            unsigned start = m_visibleChecker.BeginParticlePass(count);
+            ParticleList::iterator it = m_visibilityQueue.begin();
+            for (unsigned i = 0; i < start; ++i)
+                ++it;
+            for (unsigned i = 0; i < count; ++i)
             {
-                D3DXVECTOR3 vPosition(pParticle->m_worldPosition[0], pParticle->m_worldPosition[1],
-                                      pParticle->m_worldPosition[2]);
-                D3DXVECTOR3 vToEye = vEye - vPosition;
-                D3DXVec3Normalize(&vToEye, &vToEye);
-                float fPull = (float)pParticle->m_byDeferredRender - 1.0f;
-                testedParticles.push_back(pParticle);
-                testPoints.push_back(vToEye * fPull + vPosition);
+                if (it == m_visibilityQueue.end())
+                    it = m_visibilityQueue.begin();
+                CEffectParticle* p = *it++;
+                if (!IsParticleTestable(p) || !p->m_field54)
+                    continue;
+                D3DXVECTOR3 position(p->m_worldPosition);
+                D3DXVECTOR3 direction = eye - position;
+                D3DXVec3Normalize(&direction, &direction);
+                m_visibleChecker.SubmitParticle(p->m_visibilityTicket,
+                    position + direction * (float(p->m_byDeferredRender) - 1.0f));
             }
-            else
-            {
-                pParticle->UpdateVisibilityAlpha(FALSE);   // 0xC81080
-            }
+            m_visibleChecker.EndParticlePass();
         }
-
-        // The checker overwrites each point's x with 1.0 (visible) or 0.0.
-        m_visibleChecker.CheckListVisibility(&testPoints);
-        LList<D3DXVECTOR3>::Type::iterator itPoint = testPoints.begin();
-        for (LList<CEffectParticle*>::Type::iterator it = testedParticles.begin();
-             it != testedParticles.end(); ++it, ++itPoint)
-        {
-            (*it)->UpdateVisibilityAlpha(itPoint->x == 1.0f);   // 0xC81080
-        }
-
-        g_RStateMgr.SetRenderState(D3DRS_ZENABLE, FALSE);
-        for (LList<CEffectParticle*>::Type::iterator it = m_visibilityQueue.begin();
-             it != m_visibilityQueue.end(); ++it)
-        {
-            (*it)->RenderVisibleRuntime();   // 0xC81130
-        }
-        g_RStateMgr.SetRenderState(D3DRS_ZENABLE, TRUE);
     }
+
+    g_RStateMgr.SetRenderState(D3DRS_ZENABLE, FALSE);
+    for (ParticleList::iterator it = m_visibilityQueue.begin(); it != m_visibilityQueue.end(); ++it)
+        if (IsParticleTestable(*it))
+            (*it)->RenderVisibleRuntime();
+    g_RStateMgr.SetRenderState(D3DRS_ZENABLE, TRUE);
     m_visibilityQueue.clear();
 }
 

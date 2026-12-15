@@ -50,7 +50,7 @@ public:
     unsigned char  gap_92[2];        // +0x92
     float          m_localOffset[3]; // +0x94
     float          m_worldPosition[3];   // +0xA0
-    int            m_fieldAC;        // +0xAC
+    DWORD          m_visibilityTicket; // +0xAC  previously unused, zero when idle
     int            m_fieldB0;        // +0xB0
     int            m_fieldB4;        // +0xB4
     int            m_fieldB8;        // +0xB8
@@ -68,6 +68,6 @@ C_ASSERT(offsetof(CEffectParticle, m_name)      == 0x60);
 C_ASSERT(offsetof(CEffectParticle, m_byDeferredRender)    == 0x90);
 C_ASSERT(offsetof(CEffectParticle, m_byRequireRenderGate) == 0x91);
 C_ASSERT(offsetof(CEffectParticle, m_worldPosition)       == 0xA0);
-C_ASSERT(offsetof(CEffectParticle, m_fieldAC)   == 0xAC);
+C_ASSERT(offsetof(CEffectParticle, m_visibilityTicket)   == 0xAC);
 C_ASSERT(offsetof(CEffectParticle, m_fieldCC)   == 0xCC);
 C_ASSERT(sizeof(CEffectParticle) == 0xD0);

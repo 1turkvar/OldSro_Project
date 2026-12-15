@@ -17,6 +17,8 @@ struct SVisibleVertex
 
 C_ASSERT(sizeof(SVisibleVertex) == 16);
 
+struct SVisibilityPool;
+
 // CVisibleChecker (RTTI .?AVCVisibleChecker@@, vtable 0xE0E6DC). A Direct3D9 occlusion-query point
 // visibility tester: it draws a 1-pixel D3DPT_POINTLIST with depth test on and colour write off,
 // wrapped in an occlusion query, and reports whether any pixel passed. Owned by value inside
@@ -24,7 +26,7 @@ C_ASSERT(sizeof(SVisibleVertex) == 16);
 class CVisibleChecker : public IVisibleChecker
 {
 public:
-    // 0xC808F0: m_pQuery=0, vertex colour 0xFFFFFFFF, allocate the (identity) world matrix from the
+    // 0xC808F0: m_pQueries=0, vertex colour 0xFFFFFFFF, allocate the (identity) world matrix from the
     // transform pool.
     CVisibleChecker();
     // 0xC809B0 / slot 0 (0xC80A10): Release() then let the base reset the vptr.
@@ -37,7 +39,13 @@ public:
     // slot 3 (0xC80B70).
     virtual void CheckVectorVisibility(LVector<D3DXVECTOR3>::Type* pVector);
 
-    // 0xC807F0: create the occlusion query on the device. False only on D3DERR_NOTAVAILABLE.
+    // Particle tickets survive only until their result is consumed or the runtime restarts.
+    bool ReadParticle(DWORD& ticket, BOOL& visible);
+    void SubmitParticle(DWORD& ticket, const D3DXVECTOR3& point);
+    unsigned BeginParticlePass(unsigned count);
+    void EndParticlePass();
+
+    // Allocate the pool and verify device query support.
     bool CreateQuery();
     // 0xC806D0: release the occlusion query.
     void ReleaseQuery();
@@ -48,15 +56,16 @@ private:
     // Shared draw pass used by the three test entry points.
     void BeginVisibilityPass();
     void EndVisibilityPass();
-    bool TestPoint(const D3DXVECTOR3& point);
+    bool IssuePoint(IDirect3DQuery9* query, const D3DXVECTOR3& point);
+    bool TestPoint(const D3DXVECTOR3& point, unsigned index);
 
 public:
-    IDirect3DQuery9* m_pQuery;        // +0x04  D3DQUERYTYPE_OCCLUSION query
+    SVisibilityPool* m_pQueries;      // +0x04  owned, released on device loss
     SVisibleVertex   m_vertex;        // +0x08  the point drawn (16 bytes)
     D3DXMATRIX*      m_pWorldMatrix;  // +0x18  identity world matrix (transform-pool block, 64 bytes)
 };
 
 C_ASSERT(sizeof(CVisibleChecker) == 0x1C);
-C_ASSERT(offsetof(CVisibleChecker, m_pQuery) == 0x04);
+C_ASSERT(offsetof(CVisibleChecker, m_pQueries) == 0x04);
 C_ASSERT(offsetof(CVisibleChecker, m_vertex) == 0x08);
 C_ASSERT(offsetof(CVisibleChecker, m_pWorldMatrix) == 0x18);

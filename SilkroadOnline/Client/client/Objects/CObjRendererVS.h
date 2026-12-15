@@ -142,6 +142,7 @@ protected:
     void EndObjectPass();
     // The index buffer of the geometry's level of detail (the base one when that level has none).
     static IIndexBuffer<unsigned short>* SelectIndexBuffer(CRTGeometry* pGeometry);
+    unsigned DrawStaticRun(const SRenderItem* items, unsigned count);
 
     // The mesh passes over m_pCurrentGeometry of m_pCurrentObject (the per-object slots above call them).
     // Each walks the material slots of the geometry's level of detail and draws every index range of a

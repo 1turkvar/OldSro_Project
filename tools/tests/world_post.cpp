@@ -1,0 +1,200 @@
+// Offscreen D3D9 regression. No client data files, network, or Present call.
+#include <windows.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <d3d9.h>
+#include <d3dx9math.h>
+
+// Only the two matrices participate in the cache key. No game window is needed.
+struct SGFXCamera
+{
+    D3DXMATRIX matView;
+    D3DXMATRIX matProj;
+};
+
+#define CHECK(x) do { if (!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
+#define OK(x) do { HRESULT hr = (x); if (FAILED(hr)) { printf("FAIL line %d: %08X\n", __LINE__, hr); exit(2); } } while (0)
+
+template<class T> void ReleaseAndClear(T*& p)
+{
+    if (p) p->Release();
+    p = NULL;
+}
+
+D3DCAPS9 g_d3dCaps;
+float g_fBackBufferWidth = 320, g_fBackBufferHeight = 180;
+
+// No pending engine state in this standalone device. A failed state restore is a test failure.
+struct StateCache
+{
+    void FlushRenderStates() {}
+    void ResetCachedStates() { CHECK(false); }
+    void SetRenderState(int, int) {}
+    IDirect3DVertexShader9* m_pVertexShader;
+} g_RStateMgr;
+
+#include "WorldPost.inl"
+
+static void CheckWaterHistory()
+{
+    SGFXCamera camera;
+    memset(&camera, 0, sizeof(camera));
+    SWaterHistory history;
+    memset(&history, 0, sizeof(history));
+    history.time = 100;
+    history.draw = 7;
+    history.region = 4;
+    history.height = 12;
+    CHECK(!history.Reuse(8, 125, 4, 12, false, camera));
+    history.valid = true;
+    CHECK(history.Reuse(8, 140, 4, 12, false, camera));
+    CHECK(!history.Reuse(9, 125, 4, 12, false, camera));
+    CHECK(!history.Reuse(8, 141, 4, 12, false, camera));
+    CHECK(!history.Reuse(8, 120, 5, 12, false, camera));
+    CHECK(!history.Reuse(8, 120, 4, 13, false, camera));
+    CHECK(!history.Reuse(8, 120, 4, 12, true, camera));
+    camera.matView._41 = 1;
+    CHECK(!history.Reuse(8, 120, 4, 12, false, camera));
+    camera.matView._41 = 0;
+    camera.matProj._11 = 2;
+    CHECK(!history.Reuse(8, 120, 4, 12, false, camera));
+}
+
+static void CheckPixels(IDirect3DSurface9* read, int mode)
+{
+    D3DLOCKED_RECT lock;
+    OK(read->LockRect(&lock, NULL, D3DLOCK_READONLY));
+    int mixed = 0;
+    for (int y = 10; y < 170; ++y)
+    {
+        DWORD* row = (DWORD*)((BYTE*)lock.pBits + y * lock.Pitch);
+        for (int x = 27 + y/2; x <= 33 + y/2; ++x)
+        {
+            int c = row[x] & 255;
+            if (c > 0 && c < 255) ++mixed;
+        }
+    }
+    DWORD* row = (DWORD*)((BYTE*)lock.pBits + 90 * lock.Pitch);
+    int halo = row[182] & 255;
+    printf("mode=%d mixed=%d halo=%d\n", mode, mixed, halo);
+    CHECK((row[135] & 255) == 255 && (row[302] & 255) == 0);
+    CHECK((mode & 2) ? halo > 0 : halo == 0);
+    if (mode < 2) CHECK(mode ? mixed > 0 : mixed == 0);
+    OK(read->UnlockRect());
+}
+
+static IDirect3DTexture9* Target(IDirect3DDevice9* d, UINT width, UINT height)
+{
+    IDirect3DTexture9* t = NULL;
+    OK(d->CreateTexture(width, height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &t, NULL));
+    return t;
+}
+
+static void CheckPasses(IDirect3DDevice9* d)
+{
+    s_post.Init(d, true);
+    CHECK(s_post.composite && s_post.bright && s_post.blur);
+    CHECK(s_post.smallWidth == 80 && s_post.smallHeight == 45);
+    IDirect3DTexture9* scene = Target(d, 320, 180);
+    IDirect3DTexture9* a = Target(d, 80, 45);
+    IDirect3DTexture9* b = Target(d, 80, 45);
+    IDirect3DTexture9* water = Target(d, 512, 512);
+    IDirect3DSurface9 *depth, *z, *mirror, *out, *input, *read;
+    OK(d->GetDepthStencilSurface(&depth));
+    OK(water->GetSurfaceLevel(0, &mirror));
+    OK(d->CreateDepthStencilSurface(512, 512, D3DFMT_D16, D3DMULTISAMPLE_NONE, 0, FALSE, &z, NULL));
+    OK(d->GetRenderTarget(0, &out));
+    OK(scene->GetSurfaceLevel(0, &input));
+    OK(d->CreateOffscreenPlainSurface(320, 180, D3DFMT_X8R8G8B8, D3DPOOL_SYSTEMMEM, &read, NULL));
+    OK(d->GetViewport(&s_post.viewport));
+    for (int mode = 0; mode < 4; ++mode)
+    {
+        OK(d->SetRenderTarget(0, input));
+        OK(d->BeginScene());
+        OK(d->SetDepthStencilSurface(NULL));
+        OK(d->SetRenderTarget(0, mirror));
+        OK(d->SetDepthStencilSurface(z));
+        OK(d->Clear(0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0xff008080, 1, 0));
+        OK(d->SetDepthStencilSurface(NULL));
+        OK(d->SetRenderTarget(0, input));
+        OK(d->SetDepthStencilSurface(depth));
+        OK(d->Clear(0, NULL, D3DCLEAR_TARGET, 0xff000000, 1, 0));
+        // Slanted left edge for FXAA, vertical right edge for bloom.
+        for (int y = 0; y < 180; ++y)
+        {
+            D3DRECT r = {30 + y/2, y, 180, y + 1};
+            OK(d->Clear(1, &r, D3DCLEAR_TARGET, 0xffffffff, 1, 0));
+        }
+        s_post.fxaa = (mode & 1) != 0;
+        s_post.Finish(d, out, scene, a, b, (mode & 2) != 0, 40, 198);
+        OK(d->EndScene());
+        IDirect3DSurface9* restored = NULL;
+        OK(d->GetDepthStencilSurface(&restored));
+        CHECK(restored == depth);
+        restored->Release();
+        OK(d->GetRenderTarget(0, &restored));
+        CHECK(restored == out);
+        restored->Release();
+        IDirect3DPixelShader9* ps = NULL;
+        OK(d->GetPixelShader(&ps));
+        CHECK(!ps);
+        OK(d->GetRenderTargetData(out, read));
+        CheckPixels(read, mode);
+    }
+    mirror->Release();
+    water->Release();
+    z->Release();
+    depth->Release();
+    input->Release();
+    read->Release();
+    out->Release();
+    a->Release();
+    b->Release();
+    scene->Release();
+    s_post.Release();
+}
+
+int main()
+{
+    CheckWaterHistory();
+    IDirect3D9* api = Direct3DCreate9(D3D_SDK_VERSION);
+    CHECK(api);
+    D3DADAPTER_IDENTIFIER9 ident;
+    OK(api->GetAdapterIdentifier(0, 0, &ident));
+    printf("%s\n", ident.Description);
+    D3DPRESENT_PARAMETERS pp = {0};
+    pp.Windowed = TRUE;
+    pp.SwapEffect = D3DSWAPEFFECT_DISCARD;
+    pp.BackBufferWidth = 320;
+    pp.BackBufferHeight = 180;
+    pp.BackBufferFormat = D3DFMT_X8R8G8B8;
+    pp.hDeviceWindow = CreateWindowA("STATIC", "Offscreen", WS_POPUP, 0, 0, 320, 180,
+                                    NULL, NULL, GetModuleHandle(NULL), NULL);
+    CHECK(pp.hDeviceWindow);
+    pp.EnableAutoDepthStencil = TRUE;
+    pp.AutoDepthStencilFormat = D3DFMT_D16;
+    IDirect3DDevice9* d = NULL;
+    OK(api->CreateDevice(0, D3DDEVTYPE_HAL, pp.hDeviceWindow,
+                         D3DCREATE_MIXED_VERTEXPROCESSING | D3DCREATE_MULTITHREADED, &pp, &d));
+    OK(d->GetDeviceCaps(&g_d3dCaps));
+    CheckPasses(d);
+    OK(d->Reset(&pp));
+    CheckPasses(d);
+    g_fBackBufferWidth = 3840;
+    g_fBackBufferHeight = 2160;
+    s_post.Init(d, true);
+    CHECK(s_post.smallWidth == 640 && s_post.smallHeight == 360);
+    g_fBackBufferWidth = 3440;
+    g_fBackBufferHeight = 1440;
+    s_post.Init(d, true);
+    CHECK(s_post.smallWidth == 640 && s_post.smallHeight == 268);
+    g_d3dCaps.PixelShaderVersion = D3DPS_VERSION(2, 0);
+    s_post.Init(d, true);
+    CHECK(!s_post.composite && !s_post.bright && !s_post.blur);
+    s_post.Release();
+    d->Release();
+    api->Release();
+    DestroyWindow(pp.hDeviceWindow);
+    puts("PASS water cache, post passes, reset, target sizes and PS2 selection");
+    return 0;
+}

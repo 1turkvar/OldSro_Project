@@ -159,6 +159,7 @@ public:
     DWORD                       m_dwUnderline;     // +0x64 nonzero: underline the glyphs
 
 private:
+    void DrawTextRun(int x, int y, BYTE byAlpha, bool label);
     CGFontTexture(const CGFontTexture&);              // not defined
     CGFontTexture& operator=(const CGFontTexture&);   // not defined
 };

@@ -390,10 +390,9 @@ char CGame::Initialize(int /*nParam*/)
         g_GlobalObj.m_pAudioDevice = m_pAudioDevice;                              // 0xBBDB40
     m_pAudioDevice->SetDistanceRange(100.0f, 300.0f);
     CreateGlobalAudioStream(GetHWnd(), m_pAudioDevice->GetDirectSound(), m_pMusicFM, PostMusicFinishedMessage);
-    if ( m_audioOptions.abMute[SAudioOptions::CHANNEL_MUSIC] )
-        g_pSoundBody->SetMusicVolume(-10000);   // slot 18
-    else
-        g_pSoundBody->SetMusicVolume(ConvertVolumeToAttenuation(m_audioOptions.anVolume[SAudioOptions::CHANNEL_MUSIC]));
+    // Not in the original (fix): apply saved music volume directly to the new stream.
+    SetStreamingMusicVolume(m_audioOptions.abMute[SAudioOptions::CHANNEL_MUSIC]
+        ? DSBVOLUME_MIN : ConvertVolumeToAttenuation(m_audioOptions.anVolume[SAudioOptions::CHANNEL_MUSIC]));
 
     // The video object.
     g_pCamera = new CGFXVideo3d;
@@ -1078,6 +1077,25 @@ void CGame::RenderOverlay()
             m_pFontTexture->SetTextAnsi(m_settings.strDebugText);
             m_pFontTexture->DrawTextAt(200, y, 0xFF);
         }
+    }
+
+    if ( g_pCGInterface && m_pFontTexture && m_pProcess )
+    {
+        char szFps[32];
+        sprintf_s(szFps, sizeof(szFps), "FPS: %d", m_RenderTimer.m_nFps);
+        LString strFps(szFps, strlen(szFps));
+        m_pFontTexture->SetFontHandle(GetFontHandle(0));
+        m_pFontTexture->SetAllColorSlots(0xFFE8D8A0);
+        m_pFontTexture->SetBackColor(0x90000000);
+        m_pFontTexture->SetTextAnsi(strFps);
+        const int nScreenW = (int)g_fBackBufferWidth;
+        const int nScreenH = (int)g_fBackBufferHeight;
+        const int nFpsX = nScreenW - m_pFontTexture->GetTextWidth() - 6;
+        const int nFpsY = nScreenH - 86;
+        if ( nFpsX >= 0 && nFpsY >= 0 )
+            m_pFontTexture->DrawTextAt(nFpsX, nFpsY, 0xFF);
+        m_pFontTexture->SetBackColor(0);
+        m_pFontTexture->SetAllColorSlots(0xFFFFFFFF);
     }
 
     m_Camera.UpdateMatrices(TRUE);

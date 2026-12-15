@@ -162,7 +162,7 @@ struct ParticleEntry
     ParticleDescriptor desc;             // +0x5C..+0x93
     float              localOffset[3];   // +0x94
     float              worldPosition[3]; // +0xA0
-    DWORD              _fieldAC;         // +0xAC
+    DWORD              visibilityTicket;         // +0xAC
     DWORD              active;           // +0xB0
     DWORD              enabled;          // +0xB4
     DWORD              startStamp;       // +0xB8
@@ -203,6 +203,7 @@ C_ASSERT(offsetof(ParticleEntry, localOffset)    == 0x94);
 C_ASSERT(offsetof(ParticleEntry, worldPosition)  == 0xA0);
 C_ASSERT(offsetof(ParticleEntry, active)         == 0xB0);
 C_ASSERT(offsetof(ParticleEntry, enabled)        == 0xB4);
+C_ASSERT(offsetof(ParticleEntry, visibilityTicket) == offsetof(CEffectParticle, m_visibilityTicket));
 C_ASSERT(offsetof(ParticleEntry, scale)          == 0xC0);
 C_ASSERT(offsetof(ParticleEntry, delayRemaining) == 0xC4);
 C_ASSERT(offsetof(ParticleEntry, runtimeValue)   == 0xC8);
@@ -391,6 +392,9 @@ int ParticleEntry::Notify(int create)
         if (create)
         {
             ReleaseOrDetach();
+            visibilityTicket = 0;
+            _fieldBC = 0;
+            _field4C = 0;
             startStamp = g_GlobalObj.GetOption188();
             factory = reinterpret_cast<SParticleFactory*>(g_GlobalObj.GetEffectManager());
             result = factory->vtbl->Create(factory, &desc.effectName, &runtime);
@@ -497,7 +501,7 @@ void ParticleEntry::Render()
     UpdateTransform();
     UpdateRuntime();
 
-    if (desc.deferredRender && g_GlobalObj.IsOcclusionQueryAvailable() && g_GlobalObj.IsParticleOcclusionTestEnabled())
+    if (runtime && desc.deferredRender && g_GlobalObj.IsOcclusionQueryAvailable() && g_GlobalObj.IsParticleOcclusionTestEnabled())
     {
         // The renderer occlusion-tests the flare before it is drawn (IObjRenderer slot 13).
         g_GlobalObj.GetRenderer()->QueueVisibilityCheck(reinterpret_cast<CEffectParticle*>(this));

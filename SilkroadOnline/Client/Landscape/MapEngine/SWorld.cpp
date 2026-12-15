@@ -21,7 +21,7 @@
 #include "IObjRenderer.h"          // the object renderer (the shadow map)
 #include "ICompoundObj.h"
 #include "Landscape/MapEngine/SDecalProjector.h"
-#include <d3dx9tex.h>                           // D3DXLoadSurfaceFromSurface
+#include <d3dx9tex.h>
 #include "CCObjAnimation.h"              // CCObjAnimation::SetAnimationBlendTime
 #include "CDungeonObj.h"                 // IDungeonObj (the placed dungeons' objects)
 #include "CFrustum.h"                    // the view frustums (FindRegion)
@@ -464,6 +464,12 @@ SWorld::SWorld()
     m_pSkyGlowTexture = NULL;
     m_pWaterBumpTexture = NULL;
     m_pReflectionTexture = NULL;
+    m_pReflectionDepth = NULL;
+    m_pScreenTexture = NULL;
+    m_pGlowTexture1 = NULL;
+    m_pGlowTexture2 = NULL;
+    m_pScreenSurface = NULL;
+    m_pSavedRenderTarget = NULL;
     memset(m_apLensTexture, 0, sizeof(m_apLensTexture));
     memset(m_apMoonTexture, 0, sizeof(m_apMoonTexture));
     memset(m_apAttributeTexture, 0, sizeof(m_apAttributeTexture));
@@ -503,6 +509,7 @@ SWorld::SWorld()
     m_wMoonPhase = 15;
     m_dwFogColor = 0;
     m_pShadowMapTexture = NULL;
+    m_pShadowSlots = NULL;
     m_pfnBindControl = NULL;
 
     const D3DXVECTOR3 vZero(0.0f, 0.0f, 0.0f);
@@ -1289,6 +1296,17 @@ void SWorld::RenderTerrainPasses()
         // batch the tile texture (stage 1) at its texture scale, through the tile's atlas coordinates
         // (stream 1).
         BeginTerrainLighting();
+        // Only stage 1 contains the tiling colour map. Stage 0 is an alpha atlas.
+        const DWORD maxAF = g_d3dCaps.MaxAnisotropy < 16 ? g_d3dCaps.MaxAnisotropy : 16;
+        const bool filterTiles = maxAF > 1 &&
+            (g_d3dCaps.TextureFilterCaps & D3DPTFILTERCAPS_MINFANISOTROPIC) != 0;
+        if (filterTiles)
+        {
+            g_RStateMgr.SetSamplerState(1, D3DSAMP_MAXANISOTROPY, maxAF);
+            g_RStateMgr.SetSamplerState(1, D3DSAMP_MINFILTER, D3DTEXF_ANISOTROPIC);
+            g_RStateMgr.SetSamplerState(1, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR);
+            g_RStateMgr.SetSamplerState(1, D3DSAMP_MIPMAPLODBIAS, FloatBits(0.0f));
+        }
         g_RStateMgr.SetTextureStageState(1, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT2);
         IDirect3DTexture9* pBoundTileTexture = NULL;
         int nBoundTextureScale = -1;
@@ -1329,6 +1347,11 @@ void SWorld::RenderTerrainPasses()
             }
         }
         g_RStateMgr.SetTextureStageState(1, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
+        if (filterTiles)
+        {
+            g_RStateMgr.SetSamplerState(1, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+            g_RStateMgr.SetSamplerState(1, D3DSAMP_MAXANISOTROPY, 1);
+        }
         EndTerrainLighting();
 
         // The modulation pass: the region texture over the whole layer (option 56).
@@ -1455,7 +1478,11 @@ void SWorld::DrawWaterSurfaces()
     if ( m_bWaterVisible )
     {
         g_RStateMgr.SetRenderState(D3DRS_CULLMODE, D3DCULL_CCW);
-        DrawReflectionTexture(m_fWaterHeight);
+        if (!DrawReflectionTexture(m_fWaterHeight))
+        {
+            DrawPlainWaterSurfaces();
+            return;
+        }
         m_matTerrainWorld._41 = 0.0f;
         m_matTerrainWorld._42 = 0.0f;
         m_matTerrainWorld._43 = 0.0f;
@@ -2978,31 +3005,66 @@ void SWorld::DrawPlainWaterSurfaces()
     g_RStateMgr.SetRenderState(D3DRS_ZWRITEENABLE, TRUE);
 }
 
+#include "WorldPost.inl"
+
+namespace
+{
+    SWaterHistory s_water;
+    DWORD s_worldDraw = 0;
+    bool UseShaderPost()
+    {
+        return s_post.composite != NULL;
+    }
+}
+
 // 0xA2DC20 (DrawWaterSurfaces): the mirrored camera (pitch negated, the focus mirrored at the water)
 // with the water plane as clip plane 0; from under the water the camera stays and the plane faces
 // down. The field frustum is kept in frustum 3 meanwhile; particles are off.
-void SWorld::DrawReflectionTexture(float fWaterHeight)
+bool SWorld::DrawReflectionTexture(float fWaterHeight)
 {
-    IDirect3DSurface9* pReflectionSurface;
-    m_pReflectionTexture->GetSurfaceLevel(0, &pReflectionSurface);
+    if (!m_pReflectionTexture || !m_pReflectionDepth)
+        return false;
+    const DWORD now = GetTickCount();
+    if (s_water.Reuse(s_worldDraw, now, m_wCurrentRegion, fWaterHeight, m_bEyeBelowWater != 0, m_camera2))
+        return true;
+    s_water.valid = false;
     IDirect3DDevice9* pDevice = g_RStateMgr.m_pDevice;
-    IDirect3DSurface9* pOldTarget;
-    pDevice->GetRenderTarget(0, &pOldTarget);
-    IDirect3DSurface9* pOldDepth;
-    pDevice->GetDepthStencilSurface(&pOldDepth);
-    HRESULT hrRT = pDevice->SetRenderTarget(0, pReflectionSurface);
-    HRESULT hrDS = pDevice->SetDepthStencilSurface(m_pReflectionDepth);
-    if ( FAILED(hrRT) || FAILED(hrDS) )
+    IDirect3DSurface9* pReflectionSurface = NULL;
+    IDirect3DSurface9* pOldTarget = NULL;
+    IDirect3DSurface9* pOldDepth = NULL;
+    D3DVIEWPORT9 viewport;
+    float savedPlane[4];
+    DWORD savedClip = 0;
+    if (FAILED(pDevice->GetViewport(&viewport)) || FAILED(pDevice->GetClipPlane(0, savedPlane)) ||
+        FAILED(g_RStateMgr.GetRenderState(D3DRS_CLIPPLANEENABLE, &savedClip)) ||
+        FAILED(m_pReflectionTexture->GetSurfaceLevel(0, &pReflectionSurface)) ||
+        FAILED(pDevice->GetRenderTarget(0, &pOldTarget)) || FAILED(pDevice->GetDepthStencilSurface(&pOldDepth)))
     {
-        ClientLog_WriteOnceKey(CLOG_WARN, this, "WATER",
-            "DrawReflectionTexture RT/DS failed hrRT=0x%08X hrDS=0x%08X", (unsigned)hrRT, (unsigned)hrDS);
+        ReleaseAndClear(pOldTarget);
+        ReleaseAndClear(pOldDepth);
+        ReleaseAndClear(pReflectionSurface);
+        return false;
+    }
+    g_RStateMgr.SetTexture(1, NULL);
+    if (FAILED(pDevice->SetDepthStencilSurface(NULL)) ||
+        FAILED(pDevice->SetRenderTarget(0, pReflectionSurface)) ||
+        FAILED(pDevice->SetDepthStencilSurface(m_pReflectionDepth)) ||
+        FAILED(pDevice->Clear(0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, m_dwFogColorSqrt, 1.0f, 0)))
+    {
+        pDevice->SetRenderTarget(0, pOldTarget);
+        pDevice->SetDepthStencilSurface(pOldDepth);
+        pDevice->SetViewport(&viewport);
+        pOldTarget->Release();
+        pOldDepth->Release();
+        pReflectionSurface->Release();
+        return false;
     }
     m_bReflectionPass = 1;
     m_adwOption[OPTION_REFLECTION_PASS] = 1;
     BOOL bParticles = g_GlobalObj.IsParticleRenderEnabled();   // 0xBBDF90
     if ( bParticles )
         g_GlobalObj.SetParticleRenderEnabled(FALSE);           // 0xBBDAF0
-    pDevice->Clear(0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, m_dwFogColorSqrt, 1.0f, 0);
+    const int savedTerrainBlocks = m_nTerrainBlocks;
 
     SGFXCamera savedCamera = m_camera2;     // 0x6D8000
     D3DXVECTOR3 vRight(1.0f, fWaterHeight, 0.0f);
@@ -3019,7 +3081,7 @@ void SWorld::DrawReflectionTexture(float fWaterHeight)
     {
         D3DXPlaneFromPoints(&plane, &vRight, &vFront, &vLeft);   // -Y normal: keep y <= fWaterHeight
     }
-    pDevice->SetClipPlane(0, plane);
+    HRESULT clip = pDevice->SetClipPlane(0, plane);
     g_RStateMgr.SetRenderState(D3DRS_CLIPPLANEENABLE, 1);
     m_camera2.UpdateMatrices(!m_bReflectionPass);
     g_pCamera->ApplyCameraTransforms(&m_camera2);
@@ -3030,20 +3092,26 @@ void SWorld::DrawReflectionTexture(float fWaterHeight)
     int nSortedBlocks = m_nSortedBlocks;
     int nObjectBlocks = m_nObjectBlocks;
     m_ppSortedBlocks = m_ppReflectionBlocks;
-    RebuildVisibleBlockOrder();
-    DrawWorldScene();
+    if (SUCCEEDED(clip))
+    {
+        RebuildVisibleBlockOrder();
+        DrawWorldScene();
+    }
+    m_nTerrainBlocks = savedTerrainBlocks;
     m_ppSortedBlocks = ppSortedBlocks;
     m_nSortedBlocks = nSortedBlocks;
     m_nObjectBlocks = nObjectBlocks;
 
-    g_RStateMgr.SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
+    pDevice->SetClipPlane(0, savedPlane);
+    g_RStateMgr.SetRenderState(D3DRS_CLIPPLANEENABLE, savedClip);
     m_apFrustum[FRUSTUM_FIELD]->Update(m_apFrustum[3], FALSE);
     m_camera2 = savedCamera;                // 0x80BEB0
     g_RStateMgr.SetRenderState(D3DRS_ZENABLE, D3DZB_TRUE);
     g_RStateMgr.SetRenderState(D3DRS_LIGHTING, TRUE);
-    pDevice->SetRenderTarget(0, pOldTarget);
-    pDevice->SetDepthStencilSurface(pOldDepth);
-    m_camera2.UpdateMatrices(!m_bReflectionPass);
+    pDevice->SetDepthStencilSurface(NULL);
+    HRESULT rt = pDevice->SetRenderTarget(0, pOldTarget);
+    HRESULT ds = pDevice->SetDepthStencilSurface(pOldDepth);
+    HRESULT vp = pDevice->SetViewport(&viewport);
     g_pCamera->ApplyCameraTransforms(&m_camera2);
     m_bReflectionPass = 0;
     m_adwOption[OPTION_REFLECTION_PASS] = 0;
@@ -3053,6 +3121,15 @@ void SWorld::DrawReflectionTexture(float fWaterHeight)
     pOldDepth->Release();
     pReflectionSurface->Release();
     g_GlobalObj.SetViewProjectionMatrices(&m_camera2.matView, &m_camera2.matProj);
+    s_water.valid = SUCCEEDED(clip) && SUCCEEDED(rt) && SUCCEEDED(ds) && SUCCEEDED(vp);
+    s_water.view = savedCamera.matView;
+    s_water.projection = savedCamera.matProj;
+    s_water.region = m_wCurrentRegion;
+    s_water.height = fWaterHeight;
+    s_water.below = m_bEyeBelowWater != 0;
+    s_water.draw = s_worldDraw;
+    s_water.time = now;
+    return s_water.valid;
 }
 
 // slot 5 (0xA2DA50): the frame's world: the sampler filters, the glow capture, the sky colours, the
@@ -3076,16 +3153,20 @@ int SWorld::Draw(BYTE byPass)
     s_byDrawPass = byPass;
     SetLinearSamplerFilters(2);
 
+    ++s_worldDraw;
     BeginGlowCapture();
     m_atmosphere.UpdateSkyColors(&m_vSkyHorizonColor, &m_vSkyTopColor, &m_vSunPosition, &m_vSunColor,
                                  &m_vSunGlowColor, m_fSkyGradient, m_fSunGlowSize, m_dwFogColor);
     DrawWorldScene();
-    ApplyGlow();
+    if (!UseShaderPost())
+        ApplyGlow();
     if ( !m_adwOption[OPTION_MODEL_LOD] && m_adwOption[OPTION_SUN_FLARE] && !m_bReflectionPass
          && m_adwOption[OPTION_TERRAIN_DETAIL] == 1 && (short)m_wCurrentRegion >= 0 )
     {
         DrawSunFlare();
     }
+    if (UseShaderPost())
+        ApplyGlow();
     g_RStateMgr.SetSamplerState(1, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
     g_RStateMgr.SetRenderState(D3DRS_FILLMODE, D3DFILL_SOLID);
     memset(m_visibleSlots.pfHorizon, 0, sizeof(float) * m_visibleSlots.nWidth);
@@ -3097,30 +3178,6 @@ int SWorld::Draw(BYTE byPass)
 
 namespace
 {
-    // A screen-space vertex with one texture coordinate (D3DFVF_XYZRHW | D3DFVF_TEX1): ApplyGlow's quads.
-    struct SGlowVertex
-    {
-        enum { FVF = D3DFVF_XYZRHW | D3DFVF_TEX1 };
-
-        float fX;       // +0x00 pixels
-        float fY;       // +0x04
-        float fZ;       // +0x08
-        float fRhw;     // +0x0C
-        float fU;       // +0x10
-        float fV;       // +0x14
-    };
-    C_ASSERT(sizeof(SGlowVertex) == 24);
-
-    void SetGlowVertex(SGlowVertex& vertex, float fX, float fY, float fRhw, float fU, float fV)
-    {
-        vertex.fX = fX;
-        vertex.fY = fY;
-        vertex.fZ = 0.0f;
-        vertex.fRhw = fRhw;
-        vertex.fU = fU;
-        vertex.fV = fV;
-    }
-
     // A grey D3DCOLOR (b, b, b) without alpha.
     DWORD GreyColor(BYTE byGrey)
     {
@@ -3154,28 +3211,50 @@ namespace
     }
 }
 
-// 0x9FB180
 void SWorld::BeginGlowCapture()
 {
-    if ( !m_adwOption[OPTION_GLOW] )
+    if (!m_pScreenTexture || m_pSavedRenderTarget ||
+        (!UseShaderPost() && (!m_adwOption[OPTION_GLOW] || !m_pGlowTexture1 || !m_pGlowTexture2)))
         return;
-    if ( m_pScreenTexture )
+    IDirect3DDevice9* device = g_RStateMgr.m_pDevice;
+    D3DSURFACE_DESC desc;
+    if (FAILED(device->GetViewport(&s_post.viewport)) ||
+        FAILED(device->GetRenderTarget(0, &m_pSavedRenderTarget)) ||
+        FAILED(m_pSavedRenderTarget->GetDesc(&desc)) ||
+        desc.MultiSampleType != D3DMULTISAMPLE_NONE ||
+        desc.Width != s_post.width || desc.Height != s_post.height ||
+        s_post.viewport.X || s_post.viewport.Y || s_post.viewport.Width != desc.Width ||
+        s_post.viewport.Height != desc.Height ||
+        FAILED(m_pScreenTexture->GetSurfaceLevel(0, &m_pScreenSurface)))
     {
-        g_RStateMgr.m_pDevice->GetRenderTarget(0, &m_pSavedRenderTarget);
-        m_pScreenTexture->GetSurfaceLevel(0, &m_pScreenSurface);
-        g_RStateMgr.m_pDevice->SetRenderTarget(0, m_pScreenSurface);
+        ReleaseAndClear(m_pSavedRenderTarget);
+        ReleaseAndClear(m_pScreenSurface);
+        return;
     }
-    else
+    g_RStateMgr.SetTexture(0, NULL);
+    if (FAILED(device->SetRenderTarget(0, m_pScreenSurface)) ||
+        FAILED(device->Clear(0, NULL, D3DCLEAR_TARGET, m_dwFogColorSqrt, 1.0f, 0)))
     {
-        m_adwOption[OPTION_GLOW] = 0;
+        device->SetRenderTarget(0, m_pSavedRenderTarget);
+        device->SetViewport(&s_post.viewport);
+        ReleaseAndClear(m_pSavedRenderTarget);
+        ReleaseAndClear(m_pScreenSurface);
     }
 }
 
-// 0xA1D790
 void SWorld::ApplyGlow()
 {
-    if ( !m_adwOption[OPTION_GLOW] )
+    if (!m_pSavedRenderTarget || !m_pScreenSurface)
         return;
+    if (UseShaderPost())
+    {
+        s_post.Finish(g_RStateMgr.m_pDevice, m_pSavedRenderTarget, m_pScreenTexture,
+                      m_pGlowTexture1, m_pGlowTexture2, m_adwOption[OPTION_GLOW] != 0,
+                      m_byGlowThreshold, m_byGlowAlpha);
+        ReleaseAndClear(m_pScreenSurface);
+        ReleaseAndClear(m_pSavedRenderTarget);
+        return;
+    }
 
     // The 512x512 quad (its second corner at x 512, the others at 511.5, as in the original).
     SGlowVertex aQuad[4];
@@ -3187,7 +3266,7 @@ void SWorld::ApplyGlow()
     IDirect3DSurface9* pSavedDepth;
     g_RStateMgr.m_pDevice->GetDepthStencilSurface(&pSavedDepth);
     g_RStateMgr.m_pDevice->SetDepthStencilSurface(NULL);
-    m_pScreenSurface->Release();
+    ReleaseAndClear(m_pScreenSurface);
 
     // The frame into glow texture 1, modulated by the brightness grey.
     IDirect3DSurface9* pSurface;
@@ -3247,7 +3326,7 @@ void SWorld::ApplyGlow()
     g_RStateMgr.m_pDevice->SetDepthStencilSurface(pSavedDepth);
     pSavedDepth->Release();
     pSurface->Release();
-    m_pSavedRenderTarget->Release();
+    ReleaseAndClear(m_pSavedRenderTarget);
     g_RStateMgr.SetFVF(SGlowVertex::FVF);
 
     // The captured frame over the whole back buffer (the 0.1 rhw of the glow quad kept).
@@ -3404,9 +3483,9 @@ namespace
     CFrustum*   s_apProjectedShadowFrustum[2];
     // 0x0110192C: the shadow slots RenderObjectShadowTargets filled this frame.
     int         s_nShadowSlotsUsed;
+    bool        s_bShadowTargetFailed;
 
-    // The shadow slots' texture copy: the 96x96 shadow map's inside into the 32x32 texture (0x00EC584C).
-    const RECT s_rcShadowTexture = { 1, 1, 30, 30 };
+    enum { kShadowResolution = 128, kShadowBorder = 2 };
     // The objects farther than this get no shadow-map shadow (RenderObjectShadowTargets).
     const DWORD kShadowTargetMaxDistance = 3000;
     // CICharactor::OnEntityMessage: the engine model of the character.
@@ -3921,7 +4000,8 @@ void SWorld::RenderShadowSlotDecal(SShadowSlot* pSlot, const D3DXVECTOR3* /*pLig
 // reference height + 5; OPTION_SHADOW 2: the shadow slots RenderObjectShadowTargets filled.
 void SWorld::RenderObjectShadowDecals(const fast_multi_map<DWORD, DWORD>* pObjects)
 {
-    if ( m_adwOption[OPTION_SHADOW] == 1 )
+    if ( m_adwOption[OPTION_SHADOW] == 1 ||
+         (m_adwOption[OPTION_SHADOW] == 2 && s_bShadowTargetFailed && m_pShadowSphereTexture) )
     {
         g_RStateMgr.SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
         int nShadows = 0;
@@ -3963,22 +4043,35 @@ void SWorld::RenderObjectShadowDecals(const fast_multi_map<DWORD, DWORD>* pObjec
     g_RStateMgr.SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
 }
 
-// slot 25 (0xA17AB0; CGWorld before the frame's draw): with OPTION_SHADOW 2 and the shadow map, the
-// first 10 visible objects within 3000 each get a shadow slot: the light (the normalized (1, 1, 0) at
-// the model's height) looking at a third of the model's height, the model drawn black into the 94x94
-// inside of the shadow map and copied into the slot's 32x32 texture.
+// Render directly to the ten slot textures in one scene before the main BeginScene.
 void SWorld::RenderObjectShadowTargets(const fast_multi_map<DWORD, DWORD>* pObjects)
 {
-    if ( !m_pShadowMapTexture )
-        return;
     s_nShadowSlotsUsed = 0;
-    if ( m_adwOption[OPTION_SHADOW] != 2 )
+    s_bShadowTargetFailed = true;
+    IDirect3DDevice9* device = g_RStateMgr.m_pDevice;
+    if (m_adwOption[OPTION_SHADOW] != 2 || !device || !pObjects || !m_pShadowSlots ||
+        !m_pShadowSlots[0].pTexture)
         return;
 
-    IDirect3DSurface9* pSavedTarget;
-    g_RStateMgr.m_pDevice->GetRenderTarget(0, &pSavedTarget);
-    IDirect3DSurface9* pSavedDepth;
-    g_RStateMgr.m_pDevice->GetDepthStencilSurface(&pSavedDepth);
+    D3DVIEWPORT9 savedViewport;
+    IDirect3DSurface9* pSavedTarget = NULL;
+    IDirect3DSurface9* pSavedDepth = NULL;
+    if (FAILED(device->GetViewport(&savedViewport)) || FAILED(device->GetRenderTarget(0, &pSavedTarget)))
+        return;
+    HRESULT depth = device->GetDepthStencilSurface(&pSavedDepth);
+    if ((FAILED(depth) && depth != D3DERR_NOTFOUND) || FAILED(device->BeginScene()))
+    {
+        ReleaseAndClear(pSavedDepth);
+        ReleaseAndClear(pSavedTarget);
+        return;
+    }
+    if (FAILED(device->SetDepthStencilSurface(NULL)))
+    {
+        device->EndScene();
+        ReleaseAndClear(pSavedDepth);
+        ReleaseAndClear(pSavedTarget);
+        return;
+    }
     g_RStateMgr.SetRenderState(D3DRS_LIGHTING, FALSE);
     D3DXVECTOR3 vLight(1.0f, 1.0f, 0.0f);
     D3DXVec3Normalize(&vLight, &vLight);                        // 0x410CD0
@@ -3991,8 +4084,8 @@ void SWorld::RenderObjectShadowTargets(const fast_multi_map<DWORD, DWORD>* pObje
     g_RStateMgr.SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
     g_RStateMgr.SetTextureStageState(0, D3DTSS_ALPHAARG2, D3DTA_TFACTOR);
     g_RStateMgr.SetTexture(0, NULL);
-    IDirect3DSurface9* pShadowSurface = NULL;
-    m_pShadowMapTexture->GetSurfaceLevel(0, &pShadowSurface);
+    s_bShadowTargetFailed = false;
+    const UINT inner = kShadowResolution - 2 * kShadowBorder;
     SetWorldTranslation(0.0f, 0.0f, 0.0f);
 
     // 0x01109638 (a function static, set on first use): the up of the light's view before its tilt.
@@ -4011,11 +4104,22 @@ void SWorld::RenderObjectShadowTargets(const fast_multi_map<DWORD, DWORD>* pObje
             continue;
 
         SShadowSlot& slot = m_pShadowSlots[s_nShadowSlotsUsed];
-        g_RStateMgr.m_pDevice->SetRenderTarget(0, pShadowSurface);
-        g_RStateMgr.m_pDevice->SetDepthStencilSurface(NULL);
-        if ( g_RStateMgr.m_pDevice->BeginScene() < 0 )
-            continue;
-        g_RStateMgr.m_pDevice->Clear(0, NULL, D3DCLEAR_TARGET, 0, 1.0f, 0);
+        IDirect3DSurface9* surface = NULL;
+        if (!slot.pTexture || !slot.pFrustum || FAILED(slot.pTexture->GetSurfaceLevel(0, &surface)))
+        {
+            s_bShadowTargetFailed = true;
+            break;
+        }
+        HRESULT bind = device->SetRenderTarget(0, surface);
+        surface->Release();
+        // SetRenderTarget resets the viewport. Clear the border before shrinking it.
+        D3DVIEWPORT9 viewport = { kShadowBorder, kShadowBorder, inner, inner, 0.0f, 1.0f };
+        if (FAILED(bind) || FAILED(device->Clear(0, NULL, D3DCLEAR_TARGET, 0, 1.0f, 0)) ||
+            FAILED(device->SetViewport(&viewport)))
+        {
+            s_bShadowTargetFailed = true;
+            break;
+        }
         slot.dwObjectId = dwObjectId;
 
         // The light at the model's height along vLight (half the height higher), looking at a third of
@@ -4053,33 +4157,26 @@ void SWorld::RenderObjectShadowTargets(const fast_multi_map<DWORD, DWORD>* pObje
             slot.fDistance = fLevelDistance;
         }
 
-        // The model alone into the inside of the shadow map, then into the slot's texture.
-        D3DVIEWPORT9 viewport = { 1, 1, 94, 94, 0.0f, 1.0f };
-        g_RStateMgr.m_pDevice->SetViewport(&viewport);
+        // Leave an empty clamp border around the silhouette.
         g_RStateMgr.SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
         IObjRenderer* pRenderer = g_GlobalObj.GetRenderer();
         pRenderer->ClearTexture();
         pRenderer = g_GlobalObj.GetRenderer();
         pRenderer->RenderObjectWithoutTranslation(pModel);
         g_RStateMgr.SetRenderState(D3DRS_ZENABLE, D3DZB_TRUE);
-        g_RStateMgr.m_pDevice->EndScene();
-
-        IDirect3DSurface9* pMapSurface = NULL;
-        IDirect3DSurface9* pSlotSurface = NULL;
-        m_pShadowMapTexture->GetSurfaceLevel(0, &pMapSurface);
-        slot.pTexture->GetSurfaceLevel(0, &pSlotSurface);
-        D3DXLoadSurfaceFromSurface(pSlotSurface, NULL, &s_rcShadowTexture, pMapSurface, NULL, NULL,
-                                   D3DX_FILTER_TRIANGLE | D3DX_FILTER_MIRROR | D3DX_FILTER_DITHER, 0);
-        ReleaseAndClear(pMapSurface);
-        ReleaseAndClear(pSlotSurface);
         ++s_nShadowSlotsUsed;
     }
 
-    pShadowSurface->Release();
-    g_RStateMgr.m_pDevice->SetRenderTarget(0, pSavedTarget);
-    g_RStateMgr.m_pDevice->SetDepthStencilSurface(pSavedDepth);
-    pSavedTarget->Release();
-    pSavedDepth->Release();
+    HRESULT end = device->EndScene();
+    HRESULT restoreTarget = device->SetRenderTarget(0, pSavedTarget);
+    HRESULT restoreDepth = device->SetDepthStencilSurface(pSavedDepth);
+    HRESULT restoreViewport = device->SetViewport(&savedViewport);
+    if (FAILED(end) || FAILED(restoreTarget) || FAILED(restoreDepth) || FAILED(restoreViewport))
+        s_bShadowTargetFailed = true;
+    if (s_bShadowTargetFailed)
+        s_nShadowSlotsUsed = 0;
+    ReleaseAndClear(pSavedTarget);
+    ReleaseAndClear(pSavedDepth);
     g_RStateMgr.SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
     g_RStateMgr.SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_MODULATE);
     g_RStateMgr.SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
@@ -4613,6 +4710,15 @@ int SWorld::OnDeviceCreated()
 // objects at +0x6730.
 int SWorld::OnDeviceDeleted()
 {
+    s_water.valid = false;
+    s_post.Release();
+    ReleaseAndClear(m_pScreenSurface);
+    ReleaseAndClear(m_pSavedRenderTarget);
+    ReleaseAndClear(m_pScreenTexture);
+    ReleaseAndClear(m_pGlowTexture1);
+    ReleaseAndClear(m_pGlowTexture2);
+    ReleaseAndClear(m_pReflectionTexture);
+    ReleaseAndClear(m_pReflectionDepth);
     for ( int nSlot = 0; nSlot < kShadowSlotCount; ++nSlot )
         g_GlobalObj.GetResourceManager()->DestroyFrustum(m_pShadowSlots[nSlot].pFrustum);
     for ( int i = 0; i < 4; ++i )
@@ -4629,7 +4735,9 @@ int SWorld::OnDeviceDeleted()
     ReleaseAndClear(m_pWaterBumpTexture);
     for ( int nSlot = 0; nSlot < kShadowSlotCount; ++nSlot )
         ReleaseAndClear(m_pShadowSlots[nSlot].pTexture);
-    delete[] m_pShadowSlots;    // OnDeviceCreated's new SShadowSlot[10]; the pointer is not cleared
+    delete[] m_pShadowSlots;
+    m_pShadowSlots = NULL;
+    s_nShadowSlotsUsed = 0;
 
     ReleaseAndClear(m_pTerrainLightingDeclaration);
     ReleaseAndClear(m_pTerrainModulationDeclaration);
@@ -4769,61 +4877,66 @@ int SWorld::SetOption(UINT nOption, int nValue)
         break;
 
     case OPTION_GLOW:
-        if ( g_pCamera )
         {
-            if ( nValue )
+            IDirect3DDevice9* device = g_RStateMgr.m_pDevice;
+            s_post.Release();
+            ReleaseAndClear(m_pScreenSurface);
+            ReleaseAndClear(m_pSavedRenderTarget);
+            ReleaseAndClear(m_pScreenTexture);
+            ReleaseAndClear(m_pGlowTexture1);
+            ReleaseAndClear(m_pGlowTexture2);
+            // Invalidation clears OPTION_STORE before requesting release. Never allocate during Reset.
+            if (!device || !g_pCamera || !m_adwOption[OPTION_STORE] ||
+                g_fBackBufferWidth < 1 || g_fBackBufferHeight < 1)
+                break;
+            s_post.Init(device, nValue != 0);
+            if (!UseShaderPost() && !nValue)
+                break;
+            if (FAILED(device->CreateTexture(s_post.width, s_post.height, 1, D3DUSAGE_RENDERTARGET,
+                                             D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &m_pScreenTexture, NULL)))
             {
-                if ( !m_pScreenTexture )
-                    g_RStateMgr.m_pDevice->CreateTexture((UINT)g_fBackBufferWidth, (UINT)g_fBackBufferHeight, 1,
-                                                         D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT,
-                                                         &m_pScreenTexture, NULL);
-                if ( !m_pGlowTexture1 )
-                    g_RStateMgr.m_pDevice->CreateTexture(512, 512, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
-                                                         D3DPOOL_DEFAULT, &m_pGlowTexture1, NULL);
-                if ( !m_pGlowTexture2 )
-                    g_RStateMgr.m_pDevice->CreateTexture(512, 512, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
-                                                         D3DPOOL_DEFAULT, &m_pGlowTexture2, NULL);
+                s_post.Release();
+                break;
             }
-            else
+            if (nValue)
             {
-                ReleaseAndClear(m_pScreenTexture);
-                ReleaseAndClear(m_pGlowTexture1);
-                ReleaseAndClear(m_pGlowTexture2);
+                const UINT w = UseShaderPost() ? s_post.smallWidth : 512;
+                const UINT h = UseShaderPost() ? s_post.smallHeight : 512;
+                if (FAILED(device->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
+                                                 D3DPOOL_DEFAULT, &m_pGlowTexture1, NULL)) ||
+                    FAILED(device->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
+                                                 D3DPOOL_DEFAULT, &m_pGlowTexture2, NULL)))
+                {
+                    ReleaseAndClear(m_pGlowTexture1);
+                    ReleaseAndClear(m_pGlowTexture2);
+                    if (!UseShaderPost() || !s_post.fxaa)
+                    {
+                        ReleaseAndClear(m_pScreenTexture);
+                        s_post.Release();
+                    }
+                }
             }
         }
         break;
 
     case OPTION_SHADOW:
-        if ( g_pCamera )
+        s_nShadowSlotsUsed = 0;
+        s_bShadowTargetFailed = false;
+        if (m_pShadowSlots)
         {
-            if ( nValue == 2 )
+            bool ready = nValue == 2 && g_pCamera && g_RStateMgr.m_pDevice;
+            for (int i = 0; ready && i < kShadowSlotCount; ++i)
             {
-                if ( !m_pShadowMapTexture )
-                    g_RStateMgr.m_pDevice->CreateTexture(96, 96, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
-                                                         D3DPOOL_DEFAULT, &m_pShadowMapTexture, NULL);
-                // Every shadow slot gets a cleared 32x32 texture.
-                for ( int nSlot = 0; nSlot < kShadowSlotCount; ++nSlot )
-                {
-                    SShadowSlot& slot = m_pShadowSlots[nSlot];
-                    if ( !slot.pTexture )
-                        g_RStateMgr.m_pDevice->CreateTexture(32, 32, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED,
-                                                             &slot.pTexture, NULL);
-                    D3DLOCKED_RECT lockedRect;
-                    if ( slot.pTexture && slot.pTexture->LockRect(0, &lockedRect, NULL, 0) == D3D_OK )
-                    {
-                        BYTE* pRow = static_cast<BYTE*>(lockedRect.pBits);
-                        for ( int nRow = 0; nRow < 32; ++nRow, pRow += lockedRect.Pitch )
-                            memset(pRow, 0, 32 * sizeof(DWORD));
-                        slot.pTexture->UnlockRect(0);
-                    }
-                }
+                SShadowSlot& slot = m_pShadowSlots[i];
+                if (!slot.pTexture)
+                    ready = SUCCEEDED(g_RStateMgr.m_pDevice->CreateTexture(
+                        kShadowResolution, kShadowResolution, 1, D3DUSAGE_RENDERTARGET,
+                        D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &slot.pTexture, NULL));
             }
-            else
-            {
-                ReleaseAndClear(m_pShadowMapTexture);
-                for ( int nSlot = 0; nSlot < kShadowSlotCount; ++nSlot )
-                    ReleaseAndClear(m_pShadowSlots[nSlot].pTexture);
-            }
+            // All or none. Detailed mode falls back to the round decal if allocation fails.
+            if (!ready)
+                for (int i = 0; i < kShadowSlotCount; ++i)
+                    ReleaseAndClear(m_pShadowSlots[i].pTexture);
         }
         break;
 
@@ -4854,7 +4967,8 @@ int SWorld::SetOption(UINT nOption, int nValue)
         break;
 
     case OPTION_WATER_REFLECTION:
-        if ( g_pCamera )
+        s_water.valid = false;
+        if ( g_pCamera || !nValue )
         {
             if ( nValue )
             {
@@ -5921,6 +6035,7 @@ void SWorld::RebuildObjectCacheAssociations()
 // its model released.
 void SWorld::UnloadWorldCaches()
 {
+    s_water.valid = false;
     for ( int i = 0; i < m_nVisibleBlocks; ++i )
         m_blockCache.ReleaseNow(m_ppVisibleBlocks[i]->dwKey);
     m_nSortedBlocks = 0;
@@ -6140,7 +6255,9 @@ void SWorld::PrepareVisibleBlocks()
 {
     s_setSortedRegions.Clear();
     m_nTerrainBlocks = CountBlocksWithin(m_fFogEnd + 1280.0f);
-    m_nObjectBlocks = CountBlocksWithin(s_fObjectViewDistance + 320.0f);
+    // Keep the main view intact. Reflections only need nearby object blocks.
+    const float objectRange = m_bReflectionPass ? s_fObjectViewDistance * 0.75f : s_fObjectViewDistance;
+    m_nObjectBlocks = CountBlocksWithin(objectRange + 320.0f);
 
     m_nSortedBlocks = 0;
     typedef fast_multi_map<DWORD, SBlockCache*>::SNode BlockNode;
