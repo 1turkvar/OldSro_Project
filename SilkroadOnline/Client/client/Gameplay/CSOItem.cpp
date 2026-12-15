@@ -4,6 +4,7 @@
 #include "CIFEquipment.h"
 
 #include <stdlib.h>                             // free (the timed effects: ::operator new is malloc here)
+#include "SilkroadOnline/ItemLinkCommon.h"
 #include "BSLib/BSDebug.h"                      // BSAssertDialog
 #include "MsgStreamBuffer.h"                    // CMsgStreamBuffer::ReadBytes
 #include "StringConvert.h"                      // MultiToWide, MultiToLWString
@@ -330,6 +331,8 @@ void CSOItem::ReadMagicParams(CMsgStreamBuffer* pMsg)
 
     m_mapMagicParams.clear();
     pMsg->ReadBytes(&m_byMagicParamNum, 1);
+    if (m_byMagicParamNum > MAX_MAGPARAM_PER_ITEM && pMsg->m_wMsgID == ItemLinkCommon::OpcodeInfoAck)
+        throw ItemLinkCommon::OpcodeInfoAck;
     if (m_byMagicParamNum > MAX_MAGPARAM_PER_ITEM
         && !BSAssertDialog(378, s_szSOItemFile, "m_btMagicParamNum <= MAX_MAGPARAM_PER_ITEM"))
         __debugbreak();
@@ -374,6 +377,9 @@ void CSOItem::Read(CMsgStreamBuffer* pMsg, BYTE bValid)
     ReadRentInfo(pMsg);
     m_bValid = bValid;
     pMsg->ReadBytes(&m_dwRefItemId, 4);
+    if (pMsg->m_wMsgID == ItemLinkCommon::OpcodeInfoAck &&
+        (!m_dwRefItemId || !g_GlobalDataManager.FindItemDataOnDemand(m_dwRefItemId)))
+        throw ItemLinkCommon::OpcodeInfoAck;
     if (!m_dwRefItemId)
     {
         m_bValid = 0;
@@ -445,6 +451,8 @@ void CSOItem::Read(CMsgStreamBuffer* pMsg, BYTE bValid)
     {
         m_dwQuantity = 1;
     }
+    else if (pMsg->m_wMsgID == ItemLinkCommon::OpcodeInfoAck)
+        throw ItemLinkCommon::OpcodeInfoAck;
     else if (!BSAssertDialog(267, s_szSOItemFile, "No Equip, No Expendable.. What Type Item????s"))
     {
         __debugbreak();
@@ -463,7 +471,12 @@ void CSOItem::Read(CMsgStreamBuffer* pMsg, BYTE bValid)
             DWORD dwCosRefObjId = 0;
             pMsg->ReadBytes(&dwCosRefObjId, 4);
             SetCosRefObjId(dwCosRefObjId);
+            if (pMsg->m_wMsgID == ItemLinkCommon::OpcodeInfoAck &&
+                !g_GlobalDataManager.FindCharacterDataOnDemand(dwCosRefObjId))
+                throw ItemLinkCommon::OpcodeInfoAck;
             SCharacterRecord* pCosRecord = g_GlobalDataManager.GetCharacterData(dwCosRefObjId);
+            if (!pCosRecord && pMsg->m_wMsgID == ItemLinkCommon::OpcodeInfoAck)
+                throw ItemLinkCommon::OpcodeInfoAck;
             if (STypeID(pCosRecord->wTypeBits).IsTypeId_1_2_3_Tier34())
             {
                 LString strNameA;
@@ -488,7 +501,8 @@ void CSOItem::Read(CMsgStreamBuffer* pMsg, BYTE bValid)
                     pMsg->ReadBytes(&byKind, 1);
                     pMsg->ReadBytes(&dwId, 4);
                     pMsg->ReadBytes(&nSeconds, 4);
-                    SCOSInfo* pCos = g_pLocalPlayer->GetCosDataMgr()->FindCos(GetCosUniqueId());
+                    SCOSInfo* pCos = pMsg->m_wMsgID == ItemLinkCommon::OpcodeInfoAck ? NULL :
+                        g_pLocalPlayer->GetCosDataMgr()->FindCos(GetCosUniqueId());
                     if (byKind == 0)
                     {
                         if (pCos && nSeconds > 0)

@@ -5498,51 +5498,111 @@ void CNetProcessIn::ShowChatMessage(BYTE byChatType, const LWString* pSender, DW
         }
     }
     if ( pSpeaker )
-        pSpeaker->ShowChatMessage(&strText, dwColor);
+    {
+        LWString label;
+        CIFChatViewer::FormatItemLinkText(strText.c_str(), &label);
+        pSpeaker->ShowChatMessage(label.empty() ? &strText : &label, dwColor);
+    }
 }
 
 void CNetProcessIn::OnItemLinkCreateAnswer(CMsgStreamBuffer* pMsg)
 {
-    BYTE byResult = 0;
-    *pMsg >> byResult;
-    if ( byResult == 1 )
+    const int size = pMsg->m_nWritten - pMsg->m_nRead;
+    if (pMsg->m_wMsgID == ItemLinkCommon::OpcodeCreateAck && (size == 9 || size == 2))
     {
-        DWORD dwLinkId = 0;
-        *pMsg >> dwLinkId;
-        CIFChatViewer::CompletePendingItemLink(dwLinkId);
-        return;
+        BYTE result;
+        *pMsg >> result;
+        if (result == 1 && size == 9)
+        {
+            ItemLinkCommon::Serial serial;
+            *pMsg >> serial;
+            CIFChatViewer::CompletePendingItemLink(serial);
+            return;
+        }
+        if (result == 2 && size == 2 && g_pCGInterface)
+        {
+            BYTE reason;
+            *pMsg >> reason;
+            wchar_t error[128];
+            swprintf_s(error, 128, L"Item link olusturulamadi (kod: %u).", (unsigned int)reason);
+            g_pCGInterface->ShowSystemMessageByType(CHAT_SYSTEM_MESSAGE_TYPE, error);
+        }
     }
-
-    BYTE byReason = 0;
-    *pMsg >> byReason;
+    // Old 0xB590 replies (including 02 03) have no unambiguous action field.
+    pMsg->SkipRemaining();
     CIFChatViewer::CancelPendingItemLink();
-    if ( byReason == ItemLinkCommon::FailRateLimited )
-        g_pCGInterface->ShowSystemMessageByType(CHAT_SYSTEM_MESSAGE_TYPE, L"Item linkleme cok hizli.");
 }
 
 void CNetProcessIn::OnItemLinkInfoAnswer(CMsgStreamBuffer* pMsg)
 {
-    BYTE byFound = 0;
-    DWORD dwLinkId = 0;
-    *pMsg >> byFound >> dwLinkId;
-    if ( !byFound )
+    using namespace ItemLinkCommon;
+    const bool chat = pMsg->m_wMsgID == OpcodeChatAck;
+    BYTE count = 1;
+    if (chat && pMsg->m_nWritten > pMsg->m_nRead)
+        *pMsg >> count;
+    if (!count || count > MaxLinksPerMessage || !g_pCGInterface)
     {
-        g_pCGInterface->ShowSystemMessageByType(CHAT_SYSTEM_MESSAGE_TYPE,
-                                                L"Item link suresi dolmus veya bulunamadi.");
+        pMsg->SkipRemaining();
         return;
     }
-
-    WORD wSize = 0;
-    *pMsg >> wSize;
-    if ( wSize == 0 )
+    Serial ids[MaxLinksPerMessage];
+    WORD sizes[MaxLinksPerMessage];
+    BYTE snapshots[MaxLinksPerMessage][MaxSnapshotBytes];
+    for (int i = 0; i < count; ++i)
+    {
+        if (pMsg->m_nWritten - pMsg->m_nRead < 9)
+        {
+            pMsg->SkipRemaining();
+            return;
+        }
+        BYTE found;
+        Serial serial;
+        *pMsg >> found >> serial;
+        int left = pMsg->m_nWritten - pMsg->m_nRead;
+        if (!found && !chat && left == 0)
+        {
+            g_pCGInterface->ShowSystemMessageByType(CHAT_SYSTEM_MESSAGE_TYPE,
+                                                    L"Item link suresi dolmus veya bulunamadi.");
+            return;
+        }
+        if (found != 1 || !serial || left < 2)
+        {
+            pMsg->SkipRemaining();
+            return;
+        }
+        WORD size;
+        *pMsg >> size;
+        left -= 2;
+        if (size < 8 || size > MaxSnapshotBytes || size > left || (!chat && size != left))
+        {
+            pMsg->SkipRemaining();
+            return;
+        }
+        ids[i] = serial;
+        sizes[i] = size;
+        pMsg->ReadBytes(snapshots[i], size);
+        if (!chat)
+            CIFChatViewer::DisplayItemLink(serial, snapshots[i], size);
+    }
+    if (!chat)
         return;
 
-    CSOItem item;
-    item.Read(pMsg, 1);
-    if ( !item.IsValid() || !item.GetRefObjData() )
+    // Only a bounded 3026 region body can follow the snapshots.
+    int left = pMsg->m_nWritten - pMsg->m_nRead;
+    if (left < 7 || left > MaxChatBytes + 7)
+    {
+        pMsg->SkipRemaining();
         return;
-
-    CIFChatViewer::ShowItemLinkTooltip(&item);
+    }
+    BYTE body[MaxChatBytes + 7];
+    pMsg->ReadBytes(body, left);
+    if ((body[0] != 1 && body[0] != 3) || body[5] + body[6] * 256 != left - 7)
+        return;
+    // Commit only after all snapshots and the complete chat body have arrived.
+    for (int j = 0; j < count; ++j)
+        CIFChatViewer::CacheItemLink(ids[j], snapshots[j], sizes[j]);
+    CMsgStreamBuffer region(0x3026, body, left, 1);
+    OnChatMessage(&region);
 }
 
 // 0x877340 [0xB025]

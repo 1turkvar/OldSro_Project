@@ -77,8 +77,11 @@ public:
     static void DestroyObject(CIFChatViewer* pObject);
 
     // Item linking helpers (kept out of instance fields to preserve sizeof == 0x4CC).
-    static void BeginPendingItemLink(const LWString& strDisplayName);
-    static void CompletePendingItemLink(DWORD dwLinkId);
+    static bool FormatItemLinkText(const wchar_t* text, LWString* display);
+    static bool BeginPendingItemLink(const LWString& strDisplayName, DWORD ref);
+    static void DisplayItemLink(unsigned __int64 id, const BYTE* data, WORD size);
+    static void CacheItemLink(unsigned __int64 id, const BYTE* data, WORD size);
+    static void CompletePendingItemLink(unsigned __int64 dwLinkId);
     static void CancelPendingItemLink();
     static void ClearPendingItemLinks();
     static void ShowItemLinkTooltip(const CSOItem* pItem);

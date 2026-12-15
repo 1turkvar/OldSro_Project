@@ -95,6 +95,7 @@ struct CHAR_MSG_TABLE_INIT
         RegisterCharMsgHandler(0x7022, &CGObjChar::OnMoveToPlaceRequest);   // slot 378 0x4B2410
         RegisterCharMsgHandler(0x7023, &CGObjChar::OnStopRequest);          // slot 379 0x4B2430
         RegisterCharMsgHandler(0x7024, &CGObjChar::OnTurnRequest);          // slot 380 0x4B23C0
+        RegisterCharMsgHandler(ItemLinkCommon::OpcodeChatReq, &CGObjChar::OnChatRequest);
         RegisterCharMsgHandler(0x7025, &CGObjChar::OnChatRequest);          // slot 382 0x4B2420
         RegisterCharMsgHandler(0x7070, &CGObjChar::OnSkillRequest);         // slot 383 0x4B2440
         RegisterCharMsgHandler(0x704F, &CGObjChar::OnMotionRequest);        // slot 381 0x4B23F0
@@ -374,26 +375,27 @@ int CGObjChar::OnItemLinkCreateRequest(CMsg* pMsg)
         return 0;
     }
 
-    BYTE byArea = 0;
-    BYTE bySlot = 0;
-    DWORD dwRefItemId = 0;
-    pMsg->Read(byArea);
-    pMsg->Read(bySlot);
-    pMsg->Read(dwRefItemId);
-
-    DWORD dwLinkId = 0;
-    BYTE byFailReason = 0;
-    const bool bOk = CItemLinkManager::Instance().CreateLink(
+    if (pMsg->GetUnreadSize() != 8)
+    {
+        pMsg->SkipRemaining();
+        return 0;
+    }
+    DWORD slot, dwRefItemId;
+    pMsg->Read(slot).Read(dwRefItemId);
+    const BYTE byArea = slot < 13 ? ItemLinkCommon::SourceEquipment : ItemLinkCommon::SourceInventory;
+    const BYTE bySlot = (BYTE)(slot < 13 ? slot : slot - 13);
+    ItemLinkCommon::Serial dwLinkId = 0;
+    BYTE byFailReason = ItemLinkCommon::FailInvalidSlot;
+    const bool bOk = slot < 256 && CItemLinkManager::Instance().CreateLink(
         static_cast<CGObjPC*>(this), byArea, bySlot, dwRefItemId, dwLinkId, byFailReason);
-
     CMsg* pAnswer = AllocMsgForPeer(ItemLinkCommon::OpcodeCreateAck);
-    if ( !pAnswer )
+    if (!pAnswer)
         return 0;
     if ( bOk )
     {
         BYTE byResult = 1;
         pAnswer->WriteBytes(&byResult, 1);
-        pAnswer->WriteBytes(&dwLinkId, 4);
+        pAnswer->WriteBytes(&dwLinkId, sizeof(dwLinkId));
     }
     else
     {
@@ -413,7 +415,12 @@ int CGObjChar::OnItemLinkInfoRequest(CMsg* pMsg)
         return 0;
     }
 
-    DWORD dwLinkId = 0;
+    ItemLinkCommon::Serial dwLinkId = 0;
+    if (pMsg->GetUnreadSize() != sizeof(dwLinkId))
+    {
+        pMsg->SkipRemaining();
+        return 0;
+    }
     pMsg->Read(dwLinkId);
 
     CMsg* pAnswer = AllocMsgForPeer(ItemLinkCommon::OpcodeInfoAck);
@@ -424,12 +431,102 @@ int CGObjChar::OnItemLinkInfoRequest(CMsg* pMsg)
     return 1;
 }
 
+// Leave the standard chat body for OnChatRequest and its existing channel checks.
+static bool ReadLinkedChat(CGObjPC* pc, CMsg* msg, BYTE& count, ItemLinkCommon::Serial* ids)
+{
+    using namespace ItemLinkCommon;
+    if (!Enabled || !pc || msg->GetUnreadSize() < 1)
+        return false;
+    msg->Read(count);
+    if (!count || count > MaxLinksPerMessage || msg->GetUnreadSize() < count * sizeof(Serial) + 4)
+        return false;
+    msg->ReadBytes(ids, (WORD)(count * sizeof(Serial)));
+    const char* p = (const char*)msg->m_pData + msg->m_wReadPos;
+    const char* end = p + msg->GetUnreadSize();
+    const BYTE channel = (BYTE)*p++;
+    if ((BYTE)*p++ == 255 || (channel != 1 && channel != 2 && channel != 3 &&
+        channel != 4 && channel != 5 && channel != 11 && channel != 16))
+        return false;
+    if (channel == 2)
+    {
+        WORD len;
+        memcpy(&len, p, 2);
+        if (!len || end - p < 4 + len)
+            return false;
+        p += 2 + len;
+    }
+    WORD len;
+    memcpy(&len, p, 2);
+    p += 2;
+    if (len > MaxChatBytes || len != end - p || memchr(p, 0, len))
+        return false;
+    int n = 0;
+    while (p < end)
+    {
+        if (*p++ != TokenDelimiterA)
+            continue;
+        Serial serial, ref;
+        if (n >= count || !ReadNumber(p, end, ':', serial) ||
+            !ReadNumber(p, end, TokenDelimiterA, ref) || ref > 0xFFFFFFFFui64 ||
+            ids[n++] != serial || !CItemLinkManager::Instance().OwnsLink(pc, serial, (DWORD)ref))
+            return false;
+    }
+    return n == count;
+}
+
 // CGObjChar::vf382 (0x4B1750): the chat request 0x7025 (type BYTE, index BYTE, then the texts of
 // the type). Types: 1 / 3 the region (3 for a GM), 2 a whisper, 4 the party, 5 the guild, 7 the
 // GM notice, 9 the stall, 10 nothing, 11 the alliance, 16 the training camp, 17 dropped; any
 // other type cuts a player off. A player gets 0xB025 (1, or 2 and the error WORD; type, index).
 int CGObjChar::OnChatRequest(CMsg* pMsg)
 {
+    BYTE linkCount = 0;
+    ItemLinkCommon::Serial links[ItemLinkCommon::MaxLinksPerMessage];
+    if (pMsg->GetOpcode() == ItemLinkCommon::OpcodeChatReq)
+    {
+        const WORD originalPos = pMsg->m_wReadPos;
+        if (!IsPC() || !ReadLinkedChat(static_cast<CGObjPC*>(this), pMsg, linkCount, links))
+        {
+            if (IsPC() && linkCount && linkCount <= ItemLinkCommon::MaxLinksPerMessage &&
+                pMsg->m_wReadPos == originalPos + 1 + linkCount * sizeof(ItemLinkCommon::Serial) &&
+                pMsg->GetUnreadSize() >= 2)
+            {
+                BYTE type, sequence;
+                pMsg->Read(type).Read(sequence);
+                if (sequence < 255 && (type == 1 || type == 2 || type == 3 || type == 4 ||
+                    type == 5 || type == 11 || type == 16))
+                {
+                    CMsg* failure = AllocMsgForPeer(0xB025);
+                    if (failure)
+                    {
+                        BYTE result = 2;
+                        WORD error = 8200;
+                        failure->WriteBytes(&result, 1);
+                        failure->WriteBytes(&error, 2);
+                        failure->WriteBytes(&type, 1);
+                        failure->WriteBytes(&sequence, 1);
+                        SendMsgToPeer(failure);
+                    }
+                }
+            }
+            pMsg->SkipRemaining();
+            return 0;
+        }
+    }
+    else if (pMsg->GetUnreadSize() >= 4)
+    {
+        // A plain chat must not impersonate a server-validated link.
+        const BYTE* body = pMsg->m_pData + pMsg->m_wReadPos;
+        int offset = 4;
+        if (body[0] == 2)
+            offset += 2 + body[2] + 256 * body[3];
+        if (offset < pMsg->GetUnreadSize() &&
+            memchr(body + offset, ItemLinkCommon::TokenDelimiterA, pMsg->GetUnreadSize() - offset))
+        {
+            pMsg->SkipRemaining();
+            return 0;
+        }
+    }
     if (!m_pRegionLink)
         BSAssertFail();
     if (lstrlenA(GetCharRecord()->GetName()) <= 0)
@@ -486,7 +583,13 @@ int CGObjChar::OnChatRequest(CMsg* pMsg)
                 }
             }
             ReadChatText(pMsg, strText);
-            CMsg* pOut = GameMsg_Alloc(0x3026);
+            CMsg* pOut = GameMsg_Alloc(linkCount ? ItemLinkCommon::OpcodeChatAck : 0x3026);
+            if (linkCount)
+            {
+                pOut->WriteBytes(&linkCount, 1);
+                for (int i = 0; i < linkCount; ++i)
+                    CItemLinkManager::Instance().WriteLinkInfo(links[i], pOut);
+            }
             pOut->WriteBytes(&byType, 1);
             pOut->WriteBytes(&m_dwGameID, 4);
             *pOut << strText.c_str();

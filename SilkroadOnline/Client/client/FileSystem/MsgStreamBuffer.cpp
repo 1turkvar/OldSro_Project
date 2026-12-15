@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "SilkroadOnline/ItemLinkCommon.h"
 #include "BSLib/BSDebug.h"          // BSAssertDialog
 #include "EngineCommon/AllocPool.h" // CAllocPool::DumpMemory (static)
 #include "CGFXMainFrame.h"          // g_pMainFrame: the current process for the check assert
@@ -121,6 +122,8 @@ int CMsgStreamBuffer::ReadBytes(void* pDest, int nSize)
     // nSize + m_nRead > m_nWritten lets a negative size or an overflowing sum through).
     if (nSize < 0 || nSize > m_nWritten - m_nRead)
     {
+        if (m_wMsgID == ItemLinkCommon::OpcodeInfoAck)
+            throw ItemLinkCommon::OpcodeInfoAck;
         DumpContents();
         if (!BSAssertDialog(247, g_szAssertFile, g_szFmtOverflow, m_wMsgID, m_nRead, m_nWritten, nSize))
             __debugbreak();

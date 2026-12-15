@@ -1,5 +1,6 @@
 #include "NavMesh_new/RegionManagerBody.h"   // IRegionManager / g_pRegionManager (winsock2.h before windows.h)
 #include "CAlramGuideMgrWnd.h"
+#include "PerformancePanel.h"
 #include "CIFGuildMasterElection.h"
 #include "CIFCOSManager.h"
 #include "CIFJobAlias.h"
@@ -8298,6 +8299,12 @@ int CGInterface::OnKeyDown(int nChar, int nRepCnt, DWORD dwFlags)
         return 1;
     if ( m_nTargetingMode )
         return IsTargetingModeActive();   // 0x779180 (the key arguments unused)
+    if ( nChar == VK_F11 && (GetKeyState(VK_CONTROL) & 0x8000) )
+    {
+        if ( !(HIWORD(dwFlags) & KF_REPEAT) )
+            PerformancePanel::Toggle((GetKeyState(VK_SHIFT) & 0x8000) != 0);
+        return 1;
+    }
     if ( nChar == 'J' && (GetKeyState(VK_CONTROL) & 0x8000) && !(HIWORD(dwFlags) & KF_REPEAT) )
     {
         CIFItemChest::Toggle();

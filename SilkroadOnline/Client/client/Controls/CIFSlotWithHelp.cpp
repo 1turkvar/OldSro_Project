@@ -5853,29 +5853,42 @@ int CIFSlotWithHelp::StubReturnZero29(int nFlags, int x, int y)
          || !m_bSlotEnabled )
         return 0;
 
-    // --- Ctrl without the store open: chat item linking (0x7590 -> 0xB590) ---
+    // --- Ctrl without the store open: chat item linking (0x7505 -> 0xB505) ---
     if ( GetKeyState(VK_CONTROL) < 0 && !g_pCGInterface->m_by7B5 &&
-         CUIWindowSwitch::Instance().bItemLinking &&
-         GetSlotKind() == SLOT_KIND_REUSE_ITEM &&
-         m_pItem && m_pItem->IsValid() && m_pItem->GetRefObjData() )
+         CUIWindowSwitch::Instance().bItemLinking )
     {
-        const int nSlot = GetSourceIndex();
-        if ( nSlot >= 0 && nSlot < 256 )
+        const DWORD dwSlotKind = GetSlotKind();
+        if ( dwSlotKind == SLOT_KIND_REUSE_ITEM || dwSlotKind == SLOT_KIND_REUSE_ITEM_2 )
         {
-            const BYTE byArea = (nSlot < 13)
-                ? static_cast<BYTE>(ItemLinkCommon::SourceEquipment)
-                : static_cast<BYTE>(ItemLinkCommon::SourceInventory);
-            const DWORD dwRefItemId = m_pItem->GetRefItemId();
-            const LWString strName = Text(m_pItem->GetRefObjData()->strNameStrID);
-            if ( !strName.empty() && BeginNetRequest(ItemLinkCommon::OpcodeCreateReq, FALSE) )
+            const int nSlot = GetSourceIndex();
+            CSOItem* pLinkItem = m_pItem;
+            if ( !pLinkItem && g_pCGInterface->GetMainPopup() )
             {
-                CIFChatViewer::BeginPendingItemLink(strName);
-                CMsgStreamBuffer msg(ItemLinkCommon::OpcodeCreateReq);
-                msg.BeginWrite();
-                msg << byArea << static_cast<BYTE>(nSlot) << dwRefItemId;
-                msg.BeginRead();
-                SendNetMessage(&msg);
-                return 1;
+                if ( dwSlotKind == SLOT_KIND_REUSE_ITEM && g_pCGInterface->GetMainPopup()->GetInventory() )
+                    pLinkItem = g_pCGInterface->GetMainPopup()->GetInventory()->GetItemAt(nSlot);
+                else if ( dwSlotKind == SLOT_KIND_REUSE_ITEM_2 && g_pCGInterface->GetMainPopup()->GetEquipment() )
+                    pLinkItem = g_pCGInterface->GetMainPopup()->GetEquipment()->GetEquipSlotObject(nSlot);
+            }
+            if ( nSlot >= 0 && nSlot < 256 && pLinkItem && pLinkItem->IsValid() && pLinkItem->GetRefObjData() )
+            {
+                const BYTE byArea = (dwSlotKind == SLOT_KIND_REUSE_ITEM_2)
+                    ? static_cast<BYTE>(ItemLinkCommon::SourceEquipment)
+                    : static_cast<BYTE>(ItemLinkCommon::SourceInventory);
+                const DWORD dwRefItemId = pLinkItem->GetRefItemId();
+                const LWString strName = Text(pLinkItem->GetRefObjData()->strNameStrID);
+                if ( !strName.empty() && BeginNetRequest(ItemLinkCommon::OpcodeCreateReq, FALSE) )
+                {
+                    const DWORD slot = nSlot + (byArea == ItemLinkCommon::SourceInventory ? 13 : 0);
+                    if (slot >= 256 || (byArea == ItemLinkCommon::SourceEquipment && slot >= 13) ||
+                        !CIFChatViewer::BeginPendingItemLink(strName, dwRefItemId))
+                        return 1;
+                    CMsgStreamBuffer msg(ItemLinkCommon::OpcodeCreateReq);
+                    msg.BeginWrite();
+                    msg << slot << dwRefItemId;
+                    msg.BeginRead();
+                    SendNetMessage(&msg);
+                    return 1;
+                }
             }
         }
     }

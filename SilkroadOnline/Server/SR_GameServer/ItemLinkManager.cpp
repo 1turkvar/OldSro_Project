@@ -1,6 +1,6 @@
 #include <winsock2.h>
 #include <windows.h>
-#include <new>
+#include <algorithm>
 
 #include "BSNet/IBSNet.h"
 #include "BSNet/Msg.h"
@@ -14,13 +14,14 @@
 #include "SR_GameServer/InstanceItem.h"
 #include "SR_GameServer/ItemLinkManager.h"
 
+extern IBSNet* g_pBSNet;
+
 namespace
 {
     const BYTE EQUIP_SLOT_LIMIT = 13;
 }
 
 CItemLinkManager::CItemLinkManager()
-    : m_dwNextLinkId(1)
 {
 }
 
@@ -34,8 +35,8 @@ void CItemLinkManager::PurgeExpired(DWORD dwNow)
 {
     while ( !m_fifoOrder.empty() )
     {
-        const DWORD dwFrontId = m_fifoOrder.front();
-        std::map<DWORD, SItemLinkEntry>::iterator it = m_mapLinks.find(dwFrontId);
+        const unsigned __int64 dwFrontId = m_fifoOrder.front();
+        std::map<unsigned __int64, SItemLinkEntry>::iterator it = m_mapLinks.find(dwFrontId);
         if ( it == m_mapLinks.end() )
         {
             m_fifoOrder.pop_front();
@@ -52,7 +53,7 @@ void CItemLinkManager::PurgeExpired(DWORD dwNow)
 }
 
 bool CItemLinkManager::CreateLink(CGObjPC* pPC, BYTE byArea, BYTE bySlot, DWORD dwRefItemId,
-                                  DWORD& outLinkId, BYTE& outFailReason)
+                                  unsigned __int64& outLinkId, BYTE& outFailReason)
 {
     outLinkId = 0;
     outFailReason = 0;
@@ -67,11 +68,19 @@ bool CItemLinkManager::CreateLink(CGObjPC* pPC, BYTE byArea, BYTE bySlot, DWORD 
         outFailReason = ItemLinkCommon::FailInvalidArea;
         return false;
     }
-    if ( (byArea == ItemLinkCommon::SourceEquipment && bySlot >= EQUIP_SLOT_LIMIT) ||
-         (byArea == ItemLinkCommon::SourceInventory && bySlot < EQUIP_SLOT_LIMIT) )
+    int nServerSlot = static_cast<int>(bySlot);
+    if ( byArea == ItemLinkCommon::SourceEquipment )
     {
-        outFailReason = ItemLinkCommon::FailInvalidSlot;
-        return false;
+        if ( nServerSlot >= EQUIP_SLOT_LIMIT )
+        {
+            outFailReason = ItemLinkCommon::FailInvalidSlot;
+            return false;
+        }
+    }
+    else
+    {
+        // Client inventory slots are 0-based; server storage puts equipment in 0..12 and bag in 13+.
+        nServerSlot = static_cast<int>(bySlot) + EQUIP_SLOT_LIMIT;
     }
 
     const DWORD dwNow = GetTickCount();
@@ -84,7 +93,7 @@ bool CItemLinkManager::CreateLink(CGObjPC* pPC, BYTE byArea, BYTE bySlot, DWORD 
         return false;
     }
 
-    CGItem* pItem = ((CGObjChar*)pPC)->GetInventoryItem(bySlot);
+    CGItem* pItem = ((CGObjChar*)pPC)->GetInventoryItem(nServerSlot);
     if ( !pItem )
     {
         outFailReason = ItemLinkCommon::FailInvalidSlot;
@@ -96,7 +105,7 @@ bool CItemLinkManager::CreateLink(CGObjPC* pPC, BYTE byArea, BYTE bySlot, DWORD 
         outFailReason = ItemLinkCommon::FailInvalidSlot;
         return false;
     }
-    if ( dwRefItemId != 0 && pRec->m_pRefObj->ID != dwRefItemId )
+    if ( !dwRefItemId || pRec->m_pRefObj->ID != dwRefItemId || !pItem->GetSerial() )
     {
         outFailReason = ItemLinkCommon::FailItemMismatch;
         return false;
@@ -109,28 +118,31 @@ bool CItemLinkManager::CreateLink(CGObjPC* pPC, BYTE byArea, BYTE bySlot, DWORD 
         return false;
     }
 
+    struct TempMessage
+    {
+        CMsg* msg;
+        ~TempMessage() { g_pBSNet->ReleaseMsg(msg); }
+    } guard = { pTemp };
     SItemLinkEntry entry;
-    entry.dwLinkId = 0;
+    entry.dwLinkId = pItem->GetSerial();
+    entry.bySlot = (BYTE)nServerSlot;
     entry.dwOwnerGameId = dwOwnerId;
     entry.dwRefItemId = pRec->m_pRefObj->ID;
     entry.dwCreatedTick = dwNow;
 
     {
-        CMsgStream stream;
-        stream.m_pBuffer = NULL;
-        new (&stream) CMsgStream(pTemp);
+        CMsgStream stream(pTemp);
         pItem->WriteToStream(&stream, 1);
         stream.Detach(pTemp);
     }
 
     const WORD wPayloadSize = pTemp->GetPayloadSize();
-    if ( wPayloadSize > 0 )
+    if ( wPayloadSize > 0 && wPayloadSize <= ItemLinkCommon::MaxSnapshotBytes )
     {
         entry.vecData.resize(wPayloadSize);
         pTemp->ReadBytes(&entry.vecData[0], wPayloadSize);
     }
-    extern IBSNet* g_pBSNet;
-    g_pBSNet->ReleaseMsg(pTemp);
+
 
     if ( entry.vecData.empty() )
     {
@@ -139,25 +151,51 @@ bool CItemLinkManager::CreateLink(CGObjPC* pPC, BYTE byArea, BYTE bySlot, DWORD 
     }
 
     PurgeExpired(dwNow);
+    if (m_mapLinks.erase(entry.dwLinkId))
+    {
+        std::deque<unsigned __int64>::iterator old =
+            std::find(m_fifoOrder.begin(), m_fifoOrder.end(), entry.dwLinkId);
+        if (old != m_fifoOrder.end())
+            m_fifoOrder.erase(old);
+    }
     while ( m_mapLinks.size() >= static_cast<size_t>(ItemLinkCommon::MaxCachedLinks) && !m_fifoOrder.empty() )
     {
         m_mapLinks.erase(m_fifoOrder.front());
         m_fifoOrder.pop_front();
     }
 
-    if ( m_dwNextLinkId == 0 )
-        m_dwNextLinkId = 1;
-    entry.dwLinkId = m_dwNextLinkId++;
-
     m_mapLinks[entry.dwLinkId] = entry;
     m_fifoOrder.push_back(entry.dwLinkId);
+    if (m_mapLastCreateTick.size() >= ItemLinkCommon::MaxCachedLinks)
+    {
+        std::map<DWORD, DWORD>::iterator rate = m_mapLastCreateTick.begin();
+        while (rate != m_mapLastCreateTick.end())
+        {
+            if (dwNow - rate->second >= ItemLinkCommon::CreateCooldownMs)
+                m_mapLastCreateTick.erase(rate++);
+            else
+                ++rate;
+        }
+    }
     m_mapLastCreateTick[dwOwnerId] = dwNow;
 
     outLinkId = entry.dwLinkId;
     return true;
 }
 
-void CItemLinkManager::WriteLinkInfo(DWORD dwLinkId, CMsg* pOut)
+bool CItemLinkManager::OwnsLink(CGObjPC* pc, unsigned __int64 serial, DWORD ref)
+{
+    PurgeExpired(GetTickCount());
+    std::map<unsigned __int64, SItemLinkEntry>::iterator it = m_mapLinks.find(serial);
+    if (!pc || it == m_mapLinks.end() || it->second.dwOwnerGameId != pc->GetGameID()
+        || it->second.dwRefItemId != ref)
+        return false;
+    CGItem* item = pc->GetInventoryItem(it->second.bySlot);
+    return item && item->GetRecord() && item->GetRecord()->m_pRefObj
+        && item->GetRecord()->m_pRefObj->ID == ref && (unsigned __int64)item->GetSerial() == serial;
+}
+
+void CItemLinkManager::WriteLinkInfo(unsigned __int64 dwLinkId, CMsg* pOut)
 {
     if ( !pOut )
         return;
@@ -165,7 +203,7 @@ void CItemLinkManager::WriteLinkInfo(DWORD dwLinkId, CMsg* pOut)
     const DWORD dwNow = GetTickCount();
     PurgeExpired(dwNow);
 
-    std::map<DWORD, SItemLinkEntry>::iterator it = m_mapLinks.find(dwLinkId);
+    std::map<unsigned __int64, SItemLinkEntry>::iterator it = m_mapLinks.find(dwLinkId);
     if ( !ItemLinkCommon::Enabled || it == m_mapLinks.end() ||
          dwNow - it->second.dwCreatedTick >= ItemLinkCommon::LinkTtlMs )
     {
@@ -173,14 +211,14 @@ void CItemLinkManager::WriteLinkInfo(DWORD dwLinkId, CMsg* pOut)
             m_mapLinks.erase(it);
         BYTE byFound = 0;
         pOut->WriteBytes(&byFound, 1);
-        pOut->WriteBytes(&dwLinkId, 4);
+        pOut->WriteBytes(&dwLinkId, sizeof(dwLinkId));
         return;
     }
 
     BYTE byFound = 1;
     WORD wSize = static_cast<WORD>(it->second.vecData.size());
     pOut->WriteBytes(&byFound, 1);
-    pOut->WriteBytes(&dwLinkId, 4);
+    pOut->WriteBytes(&dwLinkId, sizeof(dwLinkId));
     pOut->WriteBytes(&wSize, 2);
     if ( wSize > 0 )
         pOut->WriteBytes(&it->second.vecData[0], wSize);

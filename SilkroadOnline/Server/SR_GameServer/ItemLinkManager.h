@@ -10,7 +10,8 @@ class CMsg;
 
 struct SItemLinkEntry
 {
-    DWORD             dwLinkId;
+    unsigned __int64  dwLinkId;
+    BYTE              bySlot;
     DWORD             dwOwnerGameId;
     DWORD             dwRefItemId;
     DWORD             dwCreatedTick;
@@ -26,8 +27,9 @@ public:
     static CItemLinkManager& Instance();
 
     bool CreateLink(CGObjPC* pPC, BYTE byArea, BYTE bySlot, DWORD dwRefItemId,
-                    DWORD& outLinkId, BYTE& outFailReason);
-    void WriteLinkInfo(DWORD dwLinkId, CMsg* pOut);
+                    unsigned __int64& outLinkId, BYTE& outFailReason);
+    bool OwnsLink(CGObjPC* pc, unsigned __int64 serial, DWORD ref);
+    void WriteLinkInfo(unsigned __int64 dwLinkId, CMsg* pOut);
 
 private:
     CItemLinkManager();
@@ -36,8 +38,7 @@ private:
 
     void PurgeExpired(DWORD dwNow);
 
-    DWORD                                  m_dwNextLinkId;
-    std::map<DWORD, SItemLinkEntry>        m_mapLinks;
-    std::deque<DWORD>                      m_fifoOrder;
+    std::map<unsigned __int64, SItemLinkEntry>        m_mapLinks;
+    std::deque<unsigned __int64>                      m_fifoOrder;
     std::map<DWORD, DWORD>                 m_mapLastCreateTick;
 };

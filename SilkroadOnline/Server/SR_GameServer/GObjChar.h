@@ -310,7 +310,7 @@ public:
     virtual int OnTurnRequest(CMsg* pMsg);                  // 380
     virtual int OnMotionRequest(CMsg* pMsg);                // 381
     virtual int OnChatRequest(CMsg* pMsg);                  // 382 the chat request
-    int OnItemLinkCreateRequest(CMsg* pMsg);                // 0x7590 chat item link create
+    int OnItemLinkCreateRequest(CMsg* pMsg);                // 0x7505 chat item link create
     int OnItemLinkInfoRequest(CMsg* pMsg);                  // 0x7591 chat item link lookup
     virtual int OnSkillRequest(CMsg* pMsg);                 // 383
     virtual int OnEmotionRequest(CMsg* pMsg);               // 384

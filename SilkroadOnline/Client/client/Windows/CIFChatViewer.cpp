@@ -1,5 +1,7 @@
 #include "CIFChatViewer.h"
 #include "CSOItem.h"
+#include "Data/CItemData.h"
+#include "CControler.h"
 #include "CIFSlotWithHelp.h"
 #include "CIFHelperBubbleWindow.h"
 #include "SilkroadOnline/ItemLinkCommon.h"
@@ -153,134 +155,135 @@ namespace
     const DWORD COLOR_FILTER        = 0xFFFF0000;
     const DWORD COLOR_ECHO          = 0xFFFFFFFF;
 
+    using ItemLinkCommon::Serial;
     struct SPendingItemLink
     {
-        DWORD    dwLinkId;
+        Serial dwLinkId;
+        DWORD ref;
         LWString strDisplayName;
     };
-
     LVector<SPendingItemLink>::Type s_vecItemLinks;
-    LWString                        s_strAwaitingLinkName;
-
-    LWString MakeItemLinkToken(DWORD dwLinkId, const LWString& strDisplayName)
+    LWString s_strAwaitingLinkName;
+    DWORD s_pendingRef, s_pendingTime;
+    struct Snapshot
     {
-        wchar_t szHead[32];
-        swprintf_s(szHead, sizeof(szHead) / sizeof(szHead[0]), L"%c%u:",
-                   ItemLinkCommon::TokenDelimiterW, dwLinkId);
-        LWString strToken(szHead);
-        strToken += strDisplayName;
-        strToken += ItemLinkCommon::TokenDelimiterW;
-        return strToken;
-    }
-
-    void ApplyItemLinkTokens(LWString* pMessage)
-    {
-        if ( !pMessage || s_vecItemLinks.empty() )
-            return;
-        for ( size_t i = 0; i < s_vecItemLinks.size(); ++i )
-        {
-            const LWString strMarker = L"<" + s_vecItemLinks[i].strDisplayName + L">";
-            const size_t nPos = pMessage->find(strMarker);
-            if ( nPos != LWString::npos )
-            {
-                const LWString strToken = MakeItemLinkToken(s_vecItemLinks[i].dwLinkId,
-                                                            s_vecItemLinks[i].strDisplayName);
-                pMessage->replace(nPos, strMarker.size(), strToken);
-            }
-        }
-        s_vecItemLinks.clear();
-    }
-
-    struct SDisplayedItemLink
-    {
-        DWORD    dwLinkId;
-        LWString strMarker;   // "<ItemName>"
+        Serial id;
+        DWORD tick;
+        WORD size;
+        BYTE data[ItemLinkCommon::MaxSnapshotBytes];
     };
+    Snapshot s_snapshots[128];
+    unsigned s_nextSnapshot;
+    Serial s_requested;
 
-    LVector<SDisplayedItemLink>::Type s_vecDisplayedLinks;
-    const size_t                      MAX_DISPLAYED_LINKS = 256;
-    CSOItem                           s_linkTooltipItem;
-    CIFSlotWithHelp*                  s_pLinkTooltipSlot  = NULL;
-    const int                         CTRL_LINK_TOOLTIP_HOST = 0x7A20;
-
-    void RememberDisplayedItemLink(DWORD dwLinkId, const LWString& strDisplayName)
+    BYTE ApplyItemLinkTokens(LWString* text, Serial* ids)
     {
-        if ( dwLinkId == 0 || strDisplayName.empty() )
-            return;
-        const LWString strMarker = L"<" + strDisplayName + L">";
-        for ( size_t i = 0; i < s_vecDisplayedLinks.size(); ++i )
+        BYTE count = 0;
+        size_t start = 0;
+        while (count < ItemLinkCommon::MaxLinksPerMessage)
         {
-            if ( s_vecDisplayedLinks[i].strMarker == strMarker )
+            size_t best = LWString::npos, length = 0, index = 0;
+            for (size_t i = 0; i < s_vecItemLinks.size(); ++i)
             {
-                s_vecDisplayedLinks[i].dwLinkId = dwLinkId;
-                return;
-            }
-        }
-        if ( s_vecDisplayedLinks.size() >= MAX_DISPLAYED_LINKS )
-            s_vecDisplayedLinks.erase(s_vecDisplayedLinks.begin());
-        SDisplayedItemLink entry;
-        entry.dwLinkId = dwLinkId;
-        entry.strMarker.assign(strMarker.c_str());
-        s_vecDisplayedLinks.push_back(entry);
-    }
-
-    bool ParseItemLinkTokens(const wchar_t* pszText, LWString* pOutDisplay, DWORD* pOutFirstLinkId)
-    {
-        if ( pOutFirstLinkId )
-            *pOutFirstLinkId = 0;
-        if ( !pszText || !pOutDisplay )
-            return false;
-
-        pOutDisplay->clear();
-        bool bFound = false;
-        const wchar_t* p = pszText;
-        while ( *p )
-        {
-            if ( *p == ItemLinkCommon::TokenDelimiterW )
-            {
-                const wchar_t* pColon = wcschr(p + 1, L':');
-                const wchar_t* pEnd   = pColon ? wcschr(pColon + 1, ItemLinkCommon::TokenDelimiterW) : NULL;
-                if ( pColon && pEnd && pColon > p + 1 && pEnd > pColon + 1 )
+                LWString marker = L"<" + s_vecItemLinks[i].strDisplayName + L">";
+                size_t pos = text->find(marker, start);
+                if (pos < best)
                 {
-                    DWORD dwLinkId = 0;
-                    bool bValidId = true;
-                    for ( const wchar_t* q = p + 1; q < pColon; ++q )
-                    {
-                        if ( *q < L'0' || *q > L'9' )
-                        {
-                            bValidId = false;
-                            break;
-                        }
-                        dwLinkId = dwLinkId * 10 + static_cast<DWORD>(*q - L'0');
-                    }
-                    if ( bValidId && dwLinkId != 0 )
-                    {
-                        LWString strName;
-                        strName.assign(pColon + 1, static_cast<size_t>(pEnd - (pColon + 1)));
-                        RememberDisplayedItemLink(dwLinkId, strName);
-                        *pOutDisplay += L'<';
-                        *pOutDisplay += strName;
-                        *pOutDisplay += L'>';
-                        if ( pOutFirstLinkId && *pOutFirstLinkId == 0 )
-                            *pOutFirstLinkId = dwLinkId;
-                        bFound = true;
-                        p = pEnd + 1;
-                        continue;
-                    }
+                    best = pos;
+                    length = marker.size();
+                    index = i;
                 }
             }
-            pOutDisplay->push_back(*p);
-            ++p;
+            if (best == LWString::npos)
+                break;
+            const SPendingItemLink& item = s_vecItemLinks[index];
+            wchar_t token[40];
+            swprintf_s(token, 40, L"%c%I64u:%lu%c", ItemLinkCommon::TokenDelimiterW,
+                item.dwLinkId, item.ref, ItemLinkCommon::TokenDelimiterW);
+            ids[count++] = item.dwLinkId;
+            text->replace(best, length, token);
+            start = best + wcslen(token);
         }
-        return bFound;
+        return count;
     }
 
-    DWORD FindDisplayedItemLinkId(const LWString& strLine)
+    LVector<SPendingItemLink>::Type s_vecDisplayedLinks;
+    CSOItem s_linkTooltipItem;
+    CIFSlotWithHelp* s_pLinkTooltipSlot = NULL;
+    const int CTRL_LINK_TOOLTIP_HOST = 0x7A20;
+    DWORD s_labelIndex;
+
+    LWString LinkLabel(Serial id, DWORD ref, const LWString& name)
     {
-        for ( size_t i = s_vecDisplayedLinks.size(); i > 0; --i )
+        bool duplicate = false;
+        for (size_t i = 0; i < s_vecDisplayedLinks.size(); ++i)
         {
-            if ( strLine.find(s_vecDisplayedLinks[i - 1].strMarker) != LWString::npos )
-                return s_vecDisplayedLinks[i - 1].dwLinkId;
+            const SPendingItemLink& old = s_vecDisplayedLinks[i];
+            if (old.dwLinkId == id && old.ref == ref)
+                return old.strDisplayName;
+            if (old.strDisplayName == name)
+                duplicate = true;
+        }
+        SPendingItemLink entry;
+        entry.dwLinkId = id;
+        entry.ref = ref;
+        entry.strDisplayName = name;
+        if (duplicate)
+        {
+            wchar_t suffix[24];
+            swprintf_s(suffix, 24, L" #%lu", ++s_labelIndex);
+            entry.strDisplayName += suffix;
+        }
+        if (s_vecDisplayedLinks.size() >= 256)
+            s_vecDisplayedLinks.erase(s_vecDisplayedLinks.begin());
+        s_vecDisplayedLinks.push_back(entry);
+        return entry.strDisplayName;
+    }
+
+    bool ParseItemLinkTokens(const wchar_t* text, LWString* display)
+    {
+        using namespace ItemLinkCommon;
+        if (!text || !wcschr(text, TokenDelimiterW))
+            return false;
+        const wchar_t* end = text + wcslen(text);
+        int count = 0;
+        while (text < end)
+        {
+            if (*text != TokenDelimiterW)
+            {
+                display->push_back(*text++);
+                continue;
+            }
+            ++text;
+            Serial id, ref;
+            if (++count > MaxLinksPerMessage || !ReadNumber(text, end, L':', id) ||
+                !ReadNumber(text, end, TokenDelimiterW, ref) || ref > 0xFFFFFFFFui64)
+                return false;
+            CItemData* data = g_GlobalDataManager.FindItemDataOnDemand((DWORD)ref);
+            const SItemRecord* record = data ? data->GetRecord() : NULL;
+            if (!record)
+                return false;
+            const LWString name = *g_TextStringManager.GetText(record->strNameStrID);
+            *display += L"<" + LinkLabel(id, (DWORD)ref, name) + L">";
+        }
+        return count > 0;
+    }
+
+    Serial FindDisplayedItemLinkId(const LWString& line, CGFontTexture* font, int x)
+    {
+        for (size_t i = s_vecDisplayedLinks.size(); i > 0; --i)
+        {
+            const SPendingItemLink& entry = s_vecDisplayedLinks[i - 1];
+            LWString marker = L"<" + entry.strDisplayName + L">";
+            for (size_t pos = line.find(marker); pos != LWString::npos;
+                 pos = line.find(marker, pos + marker.size()))
+            {
+                CGFontTexture::SExtent16 left, right;
+                font->MeasureText(&left, (int)pos);
+                font->MeasureText(&right, (int)(pos + marker.size()));
+                if (x >= left.cx && x < right.cx)
+                    return entry.dwLinkId;
+            }
         }
         return 0;
     }
@@ -709,7 +712,7 @@ void CIFChatViewer::OnChatLineClicked(const int* /*pInfo*/, const void* /*pArgum
     if ( !pBoard )
         return;
     SIFListItem* pSelected = pBoard->GetSelectedItem();
-    if ( !pSelected )
+    if ( !pSelected || !pSelected->pFont )
         return;
     LWString strLine;
     pSelected->pFont->GetText(&strLine);
@@ -718,9 +721,26 @@ void CIFChatViewer::OnChatLineClicked(const int* /*pInfo*/, const void* /*pArgum
 
     if ( CUIWindowSwitch::Instance().bItemLinking )
     {
-        const DWORD dwLinkId = FindDisplayedItemLinkId(strLine);
-        if ( dwLinkId != 0 && BeginNetRequest(ItemLinkCommon::OpcodeInfoReq, FALSE) )
+        if (!g_pControler)
+            return;
+        POINT origin;
+        pBoard->GetPosition(&origin);
+        const Serial dwLinkId = FindDisplayedItemLinkId(strLine, pSelected->pFont,
+                                                        g_pControler->m_nMouseX - origin.x);
+        if (dwLinkId)
         {
+            s_requested = dwLinkId;
+            for (int i = 0; i < 128; ++i)
+            {
+                const Snapshot& s = s_snapshots[i];
+                if (s.id == dwLinkId && GetTickCount() - s.tick < ItemLinkCommon::LinkTtlMs)
+                {
+                    DisplayItemLink(s.id, s.data, s.size);
+                    return;
+                }
+            }
+            if (!BeginNetRequest(ItemLinkCommon::OpcodeInfoReq, FALSE))
+                return;
             CMsgStreamBuffer msg(ItemLinkCommon::OpcodeInfoReq);
             msg.BeginWrite();
             msg << dwLinkId;
@@ -890,10 +910,8 @@ int CIFChatViewer::OnKeyDownSubmitChat(int nKey, int /*nParam2*/, int /*nParam3*
         chat.byChatType = m_byChatMode;
         chat.strReceiver.assign(whisper.strName, 0, LWString::npos);
         chat.strMessage.assign(whisper.strMessage, 0, LWString::npos);
-        if ( CUIWindowSwitch::Instance().bItemLinking )
-            ApplyItemLinkTokens(&chat.strMessage);
-        else
-            s_vecItemLinks.clear();
+        Serial ids[ItemLinkCommon::MaxLinksPerMessage];
+        BYTE count = CUIWindowSwitch::Instance().bItemLinking ? ApplyItemLinkTokens(&chat.strMessage, ids) : 0;
         // The union chat starts with "-<guild name>): ".
         if ( m_byChatMode == CHAT_UNION && g_pLocalPlayer && g_charDependentData.HasAllianceGuilds() )
         {
@@ -903,14 +921,32 @@ int CIFChatViewer::OnKeyDownSubmitChat(int nKey, int /*nParam2*/, int /*nParam3*
             strPrefix = szPrefix;
             chat.strMessage.assign(strPrefix + chat.strMessage, 0, LWString::npos);
         }
-        g_pCGInterface->QueueChatMessage(&chat);
-        if ( BeginNetRequest(OP_CHAT, FALSE) )
+        LString strNarrowText;
+        WideToMulti(chat.strMessage.c_str(), &strNarrowText);
+        if (count && m_byChatMode == CHAT_GLOBAL)
         {
-            CMsgStreamBuffer msg(OP_CHAT);
+            g_pCGInterface->ShowSystemMessageByType(SYSMSG_TYPE_CHAT, L"Global sohbette item link kullanilamaz.");
+            return 1;
+        }
+        if (count && strNarrowText.size() > ItemLinkCommon::MaxChatBytes)
+        {
+            g_pCGInterface->ShowSystemMessageByType(SYSMSG_TYPE_CHAT, L"Item link mesaji cok uzun.");
+            return 1;
+        }
+        const WORD opcode = count ? ItemLinkCommon::OpcodeChatReq : OP_CHAT;
+        if ( BeginNetRequest(opcode, FALSE) )
+        {
+            s_vecItemLinks.clear();
+            g_pCGInterface->QueueChatMessage(&chat);
+            CMsgStreamBuffer msg(opcode);
             msg.BeginWrite();
+            if (count)
+            {
+                msg << count;
+                for (int i = 0; i < count; ++i)
+                    msg << ids[i];
+            }
             msg << chat.byChatType << chat.bySequence;
-            LString strNarrowText;
-            WideToMulti(chat.strMessage.c_str(), &strNarrowText);
             switch ( chat.byChatType )
             {
             case CHAT_ALL:
@@ -1512,10 +1548,8 @@ void CIFChatViewer::AppendChatMessage(int nType, DWORD dwColor, const wchar_t* p
     }
 
     LWString strDisplayText;
-    DWORD dwFirstLinkId = 0;
-    const bool bHasItemLink = CUIWindowSwitch::Instance().bItemLinking &&
-                              ParseItemLinkTokens(pszText, &strDisplayText, &dwFirstLinkId);
-    const wchar_t* pszRenderText = bHasItemLink ? strDisplayText.c_str() : pszText;
+    const bool bHasItemLink = FormatItemLinkText(pszText, &strDisplayText);
+    const wchar_t* pszRenderText = strDisplayText.empty() ? pszText : strDisplayText.c_str();
     const DWORD dwRenderColor = bHasItemLink ? ItemLinkCommon::LinkTextColor : dwColor;
 
     if ( m_apBoards[0] )
@@ -1553,34 +1587,57 @@ void CIFChatViewer::RememberWhisperTarget(const LWString* pName)
     UpdateWhisperTarget(pName);
 }
 
-void CIFChatViewer::BeginPendingItemLink(const LWString& strDisplayName)
+// Both the chat board and the overhead label must hide the transport fields.
+bool CIFChatViewer::FormatItemLinkText(const wchar_t* text, LWString* display)
 {
-    if ( !CUIWindowSwitch::Instance().bItemLinking || strDisplayName.empty() )
-        return;
-    if ( s_vecItemLinks.size() >= static_cast<size_t>(ItemLinkCommon::MaxLinksPerMessage) )
-        return;
-    s_strAwaitingLinkName.assign(strDisplayName.c_str());
-    if ( s_strAwaitingLinkName.size() > static_cast<size_t>(ItemLinkCommon::MaxDisplayNameLen) )
-        s_strAwaitingLinkName.erase(ItemLinkCommon::MaxDisplayNameLen);
+    if (!display)
+        return false;
+    display->clear();
+    if (!text || !wcschr(text, ItemLinkCommon::TokenDelimiterW))
+        return false;
+    if (CUIWindowSwitch::Instance().bItemLinking && ParseItemLinkTokens(text, display))
+        return true;
+
+    display->clear();
+    while (*text)
+    {
+        if (*text != ItemLinkCommon::TokenDelimiterW)
+        {
+            display->push_back(*text++);
+            continue;
+        }
+        *display += L"<Item>";
+        const wchar_t* end = wcschr(text + 1, ItemLinkCommon::TokenDelimiterW);
+        if (!end)
+            break;
+        text = end + 1;
+    }
+    return false;
 }
 
-void CIFChatViewer::CompletePendingItemLink(DWORD dwLinkId)
+bool CIFChatViewer::BeginPendingItemLink(const LWString& name, DWORD ref)
 {
-    if ( !CUIWindowSwitch::Instance().bItemLinking || dwLinkId == 0 || s_strAwaitingLinkName.empty() )
-    {
-        s_strAwaitingLinkName.clear();
-        return;
-    }
-    if ( s_vecItemLinks.size() >= static_cast<size_t>(ItemLinkCommon::MaxLinksPerMessage) )
-    {
-        s_strAwaitingLinkName.clear();
-        return;
-    }
+    if (!CUIWindowSwitch::Instance().bItemLinking || name.empty() || !ref ||
+        (!s_strAwaitingLinkName.empty() && GetTickCount() - s_pendingTime < 5000))
+        return false;
+    s_strAwaitingLinkName = name;
+    s_pendingRef = ref;
+    s_pendingTime = GetTickCount();
+    return true;
+}
 
+void CIFChatViewer::CompletePendingItemLink(Serial dwLinkId)
+{
+    if (!CUIWindowSwitch::Instance().bItemLinking || !dwLinkId || s_strAwaitingLinkName.empty() ||
+        !g_pCGInterface || !g_pCGInterface->GetChatViewer())
+    {
+        CancelPendingItemLink();
+        return;
+    }
     SPendingItemLink entry;
     entry.dwLinkId = dwLinkId;
-    entry.strDisplayName.assign(s_strAwaitingLinkName.c_str());
-    s_vecItemLinks.push_back(entry);
+    entry.ref = s_pendingRef;
+    entry.strDisplayName = LinkLabel(dwLinkId, entry.ref, s_strAwaitingLinkName);
     s_strAwaitingLinkName.clear();
 
     if ( g_pCGInterface && g_pCGInterface->GetChatViewer() )
@@ -1591,12 +1648,21 @@ void CIFChatViewer::CompletePendingItemLink(DWORD dwLinkId)
             LWString strCur;
             if ( const wchar_t* pszCur = pChat->m_pInputEdit->GetText() )
                 strCur.assign(pszCur);
+            for (size_t i = s_vecItemLinks.size(); i > 0; --i)
+            {
+                if (strCur.find(L"<" + s_vecItemLinks[i - 1].strDisplayName + L">") == LWString::npos)
+                    s_vecItemLinks.erase(s_vecItemLinks.begin() + i - 1);
+            }
+            if (s_vecItemLinks.size() >= ItemLinkCommon::MaxLinksPerMessage)
+                return;
+            s_vecItemLinks.push_back(entry);
             if ( !strCur.empty() && strCur[strCur.size() - 1] != L' ' )
                 strCur += L' ';
             strCur += L'<';
             strCur += entry.strDisplayName;
             strCur += L"> ";
             pChat->m_pInputEdit->SetText(strCur.c_str());
+            pChat->FocusInput();
         }
     }
 }
@@ -1611,12 +1677,59 @@ void CIFChatViewer::ClearPendingItemLinks()
     s_strAwaitingLinkName.clear();
     s_vecItemLinks.clear();
     s_vecDisplayedLinks.clear();
+    ZeroMemory(s_snapshots, sizeof(s_snapshots));
+    s_requested = 0;
     s_linkTooltipItem.m_bValid = 0;
     if ( s_pLinkTooltipSlot )
     {
         CGWnd::DestroyWnd(s_pLinkTooltipSlot);
         s_pLinkTooltipSlot = NULL;
     }
+}
+
+void CIFChatViewer::CacheItemLink(Serial id, const BYTE* data, WORD size)
+{
+    if (!id || !data || !size || size > ItemLinkCommon::MaxSnapshotBytes)
+        return;
+    Snapshot* dest = NULL;
+    for (int i = 0; i < 128; ++i)
+        if (s_snapshots[i].id == id)
+            dest = &s_snapshots[i];
+    if (!dest)
+        dest = &s_snapshots[s_nextSnapshot++ % 128];
+    dest->id = id;
+    dest->tick = GetTickCount();
+    dest->size = size;
+    memcpy(dest->data, data, size);
+}
+
+void CIFChatViewer::DisplayItemLink(Serial id, const BYTE* data, WORD size)
+{
+    if (s_requested != id || !id || !data || size < 8 || size > ItemLinkCommon::MaxSnapshotBytes)
+        return;
+    s_requested = 0;
+    CMsgStreamBuffer stream(ItemLinkCommon::OpcodeInfoAck, data, size, 1);
+    CSOItem item;
+    try
+    {
+        item.Read(&stream, 1);
+    }
+    catch (ItemLinkCommon::Opcode)
+    {
+        stream.SkipRemaining();
+        return;
+    }
+    if (stream.m_nRead != stream.m_nWritten || !item.IsValid() || !item.GetRefObjData())
+    {
+        stream.SkipRemaining();
+        return;
+    }
+    for (size_t i = 0; i < s_vecDisplayedLinks.size(); ++i)
+        if (s_vecDisplayedLinks[i].dwLinkId == id && s_vecDisplayedLinks[i].ref == item.GetRefItemId())
+        {
+            ShowItemLinkTooltip(&item);
+            return;
+        }
 }
 
 void CIFChatViewer::ShowItemLinkTooltip(const CSOItem* pItem)
