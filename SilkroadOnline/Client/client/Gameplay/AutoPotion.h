@@ -14,6 +14,7 @@
 #include <windows.h>
 
 #include "AutoPotionConfig.h"
+#include "../../../../Common/SroMacro.h"
 
 enum
 {
@@ -36,6 +37,9 @@ struct SPetPotionSettings
     DWORD item[PET_OPTION_COUNT];
 };
 
+enum { MACRO_VIGOR=AUTO_POTION_COUNT };
+SroMacro::Vigor GetMacroVigor();
+void SetMacroVigor(const SroMacro::Vigor& value);
 class CAutoPotion;
 class CSOItem;
 

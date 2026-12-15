@@ -97,7 +97,7 @@ DWORD FindNearestItemId()
     return FindHuntItem(0, g_pLocalPlayer->m_vWorldPos, 0, 0);
 }
 
-DWORD FindHuntItem(WORD region, const D3DXVECTOR3& center, float radius, DWORD skipId, const HuntPolygon* area)
+DWORD FindHuntItem(WORD region, const D3DXVECTOR3& center, float radius, DWORD skipId, const HuntPolygon* area,float pickupRange)
 {
     const D3DXVECTOR3 vPlayer = g_pLocalPlayer->m_vWorldPos;
     const PetFilter::Settings* filter=radius>0 ? PetFilter::Active() : NULL;
@@ -130,7 +130,7 @@ DWORD FindHuntItem(WORD region, const D3DXVECTOR3& center, float radius, DWORD s
         }
         const D3DXVECTOR3 vDelta = pItem->m_vWorldPos - vPlayer;
         const float fDistance = (float)sqrt(vDelta.y * vDelta.y + vDelta.x * vDelta.x + vDelta.z * vDelta.z);
-        if (!(fDistance<PICKUP_SEARCH_RANGE) || !pItem->m_dwGID) continue;
+        if (!(fDistance<PICKUP_SEARCH_RANGE && fDistance<pickupRange) || !pItem->m_dwGID) continue;
         const int rank=filter ? PetFilter::Evaluate(*filter,PetFilter::CHARACTER,pItem,
             D3DXVec3LengthSq(&vDelta)) : 0;
         if (rank>=0 && (rank<bestRank || (rank==bestRank && fNearest>fDistance)))

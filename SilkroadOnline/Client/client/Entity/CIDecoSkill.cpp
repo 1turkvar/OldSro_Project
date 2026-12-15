@@ -1,5 +1,6 @@
 #include "NavMesh_new/RegionManagerBody.h"      // g_pRegionManager (0x0111A02C): ResolveMove (winsock2.h first)
 #include "CIDecoSkill.h"
+#include "CNIFMacroWnd.h"
 #include "SGWndRuntimeClass.h"
 #include <new>                                  // placement new
 #include <math.h>                               // sqrt / atan
@@ -844,6 +845,10 @@ void CIDecoSkill::ReadSkillResults(CMsgStreamBuffer* pMsg, int /*nSkillId*/, int
                 result.dwSkillId = m_nSkillId;
                 result.Read(pMsg);
                 result.dwTargetGID = dwVictimGID;
+                if (m_pCaster && g_pLocalPlayer && dwVictimGID==g_pLocalPlayer->m_dwGID &&
+                    result.nDamage>0 && result.byType!=SSkillResult::TYPE_NO_DAMAGE &&
+                    result.byType!=SSkillResult::TYPE_BLOCK)
+                    CNIFMacroWnd::NoteHuntHit(m_pCaster,dwVictimGID);
                 if (result.byKilled)
                 {
                     CICharactor* pVictim = static_cast<CICharactor*>(CIGIDObject::GetGidObject(dwVictimGID));

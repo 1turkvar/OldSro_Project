@@ -4,6 +4,8 @@
 #include "AutoPotion.h"
 #include "HuntNavigation.h"
 #include "HuntAreaLibrary.h"
+#include "HuntRules.h"
+class CICharactor;
 #include "../../../../Common/SroMacro.h"
 class CMsgStreamBuffer;
 
@@ -45,7 +47,11 @@ public:
     void RefreshFilterSwitch();
     void OnSavePage();
     void OnHuntMapAction();
+    void OnRuleAction();
+    static void NoteHuntHit(CICharactor* caster,DWORD victim);
     void OnAreaAction();
+    void OnTrip();
+    void OnSession();
     void MarkHuntPoint(WORD region,float x,float z);
     void UpdateHuntMap();
     void OnCancelPage();
@@ -69,7 +75,7 @@ private:
     bool ContainsWindow(const CGWnd* window) const;
     void SelectPage(int nPage);
     DWORD GetAttackSkill(int nShortcut) const;
-    bool TryNextSkill(int order);
+    bool TryNextSkill(int order,int group=-1);
     bool IsModeRunning(int page) const;
     bool HasSkillsForMode(int order) const;
     void StopMode(int page, const wchar_t* status);
@@ -94,7 +100,8 @@ private:
     void SetMacroStatus(int page, const wchar_t* text, bool notify = false);
     void RefreshMenuIcons();
     void RefreshPotionIcons();
-    DWORD m_characterItems[AUTO_POTION_COUNT];
+    DWORD m_characterItems[AUTO_POTION_COUNT+1];
+    bool m_vigorPage;
     DWORD m_petItems[PET_OPTION_COUNT];
     void LoadPotionRows();
     void RefreshPotionPage();
@@ -135,6 +142,23 @@ private:
     DWORD m_deathTime;
     DWORD m_repairTime;
     DWORD m_huntStartTime;
+    struct Session
+    {
+        DWORD duration,selections,attacks,misses,routes,pickups,searchMs,walkMs,stamp;
+        int state;
+    } m_session;
+    bool m_sessionPage;
+    void AccountTime(int state);
+    void RefreshSession();
+    bool m_travel;
+    DWORD m_tripOwner,m_tripAt;
+    NavPlace m_tripGoal;
+    HuntPolygon m_tripArea;
+    CHuntNavigation m_tripNavigation;
+    void EndTrip(const wchar_t* reason);
+    void TickTrip();
+    bool ReadAreaDraft(NamedHuntArea& area);
+    void PreviewArea(const NamedHuntArea& area,const HuntPolygon& shape);
     DWORD m_huntSwitchTime;
     bool CanSwitchHunt();
     void RequestStop(int page);
@@ -169,11 +193,27 @@ private:
     struct HuntPoint { WORD region; float x,z; };
     struct HuntPreferences
     {
-        int filter, search, chase;
+        int filter, search, chase, pickup;
+        HuntRules rules;
         HuntPoint point;
         HuntPolygon polygon;
         bool usePolygon;
     };
+    HuntRules m_ruleDraft;
+    HuntHits m_hits;
+    int m_classCursor[HuntRules::CLASSES];
+    bool m_targetPage;
+    int m_editClass;
+    DWORD m_editOrder[ORDER_SIZE];
+    enum { NEAR_LIMIT=64 };
+    DWORD m_nearIds[NEAR_LIMIT];
+    int m_ruleSlots[HuntRules::LIMIT];
+    unsigned m_nearCount,m_ruleCount;
+    bool CreateRules(int x,int y);
+    void UpdateRules(bool nearby);
+    void ReadRules(HuntRules& rules);
+    DWORD* EditOrder();
+    bool UnderAttack() const;
     HuntPolygon m_draftPolygon;
     bool m_usePolygon;
     void RefreshMapMode();
@@ -203,6 +243,10 @@ private:
     D3DXVECTOR3 m_vHuntingCenter;
     NavPlace m_huntCenterPlace;
     CHuntNavigation m_huntNavigation;
+    wchar_t m_huntHistory[3][128];
+    DWORD m_historyAt[3];
+    unsigned m_outside, m_filtered, m_skippedCount;
+    void ShowSearchStatus();
     DWORD m_huntSelection;
     float m_fHuntingRange;
     bool m_bReady;

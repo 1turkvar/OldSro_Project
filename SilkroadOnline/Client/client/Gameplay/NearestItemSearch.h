@@ -9,5 +9,5 @@ DWORD FindNearestItemId();
 
 struct HuntPolygon;
 struct D3DXVECTOR3;
-DWORD FindHuntItem(WORD region, const D3DXVECTOR3& center, float radius, DWORD skipId, const HuntPolygon* area=NULL);
+DWORD FindHuntItem(WORD region, const D3DXVECTOR3& center, float radius, DWORD skipId, const HuntPolygon* area=NULL,float pickupRange=50.0f);
 bool RequestGroundPickup(DWORD id);

@@ -251,7 +251,59 @@ CHuntNavigation::CHuntNavigation()
 {
     ZeroMemory(m_skipped, sizeof(m_skipped));
     m_polygon.Clear();
+    m_nextFailed=0;
+    m_patrolState=WAIT_SCAN;
+    ZeroMemory(m_failed,sizeof(m_failed));
+    ZeroMemory(m_visits,sizeof(m_visits));
     ZeroMemory(&m_goal, sizeof(m_goal));
+}
+
+// Remember a short approach corridor, never a permanent obstacle or a mesh pointer.
+int CHuntNavigation::DirectionIndex(const NavPlace& from,const NavPlace& to,DWORD now) const
+{
+    const float length=DistanceXZ(from,to);
+    if (length<=ARRIVAL_DISTANCE || from.wRegionID!=to.wRegionID) return -1;
+    for (unsigned i=0;i<_countof(m_failed);++i)
+    {
+        const FailedDirection& f=m_failed[i];
+        const float x=from.x-f.x,z=from.z-f.z;
+        if (f.failures && f.region==from.wRegionID && now-f.at<10000 &&
+            x*x+z*z<=GRID_STEP*GRID_STEP &&
+            (to.x-from.x)*f.dx+(to.z-from.z)*f.dz>=0.90f*length)
+            return i;
+    }
+    return -1;
+}
+
+bool CHuntNavigation::IsDiscouraged(const NavPlace& from,const NavPlace& to,DWORD now) const
+{
+    const int i=DirectionIndex(from,to,now);
+    return i>=0 && m_failed[i].failures>=2;
+}
+
+void CHuntNavigation::RecordStall(const NavPlace& from,const NavPlace& to,DWORD now)
+{
+    const float length=DistanceXZ(from,to);
+    if (length<=ARRIVAL_DISTANCE || from.wRegionID!=to.wRegionID) return;
+    int i=DirectionIndex(from,to,now);
+    if (i<0)
+    {
+        i=m_nextFailed;
+        m_nextFailed=(m_nextFailed+1)%_countof(m_failed);
+        m_failed[i].failures=0;
+    }
+    FailedDirection& f=m_failed[i];
+    f.region=from.wRegionID;
+    f.x=from.x; f.z=from.z;
+    f.dx=(to.x-from.x)/length; f.dz=(to.z-from.z)/length;
+    f.at=now;
+    ++f.failures;
+}
+
+void CHuntNavigation::ClearStall(const NavPlace& from,const NavPlace& to,DWORD now)
+{
+    const int i=DirectionIndex(from,to,now);
+    if (i>=0) m_failed[i].failures=0;
 }
 
 bool CHuntNavigation::OwnsWaypoint() const
@@ -271,6 +323,7 @@ bool CHuntNavigation::SendWaypoint(const NavPlace& player, const NavPlace& desti
         !m_polygon.Allows(player.x,player.z,int(destination.x),int(destination.z)) ||
         !g_pCGInterface->GetMovementController()->TryMoveToHuntWaypoint(destination))
         return false;
+    m_legStart=player;
     m_destination = destination;
     m_bestDistance = DistanceXZ(player, destination);
     m_progressAt = now;
@@ -283,6 +336,7 @@ bool CHuntNavigation::HasWaypointProgress(const NavPlace& player, DWORD now)
     const float distance = DistanceXZ(player, m_destination);
     if (distance < m_bestDistance - MIN_PROGRESS)
     {
+        ClearStall(m_legStart,m_destination,now);
         m_bestDistance = distance;
         m_progressAt = now;
     }
@@ -310,7 +364,10 @@ void CHuntNavigation::Reset()
     m_waitAt = GetTickCount() - 750;
     ZeroMemory(m_skipped, sizeof(m_skipped));
     m_nextSkip = 0;
-    m_patrolStep = 0;
+    m_patrolStep = m_nextFailed = 0;
+    m_patrolState=WAIT_SCAN;
+    ZeroMemory(m_failed,sizeof(m_failed));
+    ZeroMemory(m_visits,sizeof(m_visits));
 }
 
 void CHuntNavigation::CancelPatrol()
@@ -328,6 +385,7 @@ void CHuntNavigation::CancelPursuit()
 void CHuntNavigation::Pause()
 {
     m_progressAt = GetTickCount();
+    if (m_attackPending) m_attackAt=m_progressAt;
     if (!m_route.empty() && !m_sent)
         m_waitAt = m_progressAt;
 }
@@ -369,13 +427,14 @@ bool CHuntNavigation::Patrol(const NavPlace& center, float radius, bool compact)
     const SCharacterRecord* record = g_pLocalPlayer->m_pCharRecord;
     const float clearance = record ? (float)record->dwBCRadius : 0.0f;
     const float diagonal = 0.70710678f;
-    // Sweep clockwise around the center and then revisit the center.
+    // Break ties in sweep order. Keep following a selected point across short steps.
     const float directions[][2] = { {1,0}, {diagonal,diagonal}, {0,1}, {-diagonal,diagonal},
                                    {-1,0}, {-diagonal,-diagonal}, {0,-1}, {diagonal,-diagonal}, {0,0} };
     const unsigned pointCount = m_polygon.count ? m_polygon.count : _countof(directions);
 
     if (!m_patrolling)
     {
+        m_patrolState=WAIT_SCAN;
         Cancel();
         m_owner = g_pLocalPlayer->m_dwGID;
         m_patrolling = true;
@@ -387,14 +446,22 @@ bool CHuntNavigation::Patrol(const NavPlace& center, float radius, bool compact)
         {
             m_sent = false;
             m_patrolStarted = now;
+            m_patrolState=OTHER_MOVE;
             return false;
         }
         if (DistanceXZ(player, m_destination) <= ARRIVAL_DISTANCE && SameSurface(player, m_destination))
+        {
             m_sent = false;
+            ClearStall(m_legStart,m_destination,now);
+            m_patrolState=WAIT_SCAN;
+        }
         else if (HasWaypointProgress(player, now))
             return true;
         else
         {
+            RecordStall(player,m_destination,now);
+            ++m_visits[m_patrolStep];
+            m_patrolState=STALLED;
             const unsigned nextPoint = (m_patrolStep + 1) % pointCount;
             Cancel();
             m_patrolStep = nextPoint;
@@ -403,22 +470,42 @@ bool CHuntNavigation::Patrol(const NavPlace& center, float radius, bool compact)
     }
 
     if (g_pLocalPlayer->m_movement.bMoving || g_pLocalPlayer->m_movement.bAdvancing ||
-        player.wRegionID != center.wRegionID ||
-        now - m_patrolStarted < PATROL_WAIT || now - m_patrolLastProbe < PATROL_WAIT)
+        player.wRegionID != center.wRegionID)
+    {
+        m_patrolState=OTHER_MOVE;
+        return false;
+    }
+    if (now - m_patrolStarted < PATROL_WAIT || now - m_patrolLastProbe < PATROL_WAIT)
         return false;
 
     m_patrolLastProbe = now;
     if (!player.dw00 && (!g_pRegionManager || !g_pRegionManager->ResolveCell(&player, NULL) ||
                          player.wRegionID != center.wRegionID))
+    {
+        m_patrolState=MISSING_CELL;
         return false;
+    }
 
+    m_patrolState=NO_STEP;
     const float sweep = radius * (compact ? 0.35f : PATROL_RADIUS_SHARE);
+    bool tried[HuntPolygon::MAX_CORNERS]={false};
+    const unsigned start=m_patrolStep;
+    NavPlace fallback;
+    unsigned deferred=pointCount;
     for (unsigned i=0; i<pointCount; ++i)
     {
+        unsigned best=pointCount;
+        for (unsigned j=0;j<pointCount;++j)
+        {
+            const unsigned k=(start+j)%pointCount;
+            if (!tried[k] && (best==pointCount || m_visits[k]<m_visits[best])) best=k;
+        }
+        m_patrolStep=best;
+        tried[best]=true;
         NavPlace goal = center;
         if (m_polygon.count)
         {
-            // Aim toward each corner in order. Shorten an obstructed leg below.
+            // Keep the patrol point inside reach even near a concavity.
             const HuntPolygon::Point& corner=m_polygon.points[m_patrolStep];
             const float share=compact ? 0.35f : PATROL_RADIUS_SHARE;
             goal.x=center.x+(corner.x-center.x)*share;
@@ -436,6 +523,11 @@ bool CHuntNavigation::Patrol(const NavPlace& center, float radius, bool compact)
             goal.z += directions[m_patrolStep][1] * sweep;
         }
         const float distance = DistanceXZ(player, goal);
+        if (distance<=ARRIVAL_DISTANCE)
+        {
+            ++m_visits[best];
+            continue;
+        }
         const float firstLeg = distance < MAX_WAYPOINT_DISTANCE ? distance : MAX_WAYPOINT_DISTANCE;
         // Validate the next command, even when the far end of this direction is blocked.
         for (float length=firstLeg; length>ARRIVAL_DISTANCE; length*=0.5f)
@@ -450,15 +542,84 @@ bool CHuntNavigation::Patrol(const NavPlace& center, float radius, bool compact)
                 (m_polygon.count ? InsideLeg(m_polygon,player,waypoint) : DistanceXZ(waypoint,center)<=radius) &&
                 ResolveSegment(player, waypoint, clearance, resolved) == CLEAR)
             {
+                if (IsDiscouraged(player,resolved,now))
+                {
+                    if (deferred==pointCount) { fallback=resolved; deferred=best; }
+                    break;
+                }
                 if (SendWaypoint(player, resolved, now))
+                {
+                    m_patrolState=PATROL_MOVING;
                     return true;
+                }
             }
             if (length <= MIN_PATROL_LEG)
                 break;
         }
-        m_patrolStep = (m_patrolStep + 1) % pointCount;
     }
+    if (deferred<pointCount && SendWaypoint(player,fallback,now))
+    {
+        m_patrolStep=deferred;
+        m_patrolState=PATROL_MOVING;
+        return true;
+    }
+    m_patrolStep=(start+1)%pointCount;
     return false;
+}
+
+// Manual travel is outside combat. Only verified, same-region segments may be sent.
+CHuntNavigation::Result CHuntNavigation::WalkTo(const NavPlace& goal)
+{
+    const DWORD now=GetTickCount();
+    NavPlace player=g_pLocalPlayer->GetCurrentPlace();
+    if (player.wRegionID!=goal.wRegionID || !goal.dw00) return NO_MESH;
+    if (!player.dw00 && (!g_pRegionManager || !g_pRegionManager->ResolveCell(&player,NULL) ||
+        player.wRegionID!=goal.wRegionID)) return NO_MESH;
+    if (m_sent && !OwnsWaypoint()) return INTERRUPTED;
+    if (DistanceXZ(player,goal)<=ARRIVAL_DISTANCE && SameSurface(player,goal)) return ARRIVED;
+    if (m_sent)
+    {
+        if (DistanceXZ(player,m_destination)<=ARRIVAL_DISTANCE && SameSurface(player,m_destination))
+            m_sent=false;
+        else if (HasWaypointProgress(player,now)) return WALKING;
+        else
+        {
+            RecordStall(player,m_destination,now);
+            const unsigned retries=m_replans+1;
+            Cancel();
+            if (retries>MAX_REPLANS) return NO_ROUTE;
+            m_replans=retries;
+            return WALKING;
+        }
+    }
+    else if (g_pLocalPlayer->m_movement.bMoving || g_pLocalPlayer->m_movement.bAdvancing)
+        return INTERRUPTED;
+
+    m_owner=g_pLocalPlayer->m_dwGID;
+    const SCharacterRecord* record=g_pLocalPlayer->m_pCharRecord;
+    const float width=record ? (float)record->dwBCRadius : 0.0f;
+    const float distance=DistanceXZ(player,goal);
+    if (distance<=ARRIVAL_DISTANCE) return NO_ROUTE;
+    const float scale=distance>MAX_WAYPOINT_DISTANCE ? MAX_WAYPOINT_DISTANCE/distance : 1.0f;
+    NavPlace step=player, resolved;
+    step.x=(float)(int)(player.x+(goal.x-player.x)*scale);
+    step.z=(float)(int)(player.z+(goal.z-player.z)*scale);
+    if (!IsDiscouraged(player,step,now) && ResolveSegment(player,step,width,resolved)==CLEAR &&
+        (scale<1.0f || SameSurface(resolved,goal)))
+        return SendWaypoint(player,resolved,now) ? WALKING : INTERRUPTED;
+
+    m_route.clear();
+    const Result plan=PlanRoute(player,goal,player,2800.0f,width,m_polygon,m_route);
+    if (plan!=WALKING) return plan;
+    for (unsigned i=0;i<m_route.size();++i)
+    {
+        const NavPlace& p=m_route[i];
+        if (p.wRegionID!=player.wRegionID || p.x<0 || p.z<0 || p.x>=1920 || p.z>=1920 ||
+            DistanceXZ(player,p)>MAX_WAYPOINT_DISTANCE || IsDiscouraged(player,p,now) ||
+            CheckApproach(player,p,width)!=CLEAR) continue;
+        return SendWaypoint(player,p,now) ? WALKING : INTERRUPTED;
+    }
+    return NO_ROUTE;
 }
 
 void CHuntNavigation::NoteAttack(const CICMonster& target)
@@ -567,6 +728,7 @@ CHuntNavigation::Result CHuntNavigation::Approach(const CICMonster& target, cons
         if (DistanceXZ(player, m_destination) <= ARRIVAL_DISTANCE && SameSurface(player, m_destination))
         {
             m_sent = false;
+            ClearStall(m_legStart,m_destination,now);
             if (sidestep)
                 m_attackPending = false;
             else
@@ -577,6 +739,7 @@ CHuntNavigation::Result CHuntNavigation::Approach(const CICMonster& target, cons
         {
             if (HasWaypointProgress(player, now))
                 return WALKING;
+            RecordStall(player,m_destination,now);
             if (sidestep)
             {
                 m_sent = false;
@@ -588,6 +751,12 @@ CHuntNavigation::Result CHuntNavigation::Approach(const CICMonster& target, cons
             m_replans = replans;
             if (m_replans > MAX_REPLANS)
                 return NO_ROUTE;
+            if (IsDiscouraged(player,m_destination,now))
+            {
+                m_attackAt=now-ATTACK_PROGRESS_TIMEOUT;
+                const Result escape=TrySidestep(player,goal,center,radius,clearance,now);
+                if (escape==WALKING) return escape;
+            }
         }
     }
 
@@ -604,11 +773,17 @@ CHuntNavigation::Result CHuntNavigation::Approach(const CICMonster& target, cons
                 progress > MIN_PROGRESS * DistanceXZ(player, goal))
             {
                 m_attackPending = false;
+                ClearStall(m_attackOrigin,goal,now);
                 if (target.m_dwHealth < m_attackHealth)
                     m_sidestep = 0;
             }
             else if (now - m_attackAt >= ATTACK_PROGRESS_TIMEOUT)
+            {
+                if (!m_sidestep && DistanceXZ(player,m_attackOrigin)<MIN_PROGRESS &&
+                    (g_pLocalPlayer->m_movement.bMoving || g_pLocalPlayer->m_movement.bAdvancing))
+                    RecordStall(player,goal,now);
                 return TrySidestep(player, goal, center, radius, clearance, now);
+            }
         }
         return ATTACK;
     }

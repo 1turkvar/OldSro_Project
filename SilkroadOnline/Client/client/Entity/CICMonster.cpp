@@ -213,25 +213,45 @@ bool CICMonster::IsHuntMonster() const
            record->strCodeName.compare(0,10,L"STRUCTURE_")!=0;
 }
 
-bool CICMonster::IsHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange, float chase, const HuntPolygon& area)
+bool CICMonster::IsHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange, float chase, const HuntPolygon& area,
+                                 HuntScan* scan)
 {
     if (!g_pLocalPlayer || m_wRegionId != wRegion || !(m_wActiveStates & kStateAlive) || IsInactive() ||
         !IsHuntMonster() || !IsSelectableForLocalJob())
         return false;
 
+    // Only live, selectable monsters count toward spatial exclusions.
     if (chase>0)
     {
         const D3DXVECTOR3 delta=m_vWorldPos-g_pLocalPlayer->m_vWorldPos;
         if (delta.x*delta.x+delta.z*delta.z>chase*chase)
+        {
+            if (scan) ++scan->outside;
             return false;
+        }
     }
-    if (area.count)
-        return area.region==wRegion && area.Contains(m_vLocalPos.x,m_vLocalPos.z);
     const D3DXVECTOR3 vOffset = m_vWorldPos - vCenter;
-    return vOffset.x*vOffset.x+vOffset.z*vOffset.z <= fRange*fRange;
+    const bool inside=area.count ? area.region==wRegion && area.Contains(m_vLocalPos.x,m_vLocalPos.z) :
+        vOffset.x*vOffset.x+vOffset.z*vOffset.z <= fRange*fRange;
+    if (!inside && scan) ++scan->outside;
+    return inside;
 }
 
 // Negative excludes the monster. Lower nonnegative tiers win before distance.
+int CICMonster::HuntClass() const
+{
+    switch (m_byRarity)
+    {
+    case 0: return HuntRules::NORMAL;
+    case RARITY_CHAMPION: return HuntRules::CHAMPION;
+    case RARITY_GIANT: return HuntRules::GIANT;
+    case RARITY_ELITE: return HuntRules::ELITE;
+    case RARITY_UNIQUE:
+    case RARITY_UNIQUE_EVENT: return HuntRules::UNIQUE;
+    default: return HuntRules::OTHER;
+    }
+}
+
 int CICMonster::HuntPriority(int filter) const
 {
     switch (filter)
@@ -246,8 +266,10 @@ int CICMonster::HuntPriority(int filter) const
 
 unsigned CICMonster::FindHuntingTargets(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange,
                                         const DWORD* skippedTargets, unsigned skippedCount,
-                                        CICMonster** candidates, int filter, float chase, const HuntPolygon& area)
+                                        CICMonster** candidates, int filter, float chase, const HuntPolygon& area, HuntScan& scan,
+                                        const HuntRules& rules,const HuntHits& hits,DWORD now)
 {
+    ZeroMemory(&scan,sizeof(scan));
     if (!g_pLocalPlayer)
         return 0;
 
@@ -258,22 +280,22 @@ unsigned CICMonster::FindHuntingTargets(WORD wRegion, const D3DXVECTOR3& vCenter
     for (MonsterLink* pLink = MonsterLink::IterFirst(); pLink; pLink = MonsterLink::IterNext())
     {
         CICMonster* pMonster = FromLink(pLink);
-        if (!pMonster->m_dwGID || !pMonster->IsHuntingTarget(wRegion, vCenter, fRange, chase, area))
+        if (!pMonster->m_dwGID || !pMonster->IsHuntingTarget(wRegion,vCenter,fRange,chase,area,&scan))
             continue;
-        const int priority = pMonster->HuntPriority(filter);
-        if (priority < 0)
-            continue;
+        const int priority=rules.Priority(pMonster->HuntPriority(filter),pMonster->HuntClass(),
+            pMonster->m_dwRefObjId,(rules.flags&HuntRules::DEFEND) &&
+            hits.Recent(pMonster->m_dwGID,pMonster->m_dwRefObjId,now));
+        if (priority < 0) { ++scan.filtered; continue; }
         unsigned skipped = 0;
         while (skipped < skippedCount && skippedTargets[skipped] != pMonster->m_dwGID)
             ++skipped;
-        if (skipped != skippedCount)
-            continue;
+        if (skipped != skippedCount) { ++scan.skipped; continue; }
         const D3DXVECTOR3 vOffset = pMonster->m_vWorldPos - vPlayer;
         const float fDistance = vOffset.x*vOffset.x+vOffset.z*vOffset.z;
         unsigned slot = 0;
         while (slot < count)
         {
-            const int other = candidates[slot]->HuntPriority(filter);
+            const int other = scan.priority[slot];
             if (priority < other || (priority == other && (fDistance < distances[slot] ||
                 (fDistance == distances[slot] && pMonster->m_dwGID < candidates[slot]->m_dwGID))))
                 break;
@@ -286,9 +308,11 @@ unsigned CICMonster::FindHuntingTargets(WORD wRegion, const D3DXVECTOR3& vCenter
         for (unsigned i=count-1; i>slot; --i)
         {
             candidates[i] = candidates[i-1];
+            scan.priority[i]=scan.priority[i-1];
             distances[i] = distances[i-1];
         }
         candidates[slot] = pMonster;
+        scan.priority[slot]=priority;
         distances[slot] = fDistance;
     }
     return count;

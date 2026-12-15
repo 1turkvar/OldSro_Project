@@ -1,4 +1,5 @@
 #pragma once
+#include "HuntRules.h"
 
 struct HuntPolygon;
 
@@ -83,14 +84,22 @@ public:
     // 0x9D3340 (free in the index): the GID of the nearest live monster (state bit 0) within 70 units
     // of the local character, or 0.
     static DWORD FindNearestMonsterGID();
-    enum { HUNT_CANDIDATE_COUNT = 4 };
+    enum { HUNT_CANDIDATE_COUNT = 12 };
     enum HuntFilter { ALL_MOBS, NORMAL_ONLY, NO_GIANTS, CHAMPION_FIRST, GIANT_FIRST, FILTER_COUNT };
     int HuntPriority(int filter) const;
+    int HuntClass() const;
+    struct HuntScan
+    {
+        unsigned outside, filtered, skipped;
+        int priority[HUNT_CANDIDATE_COUNT];
+    };
     static unsigned FindHuntingTargets(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange,
                                        const DWORD* skippedTargets, unsigned skippedCount,
-                                       CICMonster** candidates, int filter, float chase, const HuntPolygon& area);
+                                       CICMonster** candidates, int filter, float chase, const HuntPolygon& area, HuntScan& scan,
+                                       const HuntRules& rules,const HuntHits& hits,DWORD now);
     bool IsHuntMonster() const;
-    bool IsHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange, float chase, const HuntPolygon& area);
+    bool IsHuntingTarget(WORD wRegion, const D3DXVECTOR3& vCenter, float fRange, float chase, const HuntPolygon& area,
+                         HuntScan* scan=NULL);
 
     // 0x9D3470: dress a trader-job monster (thief / hunter record type) as a random Chinese or European
     // avatar: avatar model, gear by level, the job's trade outfit and the idle effect of its skill.

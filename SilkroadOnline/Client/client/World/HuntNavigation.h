@@ -9,14 +9,18 @@ class CICMonster;
 class CHuntNavigation
 {
 public:
-    enum Result { ATTACK, WALKING, NO_ROUTE, NO_MESH, SEARCH_LIMIT, TARGET_NOT_SELECTED };
+    enum Result { ATTACK, WALKING, NO_ROUTE, NO_MESH, SEARCH_LIMIT, TARGET_NOT_SELECTED, ARRIVED, INTERRUPTED };
 
     CHuntNavigation();
     void SetPolygon(const HuntPolygon& polygon) { m_polygon=polygon; }
     Result Approach(const CICMonster& target, const NavPlace& center, float radius);
+    Result WalkTo(const NavPlace& goal);
     void NoteAttack(const CICMonster& target);
     bool HasDirectApproach(const CICMonster& target) const;
     bool Patrol(const NavPlace& center, float radius, bool compact);
+    bool IsDiscouraged(const NavPlace& from,const NavPlace& to,DWORD now) const;
+    enum PatrolState { WAIT_SCAN, OTHER_MOVE, MISSING_CELL, NO_STEP, STALLED, PATROL_MOVING };
+    PatrolState PatrolStatus() const { return m_patrolState; }
     bool IsPatrolling() const { return m_patrolling && m_sent; }
     void CancelPatrol();
     void CancelPursuit();
@@ -34,10 +38,25 @@ private:
     Result TrySidestep(const NavPlace& player, const NavPlace& goal, const NavPlace& center,
                        float radius, float clearance, DWORD now);
 
+    struct FailedDirection
+    {
+        WORD region;
+        float x,z,dx,dz;
+        DWORD at;
+        unsigned failures;
+    };
+    FailedDirection m_failed[8];
+    unsigned m_nextFailed;
+    int DirectionIndex(const NavPlace& from,const NavPlace& to,DWORD now) const;
+    void RecordStall(const NavPlace& from,const NavPlace& to,DWORD now);
+    void ClearStall(const NavPlace& from,const NavPlace& to,DWORD now);
+    PatrolState m_patrolState;
+    unsigned m_visits[HuntPolygon::MAX_CORNERS];
     HuntPolygon m_polygon;
     std::vector<NavPlace> m_route;
     NavPlace m_goal;
     NavPlace m_destination;
+    NavPlace m_legStart;
     DWORD m_owner;
     DWORD m_target;
     DWORD m_progressAt;

@@ -25,6 +25,9 @@
 namespace
 {
     DWORD s_characterItems[AUTO_POTION_COUNT] = {0};
+    SroMacro::Vigor s_vigor={0,0,50,30};
+    DWORD s_lastDrink=0;
+    bool s_drinking=false;
     bool s_inventoryPotions = false;
     bool s_macroPotionPaused = true;
 
@@ -53,6 +56,22 @@ namespace
     const WORD  STATE_BIT_ALIVE             = 0x0001;   // CICharactor::m_wActiveStates, state 0
     // CICharactor::m_dwAbnormalMask bits (names ours, vSRO abnormal-state order).
     const DWORD ABNORMAL_ZOMBIE             = 0x00000020;   // no HP potion
+    bool TryVigor(CIFInventory* bag)
+    {
+        if (!bag || !s_vigor.mask || !g_pLocalPlayer || !g_pCGInterface ||
+            (g_pLocalPlayer->m_dwAbnormalMask & ABNORMAL_ZOMBIE)) return false;
+        const DWORD now=GetTickCount();
+        if (s_drinking && now-s_lastDrink<AUTO_POTION_DEFAULT_INTERVAL) return true;
+        if (!s_vigor.Needed(g_pLocalPlayer->m_dwUnknown450,g_pLocalPlayer->m_dwMaxHealth,
+                            g_pLocalPlayer->m_dwMana,g_pLocalPlayer->m_dwMaxMana)) return false;
+        const int slot=FindPotion(*bag,s_vigor.item,false,MACRO_VIGOR);
+        if (slot<0 || !g_pCGInterface->SendUseItemPacket(slot,-1,-1)) return false;
+        s_lastDrink=now;
+        s_drinking=true;
+        return true;
+    }
+
+
     const DWORD ABNORMAL_STUN               = 0x00004000;   // no cure potion
 
     // The packed form of one entry (ApplyPackedSettings / SendSettings).
@@ -156,6 +175,7 @@ void CAutoPotion::UseConfiguredPotion(BYTE byType)
             return;
         CIFMainPopup* popup=g_pCGInterface->GetMainPopup();
         CIFInventory* bag=popup ? popup->GetInventory() : NULL;
+        if (byType!=AUTO_POTION_CURE && TryVigor(bag)) return;
         const int slot=bag ? FindPotion(*bag,s_characterItems[byType],false,byType) : -1;
         if (slot>=0)
             g_pCGInterface->SendUseItemPacket(slot,-1,-1);
@@ -400,6 +420,7 @@ bool IsMacroPotionItem(CSOItem& item, bool pet, int option)
         {
         case AUTO_POTION_HEALTH: return type.IsTypeId_3_3_1() && kind==1;
         case AUTO_POTION_MANA:   return type.IsTypeId_3_3_1() && kind==2;
+        case MACRO_VIGOR:       return type.IsTypeId_3_3_1_3();
         case AUTO_POTION_CURE:   return type.IsTypeId_3_3_2() && (kind==1 || kind==6);
         }
         return false;
@@ -432,10 +453,23 @@ void ApplyMacroPotionProfile(CAutoPotion& potion,const DWORD* items,const BYTE* 
     s_petSettings=pet;
 }
 
+SroMacro::Vigor GetMacroVigor() { return s_vigor; }
+void SetMacroVigor(const SroMacro::Vigor& value)
+{
+    if (value.Valid()) s_vigor=value;
+}
+
 void TickMacroPotions(CAutoPotion& potion)
 {
     if (!s_inventoryPotions)
         return;
+    if (s_vigor.mask && !s_macroPotionPaused && g_pLocalPlayer && g_pCGInterface &&
+        (g_pLocalPlayer->m_wActiveStates & STATE_BIT_ALIVE) && !g_pCGInterface->m_bInputLock &&
+        !g_pCGInterface->IsUiBlockingInput(0) && !g_pCGInterface->IsTargetingModeActive() && !CGWnd::s_pDragWindow)
+    {
+        CIFMainPopup* popup=g_pCGInterface->GetMainPopup();
+        if (popup) TryVigor(popup->GetInventory());
+    }
     if (!potion.IsPotionTimerRunning(AUTO_POTION_HEALTH))
         potion.UpdateHealthPotion();
     if (!potion.IsPotionTimerRunning(AUTO_POTION_MANA))
@@ -448,6 +482,9 @@ void LoadPetPotionSettings()
 {
     s_petOwner = g_pLocalPlayer ? g_pLocalPlayer->GetCharName() : LWString();
     ZeroMemory(s_characterItems,sizeof(s_characterItems));
+    const SroMacro::Vigor defaults={0,0,50,30};
+    s_vigor=defaults;
+    s_drinking=false;
     s_inventoryPotions=false;
     s_macroPotionPaused=true;
     ZeroMemory(&s_petSettings,sizeof(s_petSettings));
@@ -500,6 +537,7 @@ SPetPotionSettings GetPetPotionSettings()
 
 bool HasMacroPotionSetup(const CAutoPotion& potion)
 {
+    if (s_vigor.item && s_vigor.mask) return true;
     for (int i=0;i<AUTO_POTION_COUNT;++i)
         if (s_characterItems[i] && potion.m_aConfig[i].bEnabled)
             return true;

@@ -1783,12 +1783,13 @@ namespace
         DWORD owner, huntChanged;
         BYTE active;
         bool loaded;
+        BYTE version;
         SroMacro::Profile profile;
-        MacroSession() : owner(0),huntChanged(GetTickCount()-3000U),active(0),loaded(false) { ZeroMemory(&profile,sizeof(profile)); }
+        MacroSession() : owner(0),huntChanged(GetTickCount()-3000U),active(0),loaded(false),version(0) { ZeroMemory(&profile,sizeof(profile)); }
     };
     std::map<CGObjPC*,MacroSession> macroPlayers;
 
-    bool MacroPath(DWORD owner,char* path,size_t capacity)
+    bool MacroPath(DWORD owner,char* path,size_t capacity,bool legacy=false)
     {
         char directory[MAX_PATH];
         DWORD len=GetModuleFileNameA(NULL,directory,MAX_PATH);
@@ -1799,7 +1800,7 @@ namespace
         if (strcat_s(directory,sizeof(directory),"MacroProfiles") ||
             (!CreateDirectoryA(directory,NULL) && GetLastError()!=ERROR_ALREADY_EXISTS))
             return false;
-        return sprintf_s(path,capacity,"%s\\%lu.v1",directory,owner)>0;
+        return sprintf_s(path,capacity,"%s\\%lu.v%d",directory,owner,legacy ? 1 : 2)>0;
     }
 
     bool WriteMacroProfile(const char* path,const SroMacro::Profile& profile,BYTE potionEnabled)
@@ -1826,6 +1827,13 @@ namespace
         if (!MacroPath(session.owner,path,sizeof(path))) return false;
         HANDLE file=CreateFileA(path,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,NULL,
                                 OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+        if (file==INVALID_HANDLE_VALUE && GetLastError()==ERROR_FILE_NOT_FOUND)
+        {
+            char legacyPath[MAX_PATH];
+            if (!MacroPath(session.owner,legacyPath,sizeof(legacyPath),true)) return false;
+            file=CreateFileA(legacyPath,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,NULL,
+                             OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+        }
         SroMacro::Profile profile;
         BYTE potionEnabled=0;
         if (file==INVALID_HANDLE_VALUE)
@@ -1838,9 +1846,13 @@ namespace
         {
             DWORD bytes=0;
             const DWORD size=GetFileSize(file,NULL);
-            bool ok=(size==sizeof(profile) || size==sizeof(profile)+sizeof(potionEnabled)) &&
-                    ReadFile(file,&profile,sizeof(profile),&bytes,NULL) && bytes==sizeof(profile);
-            if (ok && size>sizeof(profile))
+            SroMacro::LegacyProfile old;
+            const bool legacy=size==sizeof(old) || size==sizeof(old)+1;
+            const DWORD len=legacy ? sizeof(old) : sizeof(profile);
+            void* dst=legacy ? (void*)&old : (void*)&profile;
+            bool ok=(size==len || size==len+1) && ReadFile(file,dst,len,&bytes,NULL) && bytes==len;
+            if (ok && legacy) SroMacro::Upgrade(profile,old);
+            if (ok && size>len)
                 ok=ReadFile(file,&potionEnabled,sizeof(potionEnabled),&bytes,NULL) &&
                    bytes==sizeof(potionEnabled) && potionEnabled<=1;
             CloseHandle(file);
@@ -1855,7 +1867,7 @@ namespace
     bool HasMacroSetup(const SroMacro::Profile& profile,BYTE feature)
     {
         if (feature==SroMacro::Potion)
-            return profile.potion.petMask || profile.potion.enabled[0] ||
+            return profile.potion.vigor.mask || profile.potion.petMask || profile.potion.enabled[0] ||
                    profile.potion.enabled[1] || profile.potion.enabled[2];
         for (int k=0;k<(feature==SroMacro::Skill ? 2 : 1);++k)
             for (int i=0;i<24;++i)
@@ -1874,18 +1886,30 @@ namespace
         if (session.owner!=owner) {session=MacroSession(); session.owner=owner;}
         bool ok=false;
         BYTE state=0;
-        if (op==Sync && feature==Potion && msg->GetUnreadSize()==1+sizeof(Profile) &&
-            msg->ReadForwardOnly<BYTE>()==Version)
+        if (op==Sync && feature==Potion && msg->GetUnreadSize()>0)
         {
+            const BYTE version=msg->ReadForwardOnly<BYTE>();
             Profile seed;
-            msg->ReadBytes(&seed,sizeof(seed));
-            ok=session.loaded || LoadMacroProfile(session,seed);
+            if (version==1 && msg->GetUnreadSize()==sizeof(LegacyProfile))
+            {
+                LegacyProfile old;
+                msg->ReadBytes(&old,sizeof(old));
+                Upgrade(seed,old);
+                ok=session.loaded || LoadMacroProfile(session,seed);
+            }
+            else if (version==Version && msg->GetUnreadSize()==sizeof(Profile))
+            {
+                msg->ReadBytes(&seed,sizeof(seed));
+                ok=session.loaded || LoadMacroProfile(session,seed);
+            }
+            if (ok) session.version=version;
         }
-        if (op==Save && session.loaded && msg->GetUnreadSize()==1+SectionSize(feature) &&
-            msg->ReadForwardOnly<BYTE>()==Version)
+        const unsigned length=session.version==1 && feature==Potion ? sizeof(LegacyPotion) : SectionSize(feature);
+        if (op==Save && session.loaded && msg->GetUnreadSize()==1+length &&
+            msg->ReadForwardOnly<BYTE>()==session.version)
         {
             Profile candidate=session.profile;
-            msg->ReadBytes(Section(candidate,feature),(WORD)SectionSize(feature));
+            msg->ReadBytes(Section(candidate,feature),(WORD)length);
             char path[MAX_PATH];
             ok=Valid(candidate) && (memcmp(&candidate,&session.profile,sizeof(candidate))==0 ||
                 (MacroPath(owner,path,sizeof(path)) && WriteMacroProfile(path,candidate,session.active & 1)));
@@ -1920,7 +1944,13 @@ namespace
         if (ok && op==Sync)
         {
             *reply << session.active;
-            reply->WriteBytes(&session.profile,sizeof(Profile));
+            if (session.version==1)
+            {
+                LegacyProfile old;
+                ExportLegacy(old,session.profile);
+                reply->WriteBytes(&old,sizeof(old));
+            }
+            else reply->WriteBytes(&session.profile,sizeof(Profile));
         }
         pc->SendMsgToPeer(reply);
         return 1;
