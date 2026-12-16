@@ -82,14 +82,14 @@ namespace
         tmp.m_nPitch = pitch;
         tmp.m_nBitCount = hdr.byBitCount;
 
-        // Keep the client's existing row order. A raw RLE packet may span rows.
+        // Bit 5 selects the vertical origin. A raw RLE packet may span rows.
         int remaining = hdr.wWidth * hdr.wHeight;
         int pending = 0;
         bool repeat = false;
         BYTE pixel[4];
         for (int y = 0; y < hdr.wHeight; ++y)
         {
-            int row = (hdr.byDescriptor & 0x10) ? y : hdr.wHeight - 1 - y;
+            int row = (hdr.byDescriptor & 0x20) ? y : hdr.wHeight - 1 - y;
             BYTE* dst = tmp.m_pData + pitch * row;
             if (hdr.byImageType == 2)
             {

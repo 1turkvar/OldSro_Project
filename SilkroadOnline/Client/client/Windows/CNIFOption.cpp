@@ -930,8 +930,10 @@ void CNIFOption::UpdateCustomGraphicsPreset()
 {
     SDisplayConfig& config = GetCurrentConfig();
     bool bChanged = false;
-    for ( int i = 1; i <= 13; ++i )
+    for ( int i = 1; i < VIDEO_OPTION_COUNT; ++i )
     {
+        if ( i == 14 )
+            continue;
         if ( config.current.abEntry[i] != m_aVideoOption[i].bySelection )
         {
             bChanged = true;
@@ -1272,12 +1274,15 @@ void CNIFOption::SaveOptions()
     record.nRequestedWidth = g_Game.m_nRequestedWidth;
     record.nRequestedHeight = g_Game.m_nRequestedHeight;
     memcpy(record.abOption, g_Game.m_abSilkCfgOption, sizeof(record.abOption));
-    HKEY hKey;
-    DWORD dwDisposition;
-    RegCreateKeyExA(HKEY_LOCAL_MACHINE, g_Game.m_settings.strRegistryKey.c_str(), 0, "", 0, KEY_ALL_ACCESS, NULL,
-                    &hKey, &dwDisposition);
-    RegSetValueExA(hKey, "Option", 0, REG_BINARY, reinterpret_cast<const BYTE*>(&record), sizeof(record));
-    RegCloseKey(hKey);
+    // Not in the original (fix): 0x5F7CE0 writes and closes the registry key even when RegCreateKeyExA fails.
+    HKEY hKey = NULL;
+    DWORD dwDisposition = 0;
+    if ( RegCreateKeyExA(HKEY_LOCAL_MACHINE, g_Game.m_settings.strRegistryKey.c_str(), 0, "", 0, KEY_ALL_ACCESS, NULL,
+                         &hKey, &dwDisposition) == ERROR_SUCCESS && hKey )
+    {
+        RegSetValueExA(hKey, "Option", 0, REG_BINARY, reinterpret_cast<const BYTE*>(&record), sizeof(record));
+        RegCloseKey(hKey);
+    }
 }
 
 // 0x5F6BE0

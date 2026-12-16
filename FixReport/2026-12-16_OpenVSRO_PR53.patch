@@ -1,0 +1,1281 @@
+diff --git a/SilkroadOnline/Client/client/World/CWorldMapGuideData.cpp b/SilkroadOnline/Client/client/World/CWorldMapGuideData.cpp
+--- a/SilkroadOnline/Client/client/World/CWorldMapGuideData.cpp
++++ b/SilkroadOnline/Client/client/World/CWorldMapGuideData.cpp
+@@ -192,7 +192,7 @@ LWString* CWorldMapGuideData::ReadEventGuide(LWString* pOutKey, CStringProcessW*
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+     m_quest.strName = strToken;
+ 
+-    m_quest.bFlag = (BYTE)pLine->ReadInt(NULL, true);               // BUG(CL-0989): truncated to 8 bits
++    m_quest.bFlag = pLine->ReadInt(NULL, true);                     // full int (the original kept only the low byte)
+ 
+     pLine->ReadToken(&strToken, pSeparators, true, false);
+     if (CWorldMapGuideDataManager* pRecord = g_GlobalDataManager.FindNamedRecordAt1924(strToken))
+diff --git a/SilkroadOnline/Client/client/World/CWorldMapGuideData.h b/SilkroadOnline/Client/client/World/CWorldMapGuideData.h
+--- a/SilkroadOnline/Client/client/World/CWorldMapGuideData.h
++++ b/SilkroadOnline/Client/client/World/CWorldMapGuideData.h
+@@ -84,7 +84,7 @@ struct SQuestGuide
+     SQuestGuide() : pGuide(NULL) {}
+ 
+     LWString                     strName;        // +0x00 (obj +0xD4) token2
+-    BYTE                         bFlag;          // +0x1C (obj +0xF0) (BYTE)ReadInt -- truncated to 8 bits // BUG(CL-0989)
++    int                          bFlag;          // +0x1C (obj +0xF0) full ReadInt (the original stored only its low byte, in the padding before pGuide)
+     CWorldMapGuideDataManager*   pGuide;         // +0x20 (obj +0xF4) FindNamedRecordAt1924(token3); NULL on miss
+     int                          nA;             // +0x24 (obj +0xF8) ReadInt, after 2 skipped tokens
+     int                          nB;             // +0x28 (obj +0xFC)
+diff --git a/SilkroadOnline/Client/client/World/EventZoneCallback.cpp b/SilkroadOnline/Client/client/World/EventZoneCallback.cpp
+--- a/SilkroadOnline/Client/client/World/EventZoneCallback.cpp
++++ b/SilkroadOnline/Client/client/World/EventZoneCallback.cpp
+@@ -42,8 +42,8 @@ int __cdecl OnEventZoneObject(void* pZone, DWORD dwFlags, void* pObj)
+     if (g_pLocalPlayer && g_pLocalPlayer->m_byEventTeam != 0xFF)
+         return GetEventZoneState(dwZoneId) == 0;
+ 
+-    // BUG(CL-1020): the rule map is keyed by a BYTE, so only the low byte of the zone id is looked up.
+-    SEventZoneRecord* pRule = g_GlobalDataManager.FindEventZone((BYTE)dwZoneId);
++    // The rule map is keyed by the full zone id.
++    SEventZoneRecord* pRule = g_GlobalDataManager.FindEventZone(dwZoneId);
+     if (!pRule)
+         return 0;
+ 
+diff --git a/SilkroadOnline/Client/client/Effects/GlobalEffectManager.cpp b/SilkroadOnline/Client/client/Effects/GlobalEffectManager.cpp
+--- a/SilkroadOnline/Client/client/Effects/GlobalEffectManager.cpp
++++ b/SilkroadOnline/Client/client/Effects/GlobalEffectManager.cpp
+@@ -1227,10 +1227,9 @@ static void ReadSkillObjectEffectRecord(CStringProcessW** ppLine)
+     }
+     else if ( strToken[0] == L'*' )
+     {
+-        // BUG(CL-2007): '*' in the second column changes the first column's fields.
+-        entry.wTargetKindA |= 2;
+-        entry.pTargetA = NULL;
++        // '*' in the second column touches the second column's fields only.
+         entry.wTargetKindB = SSkillEffectPhase::TARGET_STAR_B;
++        entry.pTargetB = NULL;
+     }
+     else
+     {
+diff --git a/SilkroadOnline/Client/client/Core/ModDataTexAni.cpp b/SilkroadOnline/Client/client/Core/ModDataTexAni.cpp
+--- a/SilkroadOnline/Client/client/Core/ModDataTexAni.cpp
++++ b/SilkroadOnline/Client/client/Core/ModDataTexAni.cpp
+@@ -28,15 +28,13 @@ ModDataTexAni::ModDataTexAni()
+     m_animParam3 = 1;
+     m_animParam4 = 1;
+ 
+-    // BUG(CL-0986): the original zeroes the matrix, writes an identity diagonal, then zeroes the same
+-    // 64 bytes again - so the identity is immediately overwritten and the matrix is left all zeros.
+-    // Reproduced faithfully (final state is the zero matrix).
++    // Identity matrix. The original zeroed the same 64 bytes again after writing the
++    // diagonal, leaving the zero matrix; that second memset is dropped.
+     memset(m_texMatrix, 0, sizeof(m_texMatrix));
+     m_texMatrix[15] = 1.0f;
+     m_texMatrix[10] = 1.0f;
+     m_texMatrix[5]  = 1.0f;
+     m_texMatrix[0]  = 1.0f;
+-    memset(m_texMatrix, 0, sizeof(m_texMatrix));
+ }
+ 
+ // 0xC043C0: empty body - no members to free, the base vptr reset is compiler-emitted.
+diff --git a/SilkroadOnline/Client/client/FileSystem/MsgStreamBuffer.cpp b/SilkroadOnline/Client/client/FileSystem/MsgStreamBuffer.cpp
+--- a/SilkroadOnline/Client/client/FileSystem/MsgStreamBuffer.cpp
++++ b/SilkroadOnline/Client/client/FileSystem/MsgStreamBuffer.cpp
+@@ -1,3 +1,4 @@
++#include <limits.h>
+ #include "MsgStreamBuffer.h"
+ 
+ #include <string.h>
+@@ -89,8 +90,7 @@ CMsgStreamBuffer::CMsgStreamBuffer(WORD wMsgID, const void* pData, int nSize, in
+         {
+             m_pCur->pData = const_cast<char*>(src);     // borrow the source slice
+         }
+-        // As WriteBytes, a full last node is followed by an empty one.
+-        if (remaining < 4096)
++        if (remaining <= 4096)
+             break;
+         src += 4096;
+         remaining -= 4096;
+@@ -131,6 +131,11 @@ int CMsgStreamBuffer::ReadBytes(void* pDest, int nSize)
+     }
+     if (nSize > 0)
+     {
++        // A diagnostic read during writing must not consume the append cursor.
++        SMsgStreamNode* writeCursor = m_pCur;
++        m_pCur = m_pHead;
++        for (int i = m_nRead / 4096; i > 0; --i)
++            m_pCur = m_pCur->pNext;
+         int remaining = nSize;
+         do
+         {
+@@ -152,6 +157,8 @@ int CMsgStreamBuffer::ReadBytes(void* pDest, int nSize)
+             remaining -= chunk;
+         }
+         while (remaining > 0);
++        if (m_nMode == 1)
++            m_pCur = writeCursor;
+         return nSize;
+     }
+     return nSize;
+@@ -162,7 +169,7 @@ void* CMsgStreamBuffer::WriteBytes(const void* pSrc, int nSize)
+ {
+     void* result = const_cast<void*>(pSrc);
+     const char* in = static_cast<const char*>(pSrc);
+-    if (nSize < 0)
++    if (nSize < 0 || nSize > INT_MAX - m_nWritten)
+     {
+         DumpContents();
+         if (!BSAssertDialog(247, g_szAssertFile, g_szFmtOverflow, m_wMsgID, m_nRead, m_nWritten, nSize))
+@@ -171,25 +178,26 @@ void* CMsgStreamBuffer::WriteBytes(const void* pSrc, int nSize)
+     }
+     if (nSize > 0)
+     {
++        if (m_nMode != 1)
++        {
++            m_pCur = m_pHead;
++            for (int i = m_nWritten ? (m_nWritten - 1) / 4096 : 0; i > 0; --i)
++                m_pCur = m_pCur->pNext;
++        }
+         do
+         {
+             size_t chunk = nSize;
+             int off = m_nWritten % 4096;
+-            SMsgStreamNode* cur = m_pCur;
+-            void* data = cur->pData;
+-            // A write that fills the node moves on to the next one (allocated when absent), since
+-            // the offset in the node is m_nWritten % 4096.
+-            if (nSize >= 4096 - off)   // BUG(CL-0965): writing exactly 4096 allocates an extra node.
++            // On exact fill keep the cursor on the last written node until the next write.
++            if (off == 0 && m_nWritten != 0)
+             {
+-                chunk = 4096 - off;
+-                SMsgStreamNode* next = cur->pNext;
+-                if (!next)
+-                {
+-                    next = AllocNode();
+-                    cur->pNext = next;
+-                }
+-                m_pCur = next;
++                if (!m_pCur->pNext)
++                    m_pCur->pNext = AllocNode();
++                m_pCur = m_pCur->pNext;
+             }
++            void* data = m_pCur->pData;
++            if (nSize > 4096 - off)
++                chunk = 4096 - off;
+             result = const_cast<char*>(in);
+             if (in)
+             {
+diff --git a/SilkroadOnline/Client/client/Resources/ResourceMgr.cpp b/SilkroadOnline/Client/client/Resources/ResourceMgr.cpp
+--- a/SilkroadOnline/Client/client/Resources/ResourceMgr.cpp
++++ b/SilkroadOnline/Client/client/Resources/ResourceMgr.cpp
+@@ -552,14 +552,13 @@ int AcquireDungeonByType(DWORD dwPackedType, const LString& strKey, CDungeonObj*
+ // Path helpers
+ // ---------------------------------------------------------------------------------------------------------
+ 
+-// 0xBEAFD0
+-// BUG(CL-1907): a name without a '\\' gives an empty file name, not the whole name.
++// 0xBEAFD0. A name without a '\\' is its own file name.
+ void ExtractFileName(const LString& strPath, LString& strOut)
+ {
+     LString::size_type nPos = strPath.rfind('\\');
+     if (nPos == LString::npos)
+     {
+-        strOut.clear();
++        strOut = strPath;
+         return;
+     }
+     strOut = strPath.substr(nPos + 1, strPath.size() - nPos - 1);
+diff --git a/SilkroadOnline/Server/SR_GameServer/EDA_ShowMsg.cpp b/SilkroadOnline/Server/SR_GameServer/EDA_ShowMsg.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/EDA_ShowMsg.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/EDA_ShowMsg.cpp
+@@ -79,9 +79,7 @@ BOOL EDA_SpawnGObj::Write(CMsg* pMsg)
+         WritePos(&m_Pos2, pMsg);
+     pMsg->WriteBytes(&m_by26C, 1);
+     pMsg->WriteBytes(&m_w26E, 2);
+-    // BUG(GS-872): written as one BYTE although Read takes a DWORD.
+-    BYTE by270 = (BYTE)m_dw270;
+-    pMsg->WriteBytes(&by270, 1);
++    pMsg->WriteBytes(&m_dw270, 4);
+     pMsg->WriteBytes(&m_by274, 1);
+     pMsg->WriteBytes(&m_dw278, 4);
+     return TRUE;
+diff --git a/SilkroadOnline/Server/SR_GameServer/Enchant_SocketMaker.cpp b/SilkroadOnline/Server/SR_GameServer/Enchant_SocketMaker.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/Enchant_SocketMaker.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/Enchant_SocketMaker.cpp
+@@ -180,7 +180,7 @@ WORD CEnchant_SocketMaker::Execute(DWORD* pdwFlags)
+         return wResult;
+     CGItem* pTarget = (CGItem*)m_aEntry[0].dw4;
+     const RefObjItem* pRef = GetRefItem(pTarget);
+-    DWORD dwMax = pRef ? (DWORD)pRef->Params[15].Param : 0;
++    DWORD dwMax = pRef ? (DWORD)pRef->Params[19].Param : 0;
+     if (pTarget->GetBindingOption1() >= dwMax)
+         return SOCKET_ERR_SOCKETS_FULL;
+     if (pTarget->GetSocketState(m_bySocket))
+@@ -201,7 +201,7 @@ WORD CEnchant_SocketMaker::CheckItems()
+     if (!m_aEntry[1].dw4)
+         return SOCKET_ERR_NO_STONE;
+     const RefObjItem* pRef = GetRefItem(pTarget);
+-    if (pRef && pRef->Params[15].Param > 0)
++    if (pRef && pRef->Params[19].Param > 0)
+         return 1;
+     return SOCKET_ERR_NO_SOCKETS;
+ }
+diff --git a/SilkroadOnline/Server/SR_GameServer/Enchant_SocketMaker.h b/SilkroadOnline/Server/SR_GameServer/Enchant_SocketMaker.h
+--- a/SilkroadOnline/Server/SR_GameServer/Enchant_SocketMaker.h
++++ b/SilkroadOnline/Server/SR_GameServer/Enchant_SocketMaker.h
+@@ -41,7 +41,8 @@ public:
+     // object.
+     virtual WORD SetItem(DWORD dwSlot, CGItem* pItem);                      // 0
+     // CEnchant_SocketMaker::vf01 (0x5045C0): the socket count of the target is below the
+-    // reference's Params[15] and the socket is new; then slot 9.
++    // reference's Params[19] (the +0x500 dword the item log also reads as the hole
++    // maximum) and the socket is new; then slot 9.
+     virtual WORD Execute(DWORD* pdwFlags);                                  // 1
+     // sub_504810 (identical code folded with the eraser): CEnchant::ConsumeItems on the entries
+     // of the object.
+diff --git a/SilkroadOnline/Server/SR_GameServer/GObjNPC.cpp b/SilkroadOnline/Server/SR_GameServer/GObjNPC.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/GObjNPC.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/GObjNPC.cpp
+@@ -335,8 +335,7 @@ static BOOL ChattingByProxyArg_Body(CGObjChar* pChar, DWORD dwText, DWORD dwArgs
+             break;
+         case 4:
+         case 5:
+-            // BUG(GS-590): kinds 4 and 5 go out as kind 3 (a WORD) followed by one BYTE.
+-            byValue = 3;
++            byValue = (BYTE)it->dwKind;
+             pMsg->WriteBytes(&byValue, 1);
+             byValue = (BYTE)it->dwValue;
+             pMsg->WriteBytes(&byValue, 1);
+diff --git a/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp b/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp
+@@ -1513,8 +1513,7 @@ QUERY_RESULT OnPackageItemBought(CGObjPC* pPC, AQ_Base* pBase)
+         {
+             BSAssertFail();
+         }
+-        // BUG(GS-697): only the low byte of the result goes out as the error code.
+-        pPC->SendError(0xB034, (BYTE)pJob->m_n68);
++        pPC->SendError(0xB034, (WORD)pJob->m_n68);
+         return QUERY_DONE;
+     }
+ 
+@@ -6232,7 +6231,6 @@ BOOL CGObjPC::SendError(WORD wOpcode, WORD wError)
+ // player in the relation map of the NPC): 1, else 0x1C0D; otherwise the result of the find.
+ WORD CGObjPC::FindInteractionNPC(CGObjChar** ppNPC, DWORD dwTargetID)
+ {
+-    // BUG(GS-692): the original sets only the low word of the pushed filter.
+     DWORD dwFilter = INTERACTION_NPC_TYPE_FILTER;
+     *ppNPC = NULL;
+     WORD wResult = FindTarget(dwTargetID, ppNPC, dwFilter);
+diff --git a/SilkroadOnline/Server/SR_GameServer/Guild.cpp b/SilkroadOnline/Server/SR_GameServer/Guild.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/Guild.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/Guild.cpp
+@@ -4162,22 +4162,13 @@ BOOL CGuildCommon::Initialize(CInstanceGuild* pRecord)
+         BSAssertFail();
+         return FALSE;
+     }
+-    // BUG(SM-202): the same code as SR_ShardManager's: the result is zero-extended from its low
+-    // byte before it is compared with -3 and -1, so neither failure is ever logged.
+-    int nResult = (BYTE)llValue;
++    // A history clean-up failure is nonfatal. Keep the signed procedure result.
++    int nResult = (int)llValue;
+     if (nResult == -3)
+-    {
+         LogPrintf(0x2000001, "Failed to delete gp history. Unknown DB Error[%d]. GuildID[%d]",
+-                  nExec, m_pRecord->ID);
+-        BSAssertFail();
+-        return FALSE;
+-    }
++                  nResult, m_pRecord->ID);
+     if (nResult == -1)
+-    {
+         LogPrintf(0x2000001, "Failed to delete gp history. Not found guild[%d]", m_pRecord->ID);
+-        BSAssertFail();
+-        return FALSE;
+-    }
+     memset(szSql, 0, sizeof(szSql));
+     if (StringCchPrintfA(szSql, 0xC00, "SELECT TOP 100 * FROM _GPHistory WHERE GuildID = %d AND "
+                          "UsedTime >= ( GETDATE() - 30 ) ORDER BY ID DESC", m_pRecord->ID))
+diff --git a/SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp b/SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp
+@@ -2128,7 +2128,7 @@ void CGObjPC::OnCampBoardRemoveReq(CMsg* pMsg)
+ }
+ 
+ // sub_519D10 (__thiscall player): the 0x747F request goes to the shard manager (0xBC00 relay).
+-// BUG(GS-877): the relay carries the opcode of the 0x747E answer (0xB47E), not 0xB47F.
++// The original relay uses the 0xB47E answer code.
+ void CGObjPC::OnCampRelayReq(CMsg* pMsg)
+ {
+     GetSingleton_CGame();
+@@ -2406,7 +2406,7 @@ void CGObjPC::OnSkippedReq70ED(CMsg* pMsg)
+ }
+ 
+ // sub_518080 (__thiscall player): the 0x7303 request goes to the shard manager (0xBC00 relay).
+-// BUG(GS-878): the relay carries the opcode 0xB302 (the answer of 0x7302), not 0xB303.
++// The original relay uses the 0xB302 answer code.
+ void CGObjPC::OnMessengerRelayReq(CMsg* pMsg)
+ {
+     GetSingleton_CGame();
+@@ -5095,9 +5095,7 @@ void CGObjPC::OnPartyInviteReq(CMsg* pMsg)
+     if (wResult != 1)
+     {
+         pMsg->SkipRemaining();
+-        // BUG(GS-833): the refusal of the party manager goes out with the opcode of the
+-        // party creation answer.
+-        SendError(MSG_PARTY_CREATE_ACK, wResult);
++        SendError(MSG_PARTY_INVITE_ACK, wResult);
+     }
+ }
+ 
+@@ -5374,22 +5372,21 @@ void CGObjPC::OnGuildDisbandReq(CMsg* pMsg)
+ {
+     if (!m_pGuildMember)
+         return;
+-    // BUG(GS-834): the refusals before the NPC check go out with the opcode of the kick answer.
+     if (!Guild()->IsMemberMaster(CharID()))
+     {
+-        SendError(MSG_GUILD_KICK_ACK, GUILD_ERROR_PERMISSION);
++        SendError(MSG_GUILD_DISBAND_ACK, GUILD_ERROR_PERMISSION);
+         return;
+     }
+     if (CGuild::HasFortress(Guild()))
+     {
+-        SendRefused(this, pMsg, MSG_GUILD_KICK_ACK, GUILD_ERROR_DISBAND);
++        SendRefused(this, pMsg, MSG_GUILD_DISBAND_ACK, GUILD_ERROR_DISBAND);
+         return;
+     }
+     // Without the siege test of the other requests: sub_635470 decides alone.
+     CSiegeFortressMgr* pSiegeMgr = GetSingleton_CSiegeFortressMgr();
+     if (!pSiegeMgr->Sub635470(GetGuildID()))
+     {
+-        SendRefused(this, pMsg, MSG_GUILD_KICK_ACK, GUILD_ERROR_SIEGE_DISBAND);
++        SendRefused(this, pMsg, MSG_GUILD_DISBAND_ACK, GUILD_ERROR_SIEGE_DISBAND);
+         return;
+     }
+     DWORD dwNPCID = pMsg->ReadForwardOnly<DWORD>();
+@@ -5762,8 +5759,7 @@ void CGObjPC::OnFMarketEnterReq(CMsg* pMsg)
+     }
+     if (QB_IsBlocked(QB_BLOCK_FMARKET))
+     {
+-        // BUG(GS-832): the refusal goes out with the opcode of the open answer.
+-        SendRefused(this, pMsg, MSG_FMARKET_OPEN_ACK, FMARKET_ERROR_BLOCKED2);
++        SendRefused(this, pMsg, MSG_FMARKET_ENTER_ACK, FMARKET_ERROR_BLOCKED2);
+         return;
+     }
+     DWORD dwTargetID = 0;
+@@ -6565,8 +6561,7 @@ void CGObjPC::OnCampReqB471(CMsg* pMsg)
+     }
+     if (wResult != 1)
+     {
+-        // BUG(GS-850): the refusal of the check is answered with the create opcode 0xB470.
+-        SendRefused(this, pMsg, MSG_CAMP_CREATE_ACK, wResult);
++        SendRefused(this, pMsg, MSG_CAMP_B471_ACK, wResult);
+         return;
+     }
+     AssertCampManager();
+@@ -6688,8 +6683,7 @@ void CGObjPC::OnCampLeaveReq(CMsg* pMsg)
+     }
+     if (!pMember->IsPastFirstDay())
+     {
+-        // BUG(GS-851): this refusal is answered with the kick opcode 0xB473.
+-        SendError(MSG_CAMP_KICK_ACK, CAMP_ERROR_LEAVE);
++        SendError(MSG_CAMP_LEAVE_ACK, CAMP_ERROR_LEAVE);
+         return;
+     }
+     GetSingleton_CTrainingCampManager();
+diff --git a/SilkroadOnline/Server/SR_ShardManager/GuildCommonShard.cpp b/SilkroadOnline/Server/SR_ShardManager/GuildCommonShard.cpp
+--- a/SilkroadOnline/Server/SR_ShardManager/GuildCommonShard.cpp
++++ b/SilkroadOnline/Server/SR_ShardManager/GuildCommonShard.cpp
+@@ -97,20 +97,13 @@ BOOL CGuildCommon::Initialize(CInstanceGuild* pRecord)
+         BSAssertFail();
+         return FALSE;
+     }
++    // A history clean-up failure is nonfatal. Keep the signed procedure result.
+     int nResult = (int)llValue;
+     if (nResult == -3)
+-    {
+         LogPrintf(0x2000001, "Failed to delete gp history. Unknown DB Error[%d]. GuildID[%d]",
+                   nResult, m_pRecord->ID);
+-        BSAssertFail();
+-        return FALSE;
+-    }
+     if (nResult == -1)
+-    {
+         LogPrintf(0x2000001, "Failed to delete gp history. Not found guild[%d]", m_pRecord->ID);
+-        BSAssertFail();
+-        return FALSE;
+-    }
+     memset(szSql, 0, sizeof(szSql));
+     if (StringCchPrintfA(szSql, 0xC00, "SELECT TOP 100 * FROM _GPHistory WHERE GuildID = %d AND "
+                          "UsedTime >= ( GETDATE() - 30 ) ORDER BY ID DESC", m_pRecord->ID))
+diff --git a/JMX_CommonServers/GlobalManager/ServiceManagerJobs.cpp b/JMX_CommonServers/GlobalManager/ServiceManagerJobs.cpp
+--- a/JMX_CommonServers/GlobalManager/ServiceManagerJobs.cpp
++++ b/JMX_CommonServers/GlobalManager/ServiceManagerJobs.cpp
+@@ -1146,9 +1146,13 @@ bool COverlapJob_QueryPunishment::Execute()
+         if (query.ExecuteFormat("exec _GetUserInfo %d", dwJID) >= 0)
+         {
+             m_pReply->Write(&dwJID, 4);
+-            // Packed SQL text can fill its entire field without a terminator.
+-            // GM-006: keep the native TelP/Tel mapping until the second offset is known.
+-            static const size_t bounds[] = { 0, 0x14, 0x2A, 0x3A, sizeof(info.ab) };
++            // The _GetUserInfo row is packed at each column's descriptor width:
++            // convert(varchar(20), Name), convert(varchar(6), ''), convert(varchar(16), phone),
++            // convert(varchar(16), mobile), convert(varchar(70), email) -- 128 bytes in all.
++            // The five strings the SMC reads (Name, TelP, Tel, Mobile, Email) are those columns
++            // in order; the original sent the TelP text twice and never sent the phone column
++            // at offset 0x1A. Packed SQL text can fill its entire field without a terminator.
++            static const size_t bounds[] = { 0, 0x14, 0x1A, 0x2A, 0x3A, sizeof(info.ab) };
+             char field[sizeof(info.ab) + 1];
+             for (size_t i = 0; i + 1 < _countof(bounds); ++i)
+             {
+@@ -1156,8 +1160,6 @@ bool COverlapJob_QueryPunishment::Execute()
+                 memcpy(field, info.ab + bounds[i], width);
+                 field[width] = 0;
+                 m_pReply->WriteString(field);
+-                if (i == 1)
+-                    m_pReply->WriteString(field);
+             }
+             SM_PUNISHMENT_ROW row;
+             memset(&query, 0, sizeof(query));
+diff --git a/SilkroadOnline/Client/client/Entity/CICATStruct.cpp b/SilkroadOnline/Client/client/Entity/CICATStruct.cpp
+--- a/SilkroadOnline/Client/client/Entity/CICATStruct.cpp
++++ b/SilkroadOnline/Client/client/Entity/CICATStruct.cpp
+@@ -417,7 +417,7 @@ void CICATStruct::ReadSpawnData(CMsgStreamBuffer* pMsg)
+     LoadReferenceModel(1);                          // slot 24
+ 
+     // The structure stands at the height of its zone's anchor.
+-    SEventZoneRecord* pZone = g_GlobalDataManager.FindEventZone((BYTE)m_dwStructId);
++    SEventZoneRecord* pZone = g_GlobalDataManager.FindEventZone(m_dwStructId);
+     m_movement.serverPos.place.y = pZone->pZoneObject->m_fY;
+     SetWorldPosition(&m_movement.serverPos.place);  // slot 37
+ 
+diff --git a/SilkroadOnline/Client/client/Windows/CIFFortressMap.cpp b/SilkroadOnline/Client/client/Windows/CIFFortressMap.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFFortressMap.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFFortressMap.cpp
+@@ -246,7 +246,7 @@ void CIFFortressMap::RefreshStructureActions()
+ 
+     EnableButton(m_resource, CONTROL_REPAIR, true);
+     EnableButton(m_resource, CONTROL_UPGRADE, true);
+-    const SEventZoneRecord* pZone = g_GlobalDataManager.FindEventZone((BYTE)m_info.dwFieldB8);
++    const SEventZoneRecord* pZone = g_GlobalDataManager.FindEventZone(m_info.dwFieldB8);
+     const SStructNameRecord* pStruct = g_GlobalDataManager.FindStructure((BYTE)pZone->dwID);
+     if ( pZone->strZoneType == L"DEFENSIVE_POSITION" )
+     {
+@@ -419,7 +419,7 @@ void CIFFortressMap::OnUpgradeClicked()
+     if ( !m_pWorldMap->m_pSelectedMarker || !m_pWorldMap->m_pSelectedMarker->dwID )
+         return;
+     m_info.dwFieldB8 = m_pWorldMap->m_pSelectedMarker->dwID;
+-    const SEventZoneRecord* pZone = g_GlobalDataManager.FindEventZone((BYTE)m_info.dwFieldB8);
++    const SEventZoneRecord* pZone = g_GlobalDataManager.FindEventZone(m_info.dwFieldB8);
+     if ( pZone->strZoneType.compare(0, pZone->strZoneType.size(), L"GUARD_TOWER", 11) != 0
+       || g_GlobalDataManager.FindStructure((BYTE)m_info.dwFieldB8)->byValue18 != 1 )
+     {
+diff --git a/SilkroadOnline/Server/SR_GameServer/EDA_ShowMsg.h b/SilkroadOnline/Server/SR_GameServer/EDA_ShowMsg.h
+--- a/SilkroadOnline/Server/SR_GameServer/EDA_ShowMsg.h
++++ b/SilkroadOnline/Server/SR_GameServer/EDA_ShowMsg.h
+@@ -34,7 +34,7 @@ public:
+     ED_POS  m_Pos2;                     // +25C
+     BYTE    m_by26C;                    // +26C
+     WORD    m_w26E;                     // +26E
+-    DWORD   m_dw270;                    // +270 read as DWORD, written as BYTE
++    DWORD   m_dw270;                    // +270 serialized as DWORD
+     BYTE    m_by274;                    // +274
+     DWORD   m_dw278;                    // +278
+     DWORD   m_dw27C;                    // +27C kind 1
+diff --git a/JMX_Library/BSLib/Util/StringCheck.cpp b/JMX_Library/BSLib/Util/StringCheck.cpp
+--- a/JMX_Library/BSLib/Util/StringCheck.cpp
++++ b/JMX_Library/BSLib/Util/StringCheck.cpp
+@@ -404,14 +404,18 @@ bool CStringProcess::IsRealAhead(bool bSkipBlanks)
+     return bNumber;
+ }
+ 
+-// Inlined into ReadFloat 0x4016D0 (no own body). BUG(CL-005) as CStringProcessW::ReadDouble: the
+-// exponent is only read after a fraction and an upper-case 'E', and its ReadInt writes the
+-// caller's *pbValid; without a number -1.0 is returned and *pbValid is left unwritten.
++// Inlined into ReadFloat 0x4016D0 (no own body). As CStringProcessW::ReadDouble: the
++// exponent is accepted after the integer part too and in either case, and its validity
++// goes to a local flag; a failed read clears *pbValid.
+ double CStringProcess::ReadDouble(bool* pbValid, bool bSkipBlanks)
+ {
+     bool bNumber = IsRealAhead(bSkipBlanks);
+     if (!bNumber)
++    {
++        if (pbValid)
++            *pbValid = false;
+         return -1.0;
++    }
+     if (pbValid)
+         *pbValid = bNumber;
+     if (bSkipBlanks)
+@@ -438,30 +442,36 @@ double CStringProcess::ReadDouble(bool* pbValid, bool bSkipBlanks)
+             dValue = (double)nDigit * dFraction + dValue;
+             dFraction = dFraction / 10.0;
+         }
+-        if (ch == 'E')
++    }
++    if (m_nPos < m_nLen && (m_pszLine[m_nPos] == 'E' || m_pszLine[m_nPos] == 'e'))
++    {
++        ++m_nPos;
++        bool bExpValid = false;
++        int nExp = ReadInt(&bExpValid, false);
++        if (!bExpValid || nExp < -4096 || nExp > 4096)
+         {
+-            if (m_nPos < m_nLen)
+-                ++m_nPos;
+-            int nExp = ReadInt(pbValid, false);
+-            double dScale;
+-            if (nExp < 0)
+-            {
+-                dScale = 0.1;
+-                nExp = -nExp;
+-            }
+-            else
+-            {
+-                dScale = 10.0;
+-            }
+-            if (nExp > 0)
++            if (pbValid)
++                *pbValid = false;
++            return -1.0;
++        }
++        double dScale;
++        if (nExp < 0)
++        {
++            dScale = 0.1;
++            nExp = -nExp;
++        }
++        else
++        {
++            dScale = 10.0;
++        }
++        if (nExp > 0)
++        {
++            double dResult = dValue;
++            do
+             {
+-                double dResult = dValue;
+-                do
+-                {
+-                    dResult = dResult * dScale;
+-                } while (--nExp);
+-                dValue = dResult;
+-            }
++                dResult = dResult * dScale;
++            } while (--nExp);
++            dValue = dResult;
+         }
+     }
+     if (!bPositive)
+diff --git a/JMX_Library/gfx/gfxmainframe/StringProcessW.cpp b/JMX_Library/gfx/gfxmainframe/StringProcessW.cpp
+--- a/JMX_Library/gfx/gfxmainframe/StringProcessW.cpp
++++ b/JMX_Library/gfx/gfxmainframe/StringProcessW.cpp
+@@ -239,14 +239,18 @@ bool CStringProcessW::IsRealAhead(bool bSkipBlanks)
+ }
+ 
+ // 0xB9CFD0. The sign comes from ReadInt; the fraction and the exponent work on the absolute
+-// value. BUG(CL-005): the exponent is only read after a fraction ("1.5E3", not "1E3") and only
+-// after an upper-case 'E', and its ReadInt writes the caller's *pbValid; without a number the
+-// function returns -1.0 and leaves *pbValid unwritten.
++// value. The exponent is accepted after the integer part too and in either case, and its
++// validity goes to a local flag so a bad exponent does not clear the caller's; a failed
++// read clears *pbValid (the original left it unwritten).
+ double CStringProcessW::ReadDouble(bool* pbValid, bool bSkipBlanks)
+ {
+     bool bNumber = IsRealAhead(bSkipBlanks);
+     if (!bNumber)
++    {
++        if (pbValid)
++            *pbValid = false;
+         return -1.0;
++    }
+     if (pbValid)
+         *pbValid = bNumber;
+     if (bSkipBlanks)
+@@ -273,30 +277,36 @@ double CStringProcessW::ReadDouble(bool* pbValid, bool bSkipBlanks)
+             dValue = (double)nDigit * dFraction + dValue;
+             dFraction = dFraction / 10.0;
+         }
+-        if (ch == L'E')
++    }
++    if (m_nPos < m_nLen && (m_pszLine[m_nPos] == L'E' || m_pszLine[m_nPos] == L'e'))
++    {
++        ++m_nPos;
++        bool bExpValid = false;
++        int nExp = ReadInt(&bExpValid, false);
++        if (!bExpValid || nExp < -4096 || nExp > 4096)
+         {
+-            if (m_nPos < m_nLen)
+-                ++m_nPos;
+-            int nExp = ReadInt(pbValid, false);
+-            double dScale;
+-            if (nExp < 0)
+-            {
+-                dScale = 0.1;
+-                nExp = -nExp;
+-            }
+-            else
+-            {
+-                dScale = 10.0;
+-            }
+-            if (nExp > 0)
++            if (pbValid)
++                *pbValid = false;
++            return -1.0;
++        }
++        double dScale;
++        if (nExp < 0)
++        {
++            dScale = 0.1;
++            nExp = -nExp;
++        }
++        else
++        {
++            dScale = 10.0;
++        }
++        if (nExp > 0)
++        {
++            double dResult = dValue;
++            do
+             {
+-                double dResult = dValue;
+-                do
+-                {
+-                    dResult = dResult * dScale;
+-                } while (--nExp);
+-                dValue = dResult;
+-            }
++                dResult = dResult * dScale;
++            } while (--nExp);
++            dValue = dResult;
+         }
+     }
+     if (!bPositive)
+diff --git a/JMX_Library/gfx/gfxmainframe/Tga.cpp b/JMX_Library/gfx/gfxmainframe/Tga.cpp
+--- a/JMX_Library/gfx/gfxmainframe/Tga.cpp
++++ b/JMX_Library/gfx/gfxmainframe/Tga.cpp
+@@ -82,14 +82,14 @@ namespace
+         tmp.m_nPitch = pitch;
+         tmp.m_nBitCount = hdr.byBitCount;
+ 
+-        // Keep the client's existing row order. A raw RLE packet may span rows.
++        // Bit 5 selects the vertical origin. A raw RLE packet may span rows.
+         int remaining = hdr.wWidth * hdr.wHeight;
+         int pending = 0;
+         bool repeat = false;
+         BYTE pixel[4];
+         for (int y = 0; y < hdr.wHeight; ++y)
+         {
+-            int row = (hdr.byDescriptor & 0x10) ? y : hdr.wHeight - 1 - y;
++            int row = (hdr.byDescriptor & 0x20) ? y : hdr.wHeight - 1 - y;
+             BYTE* dst = tmp.m_pData + pitch * row;
+             if (hdr.byImageType == 2)
+             {
+diff --git a/SilkroadOnline/Client/Landscape/MapEngine/SWorld.cpp b/SilkroadOnline/Client/Landscape/MapEngine/SWorld.cpp
+--- a/SilkroadOnline/Client/Landscape/MapEngine/SWorld.cpp
++++ b/SilkroadOnline/Client/Landscape/MapEngine/SWorld.cpp
+@@ -2902,8 +2902,9 @@ void SWorld::DrawPlainWaterSurfaces()
+                     continue;
+ 
+                 int nPortalFrame = GetWaterTextureFrame();
+-                // BUG(CL-1076): the portal id is taken as the portal's colour.
+-                DWORD dwPortalColor = (DWORD)pBlock->GetPortalId();
++                // The portal surface takes the block's ambient colour at 0xB4 alpha (the
++                // original used the portal id as a colour, which is nearly black).
++                DWORD dwPortalColor = pBlock->GetAmbientColor();
+                 g_RStateMgr.SetRenderState(D3DRS_TEXTUREFACTOR, (dwPortalColor & 0x00FFFFFF) | 0xB4000000);
+                 g_RStateMgr.SetTexture(0, m_apWaterTexture[nPortalFrame]);
+                 FogParameter* pFog = pBlock->GetFogParameters();
+diff --git a/SilkroadOnline/Client/client/Effects/CEFUpdater.cpp b/SilkroadOnline/Client/client/Effects/CEFUpdater.cpp
+--- a/SilkroadOnline/Client/client/Effects/CEFUpdater.cpp
++++ b/SilkroadOnline/Client/client/Effects/CEFUpdater.cpp
+@@ -265,8 +265,8 @@ void CEFUpdater::AgeElementsNeverExtinct()
+ {
+     for (CEFElement* pElement = m_elements.GetHead(); pElement; pElement = m_elements.GetNext(pElement))
+     {
+-        // BUG(CL-2057): an element at frame 1 never ages again (most likely meant -1).
+-        if (pElement->m_nFrame != 1)
++        // The not-started frame (-1) does not age; every other frame does.
++        if (pElement->m_nFrame != -1)
+             pElement->m_nFrame += m_pEffect->m_nFrameStep;
+         if (!GetElementLife(pElement))
+             pElement->QueueRetirement();
+diff --git a/SilkroadOnline/Client/client/Windows/CGInterface.cpp b/SilkroadOnline/Client/client/Windows/CGInterface.cpp
+--- a/SilkroadOnline/Client/client/Windows/CGInterface.cpp
++++ b/SilkroadOnline/Client/client/Windows/CGInterface.cpp
+@@ -1514,9 +1514,10 @@ LList<SGInterfaceTextRowB>::Type* CGInterface::GetTextRowListB(BYTE byList)
+ void CGInterface::RestartTimer(BYTE byTimerId, BYTE byPeriod)
+ {
+     KillTimer(byTimerId);
+-    m_nCapeBlinkTicks = 1000 * byPeriod;
+-    // BUG(CL-1912): the timer runs with byPeriod milliseconds, not the byPeriod seconds kept at +0x708.
+-    AddTimer(byTimerId, byPeriod);
++    // The packet reports seconds. BlinkCape consumes one tick per timer callback.
++    const int tickMs = 20;
++    m_nCapeBlinkTicks = (1000 / tickMs) * byPeriod;
++    AddTimer(byTimerId, tickMs);
+ }
+ 
+ // 0x778650: select pTarget (NULL: clear the selection id only). The marker decal follows the target
+diff --git a/SilkroadOnline/Client/client/Core/CGScript.cpp b/SilkroadOnline/Client/client/Core/CGScript.cpp
+--- a/SilkroadOnline/Client/client/Core/CGScript.cpp
++++ b/SilkroadOnline/Client/client/Core/CGScript.cpp
+@@ -1426,10 +1426,9 @@ void CGScript::Parse_S_ObjectAniToIndexDel(CScriptCommandBase** ppCommand, CStri
+     LWString strName;
+     if ( strArg.c_str()[0] == L'*' )
+         strName.assign(strArg.substr(1, strArg.size() - 1), 0, LWString::npos);
+-    // BUG(CL-1920): the name is looked up among the loaded animation files (a handle), not in the
+-    // animation index table S_ObjectAniToIndex uses, although Process_S_ObjectAniToIndexDel takes it
+-    // as an index.
+-    pCommand->m_dwAnimation = reinterpret_cast<DWORD>(FindAnimationHandle(strName));
++    // The name resolves through the animation index table, as in S_ObjectAniToIndex (the
++    // original looked it up among the loaded animation files and passed the handle as an index).
++    pCommand->m_dwAnimation = (DWORD)g_ICScriptObjManager.GetAnimationID(strName);
+ }
+ 
+ // 0x527900
+@@ -4937,7 +4936,8 @@ LWString CGScript::GetScriptFunctionName(PFN_SCRIPT_PROCESS pfnProcess)
+         if ( it->second.pfnProcess == pfnProcess )
+             return it->first;
+     }
+-    // BUG(CL-2061): the original builds the result from a NULL string here (an access violation).
++    // Not in the original (fix): the original built the result from a NULL string here (an access violation); an
++    // unknown handler gives an empty name.
+     return LWString();
+ }
+ 
+diff --git a/SilkroadOnline/Client/client/Core/CGlobalDataManager.cpp b/SilkroadOnline/Client/client/Core/CGlobalDataManager.cpp
+--- a/SilkroadOnline/Client/client/Core/CGlobalDataManager.cpp
++++ b/SilkroadOnline/Client/client/Core/CGlobalDataManager.cpp
+@@ -1843,7 +1843,7 @@ BOOL CGlobalDataManager::LoadData(IFileManager* pFM, const char* pszPath, int nD
+                 if (pZone->strZoneType == L"HEADQUARTERS")
+                     m_mapHeadquartersByName.insert(std::make_pair(strName, pZone));
+                 m_mapEventZoneByName.insert(std::make_pair(strName, pZone));
+-                m_mapEventZone.insert(std::make_pair((BYTE)dwID, pZone));
++                m_mapEventZone.insert(std::make_pair(dwID, pZone));
+                 m_mapStructure.insert(std::make_pair((BYTE)dwID, new SStructNameRecord));
+             }
+             break;
+@@ -3028,9 +3028,9 @@ CRefShopGroupData* CGlobalDataManager::FindShopGroupByName(const LWString& strCo
+ }
+ 
+ // 0x9383E0
+-SEventZoneRecord* CGlobalDataManager::FindEventZone(BYTE byZoneId)
++SEventZoneRecord* CGlobalDataManager::FindEventZone(DWORD dwZoneId)
+ {
+-    LMap<BYTE, SEventZoneRecord*>::Type::iterator it = m_mapEventZone.find(byZoneId);
++    LMap<DWORD, SEventZoneRecord*>::Type::iterator it = m_mapEventZone.find(dwZoneId);
+     if (it == m_mapEventZone.end())
+         return NULL;
+     return it->second;
+diff --git a/SilkroadOnline/Client/client/Core/CGlobalDataManager.h b/SilkroadOnline/Client/client/Core/CGlobalDataManager.h
+--- a/SilkroadOnline/Client/client/Core/CGlobalDataManager.h
++++ b/SilkroadOnline/Client/client/Core/CGlobalDataManager.h
+@@ -618,7 +618,7 @@ public:
+     // 0x8CBA10 (inline): the structures of the event zones (+0x584).
+     LMap<BYTE, SStructNameRecord*>::Type* GetStructureMap() { return &m_mapStructure; } // 0x8CBA10
+     // 0x9383E0 (index name FindRecordAt1364): the event zone byZoneId (map +0x554); NULL if none.
+-    SEventZoneRecord*          FindEventZone(BYTE byZoneId);                       // 0x9383E0
++    SEventZoneRecord*          FindEventZone(DWORD dwZoneId);                     // 0x9383E0
+     // 0x9384C0 (index FindRecordAt1436): the item forge of the siege fortress byFortressId (map +0x59C);
+     // NULL if none.
+     SSiegeItemForgeRecord*     FindSiegeItemForge(BYTE byFortressId);              // 0x9384C0
+@@ -728,7 +728,7 @@ public:
+     LMap<LWString, CStallNetworkData*>::Type        m_mapFmnCategoryTree;       // +530 fmncategorytreedata.txt
+     LMap<WORD, SFmnTidGroupMapRecord*>::Type        m_mapFmnTidGroup;           // +53C fmntidgroupmapdata.txt
+     LMap<DWORD, SSiegeFortressRecord*>::Type        m_mapSiegeFortress;         // +548 siegefortress.txt
+-    LMap<BYTE, SEventZoneRecord*>::Type             m_mapEventZone;             // +554 eventzonedata.txt
++    LMap<DWORD, SEventZoneRecord*>::Type            m_mapEventZone;             // +554 eventzonedata.txt (full zone id)
+     LMultiMap<LWString, SEventZoneRecord*>::Type    m_mapEventZoneByName;       // +560
+     LMultiMap<LWString, SEventZoneRecord*>::Type    m_mapBarricadeByName;       // +56C BARRICADE zones
+     LMultiMap<LWString, SEventZoneRecord*>::Type    m_mapHeadquartersByName;    // +578 HEADQUARTERS zones
+diff --git a/SilkroadOnline/Client/client/Windows/CIEventRuntimeObj.cpp b/SilkroadOnline/Client/client/Windows/CIEventRuntimeObj.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIEventRuntimeObj.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIEventRuntimeObj.cpp
+@@ -123,10 +123,9 @@ void CIEventRuntimeObj::UpdateVisualState()
+     {
+         g_setActiveEventZones.insert(m_dwZoneId);
+ 
+-        // BUG(CL-1020): the zone table is keyed by a BYTE, so only the low byte of the zone id is
+-        // looked up. An unknown zone has no model, fade or placement (the original reads through the
+-        // NULL record).
+-        SEventZoneRecord* pZone = g_GlobalDataManager.FindEventZone((BYTE)m_dwZoneId);
++        // The zone table is keyed by the full zone id. An unknown zone has no model, fade or
++        // placement.
++        SEventZoneRecord* pZone = g_GlobalDataManager.FindEventZone(m_dwZoneId);
+         CCharacterData* pCharacter =
+             pZone ? g_GlobalDataManager.FindCharacterDataByCodeName(pZone->astrText50[0]) : NULL;
+         if (pCharacter)
+diff --git a/SilkroadOnline/Client/client/Windows/CIFAlchemyReinforce.cpp b/SilkroadOnline/Client/client/Windows/CIFAlchemyReinforce.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFAlchemyReinforce.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFAlchemyReinforce.cpp
+@@ -607,9 +607,8 @@ char CIFAlchemyReinforce::DefaultReject(CGWnd* pSourceWnd, int /*arg2*/, int /*n
+             groups.insert(strToken);
+ 
+         int nMatch;
+-        // BUG(CL-1962): a repairable piece is matched against the "weapon" group here (the attribute
+-        // stones above use "honor").
+-        if ( (pTargetItem->HasRepairParam() && HasGroup(groups, kGroupWeapon))
++        // A repairable piece matches the "honor" group, as with the attribute stones above.
++        if ( (pTargetItem->HasRepairParam() && HasGroup(groups, kGroupHonor))
+              || (pTargetRecord->IsWeapon() && HasGroup(groups, kGroupWeapon))
+              || (targetType.IsShield() && HasGroup(groups, kGroupShield)) )
+         {
+diff --git a/SilkroadOnline/Client/client/Windows/CIFEquipment.cpp b/SilkroadOnline/Client/client/Windows/CIFEquipment.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFEquipment.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFEquipment.cpp
+@@ -739,6 +739,8 @@ int CIFEquipment::GetHwanSocketBonus()
+             if ( pOption->dwId == (DWORD)-1 || !pOption->dwId )
+                 continue;
+             CSkillData* pSkill = g_GlobalDataManager.FindSkillDataOnDemand(pOption->dwValue);
++            if ( !pSkill || !pSkill->GetRecord() )
++                continue;
+             const LWString& strCode = pSkill->GetRecord()->strBasicCode;
+             if ( strCode == L"SKILL_ITEM_ETC_SOCKET_STONE_HWAN_E_01"
+                  || strCode == L"SKILL_ITEM_ETC_SOCKET_STONE_HWAN_E_02"
+diff --git a/SilkroadOnline/Client/client/Windows/CIFMinimap.cpp b/SilkroadOnline/Client/client/Windows/CIFMinimap.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFMinimap.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFMinimap.cpp
+@@ -635,23 +635,29 @@ int CIFMinimap::DispatchEnabledPhases()
+             aTile[2].fTileU = fClipRight / m_fZoom; aTile[2].fTileV = fClipBottom / m_fZoom;
+             aTile[3].fTileU = fClipLeft / m_fZoom;  aTile[3].fTileV = fClipBottom / m_fZoom;
+ 
+-            // The tint: the world's ambient light * 400.
+-            // BUG(CL-2034): each channel is cut to a byte before the clamp to 255 (a bright light wraps),
+-            // and the stage 1 colour stays SELECTARG1 (the texture), so the tint is never applied.
++            // The tint: the world's ambient light * 400, clamped to a byte channel before the
++            // conversion (a bright light clamped at 255 instead of wrapping), and modulated
++            // onto the tile texture on stage 1.
+             const D3DXVECTOR3* pAmbient = static_cast<const D3DXVECTOR3*>(g_World.GetEnvironmentColorData());
+-            float fRed = (float)(BYTE)(int)(pAmbient->x * kAmbientTint);
+-            float fGreen = (float)(BYTE)(int)(pAmbient->y * kAmbientTint);
+-            float fBlue = (float)(BYTE)(int)(kAmbientTint * pAmbient->z);
+-            if ( fRed >= 255.0f )
+-                fRed = 255.0f;
+-            if ( fGreen >= 255.0f )
+-                fGreen = 255.0f;
+-            if ( fBlue >= 255.0f )
+-                fBlue = 255.0f;
+-            const DWORD dwTint = D3DCOLOR_ARGB(0xFF, (BYTE)(int)fRed, (BYTE)(int)fGreen, (BYTE)(int)fBlue);
++            int nRed = (int)(pAmbient->x * kAmbientTint);
++            int nGreen = (int)(pAmbient->y * kAmbientTint);
++            int nBlue = (int)(kAmbientTint * pAmbient->z);
++            if ( nRed > 255 )
++                nRed = 255;
++            else if ( nRed < 0 )
++                nRed = 0;
++            if ( nGreen > 255 )
++                nGreen = 255;
++            else if ( nGreen < 0 )
++                nGreen = 0;
++            if ( nBlue > 255 )
++                nBlue = 255;
++            else if ( nBlue < 0 )
++                nBlue = 0;
++            const DWORD dwTint = D3DCOLOR_ARGB(0xFF, (BYTE)nRed, (BYTE)nGreen, (BYTE)nBlue);
+ 
+             g_RStateMgr.SetTexture(1, m_apTileTex[nColumn * TILE_ROWS + nRow]);
+-            g_RStateMgr.SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
++            g_RStateMgr.SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_MODULATE);
+             g_RStateMgr.SetTextureStageState(1, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+             g_RStateMgr.SetTextureStageState(1, D3DTSS_COLORARG2, D3DTA_TFACTOR);
+             g_RStateMgr.SetRenderState(D3DRS_TEXTUREFACTOR, dwTint);
+diff --git a/SilkroadOnline/Client/client/Windows/CIFNewItemMallShopItemSlot.cpp b/SilkroadOnline/Client/client/Windows/CIFNewItemMallShopItemSlot.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFNewItemMallShopItemSlot.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFNewItemMallShopItemSlot.cpp
+@@ -79,6 +79,9 @@ namespace
+     const char* const s_szBadgeSale      = "interface\\mall\\mall_icon_sale.ddj";
+     const char* const s_szBadgePopular   = "interface\\mall\\mall_icon_popular.ddj";
+     const char* const s_szBadgeRecommend = "interface\\mall\\mall_icon_recommendation .ddj";
++    // The countdown badge: the mall has no countdown picture (the original showed the
++    // recommendation picture a second time); the trade-timer icon is the timer asset in the data.
++    const char* const s_szBadgeCountdown = "icon\\etc\\icon_trade_timer.ddj";
+ 
+     CIFNewItemMall* ItemMall()   // 0x7995E0 (inline)
+     {
+@@ -458,8 +461,7 @@ void CIFNewItemMallShopItemSlot::CreateItemBadges()
+     {
+         m_bCountdownActive = 1;
+         RefreshSaleCountdown();
+-        // BUG(CL-2153): the countdown badge shows the recommendation picture.
+-        maker.Add(s_szBadgeRecommend);
++        maker.Add(s_szBadgeCountdown);
+     }
+ }
+ 
+diff --git a/SilkroadOnline/Client/client/Windows/CIFNewItemMallShopSlot.cpp b/SilkroadOnline/Client/client/Windows/CIFNewItemMallShopSlot.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFNewItemMallShopSlot.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFNewItemMallShopSlot.cpp
+@@ -150,13 +150,18 @@ CIFNewItemMallShopSlot::CIFNewItemMallShopSlot()   // : CIFWnd() (0x654520), the
+         m_astrSpecialNames[i] = s_aszSpecialNames[i];
+ }
+ 
+-// 0x7E5740 (scalar deleting 0x7E5E90)
++// 0x7E5740 (scalar deleting 0x7E5E90). The CMallItemData records of m_mapShopItems (new'd by
++// BuildSubcategoryItems) are deleted here; the clean-up 0x7E5540 of the original had no caller.
++// The containers then tear down (reverse order), then ~CIFWnd (0x653720) - implicit. The windows
++// are children of the panel and go with it.
+ CIFNewItemMallShopSlot::~CIFNewItemMallShopSlot()
+ {
+-    // The containers (in reverse order), then ~CIFWnd (0x653720) - implicit. The windows are children
+-    // of the panel and go with it.
+-    // BUG(CL-2158): the records of m_mapShopItems (new'd by BuildSubcategoryItems) are never deleted;
+-    // the clean-up 0x7E5540 has no caller.
++    for ( ShopItemMap::iterator itTab = m_mapShopItems.begin(); itTab != m_mapShopItems.end(); ++itTab )
++    {
++        SlotItemMap& slots = itTab->second;
++        for ( SlotItemMap::iterator it = slots.begin(); it != slots.end(); ++it )
++            delete it->second;
++    }
+ }
+ 
+ // 0x7E6050
+@@ -776,7 +781,7 @@ void CIFNewItemMallShopSlot::BuildSubcategoryItems(CIFNewItemMallShopMainSlot* p
+                 if ( wSaleTag & SALE_TAG_ADVERTISING )
+                     m_avecSpecial[4].push_back(pItem);
+                 if ( wSaleTag & SALE_TAG_LIMITED_PERIOD )
+-                    m_avecSpecial[4].push_back(pItem);   // BUG(CL-2157): the advertising list, not [5]
++                    m_avecSpecial[5].push_back(pItem);   // its own list, not the advertising list [4]
+                 g_pCGInterface->AddPendingAction(PackageIdOf(pItem->GetPackageItem()), reinterpret_cast<int>(pItem));
+             }
+             // The original reads the package's first scrap entry (checked) and drops it; the first
+@@ -866,12 +871,15 @@ void CIFNewItemMallShopSlot::BuildShopCategories()
+         }
+     }
+ 
+-    // The special lists by sale tag bit (no list for the limited-period bit).
++    // The special lists by sale tag bit. The limited-period list has no name key in the
++    // original client (only five are loaded), so its tab button text stays empty until a
++    // sixth key exists in the text data.
+     m_mapSpecialLists.insert(SpecialListMap::value_type(SALE_TAG_UPDATE, &m_avecSpecial[0]));
+     m_mapSpecialLists.insert(SpecialListMap::value_type(SALE_TAG_BEST_SELLER, &m_avecSpecial[1]));
+     m_mapSpecialLists.insert(SpecialListMap::value_type(SALE_TAG_ADVERTISING, &m_avecSpecial[4]));
+     m_mapSpecialLists.insert(SpecialListMap::value_type(SALE_TAG_SALE, &m_avecSpecial[2]));
+     m_mapSpecialLists.insert(SpecialListMap::value_type(SALE_TAG_RECOMMENDATION, &m_avecSpecial[3]));
++    m_mapSpecialLists.insert(SpecialListMap::value_type(SALE_TAG_LIMITED_PERIOD, &m_avecSpecial[5]));
+     BuildSpecialCategories(pHotTab);
+     m_pTabBarHost->LayoutSlots();
+     m_pScrollView->RefreshLayout();
+diff --git a/SilkroadOnline/Client/client/Windows/CIFNewItemMallShopSlot.h b/SilkroadOnline/Client/client/Windows/CIFNewItemMallShopSlot.h
+--- a/SilkroadOnline/Client/client/Windows/CIFNewItemMallShopSlot.h
++++ b/SilkroadOnline/Client/client/Windows/CIFNewItemMallShopSlot.h
+@@ -209,7 +209,7 @@ public:
+     int                         m_nSpecialIdCounter;    // +0x8A0
+     SpecialListMap              m_mapSpecialLists;      // +0x8A4 sale tag bit -> m_avecSpecial entry
+     SpecialListMap              m_mapSpecialListsB;     // +0x8B0 (constructed / destroyed only)
+-    MallItemVector              m_avecSpecial[SPECIAL_LIST_COUNT];      // +0x8BC (see BUG(CL-2157))
++    MallItemVector              m_avecSpecial[SPECIAL_LIST_COUNT];      // +0x8BC one per sale tag bit
+     LSet<DWORD>::Type           m_setListedPackages;    // +0x91C package ids already in a hot list
+     LWString                    m_astrSpecialNames[SPECIAL_LIST_COUNT]; // +0x928 text keys (5 set)
+     DWORD                       m_dw9D0;                // +0x9D0 (not accessed)
+diff --git a/SilkroadOnline/Client/client/Controls/CIFSlotWithHelp.cpp b/SilkroadOnline/Client/client/Controls/CIFSlotWithHelp.cpp
+--- a/SilkroadOnline/Client/client/Controls/CIFSlotWithHelp.cpp
++++ b/SilkroadOnline/Client/client/Controls/CIFSlotWithHelp.cpp
+@@ -1190,7 +1190,10 @@ void CIFSlotWithHelp::AppendSocketHelp(CIFHelperBubbleWindow* pBubble)
+         if ( pSocket->dwId )
+         {
+             SItemRecord* pStone = g_GlobalDataManager.GetItemData(pSocket->dwId);
+-            SSkillRecord* pSkill = g_GlobalDataManager.FindSkillDataOnDemand(pSocket->dwValue)->GetRecord();
++            CSkillData* pSkillData = g_GlobalDataManager.FindSkillDataOnDemand(pSocket->dwValue);
++            SSkillRecord* pSkill = pSkillData ? pSkillData->GetRecord() : NULL;
++            if ( !pStone || !pSkill )
++                continue;
+             wchar_t szLine[128];
+             swprintf_s(szLine, 128, L"%s %s%d", Text(pStone->strNameStrID), Text(L"UIIT_STT_LEVEL_LV"),
+                        pSkill->byBasicLevel);
+@@ -1891,10 +1894,11 @@ BOOL CIFSlotWithHelp::BuildRelatedItemTooltip()
+ 
+         DWORD dwKind;
+         DWORD dwSkillId = m_slotItem.GetMagicOptionSlot(i)->dwValue;
+-        if ( dwSkillId )
++        CSkillData* pSkillData = dwSkillId ? g_GlobalDataManager.FindSkillDataOnDemand(dwSkillId) : NULL;
++        SSkillRecord* pSkill = pSkillData ? pSkillData->GetRecord() : NULL;
++        if ( dwSkillId && pSkill )
+         {
+             pEntry->m_nSourceIndex = GetEquipSlotFromTypeId(m_slotItem.GetRefObjData()->wTypeBits);   // inline 0x6667D0
+-            SSkillRecord* pSkill = g_GlobalDataManager.GetSkillData(dwSkillId);
+             pEntry->SetHelpTarget(dwSkillId);
+             pEntry->SetSlotWindowKind(pOption->dwId);
+             pEntry->SetPrimaryTextureName(pSkill->strUIIconFile, 0, 0);
+@@ -4768,9 +4772,10 @@ char CIFSlotWithHelp::AppendPetHelp(CIFHelperBubbleWindow* pBubble)
+     switch ( type.GetTID4() )
+     {
+     case 1:
+-        // BUG(CL-2117): the recall time line ("PARAM_RECALL_TIME <n> s" of parameter 0) is formatted
+-        // but never added; nothing is shown.
+-        return 0;
++        swprintf_s(szLine, 256, L"%s %d%s", Text(L"PARAM_RECALL_TIME"), (int)pRecord->adwParamType[0] / 1000,
++                   Text(L"PARAM_SECOND"));
++        pBubble->AddTextLine(LWString(szLine), 0, kColorWhite, 0, 1);
++        return 1;
+     case 6: case 7: case 8: case 9: case 11: case 20:
+     {
+         // the cool-down: the remaining time of the group / item delay (re-shown every second), else
+diff --git a/SilkroadOnline/Client/client/Windows/CIFSpecialtyDeal.cpp b/SilkroadOnline/Client/client/Windows/CIFSpecialtyDeal.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFSpecialtyDeal.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFSpecialtyDeal.cpp
+@@ -254,7 +254,7 @@ void CIFSpecialtyDeal::CloseDeal()
+ }
+ 
+ // 0x74E230
+-int CIFSpecialtyDeal::CalculateTradeScale(unsigned __int64 /*n64Total*/)
++int CIFSpecialtyDeal::CalculateTradeScale(unsigned __int64 n64Total)
+ {
+     const DWORD dwDivisor = LevelGoldDivisor();
+     float fRarityFactor = 1.0f;
+@@ -264,8 +264,13 @@ int CIFSpecialtyDeal::CalculateTradeScale(unsigned __int64 /*n64Total*/)
+     else if ( dwRarity == 2 )
+         fRarityFactor = 30.0f;
+ 
+-    // BUG(CL-2141): the points come from the quantity, the total passed in is not used.
+-    const DWORD dwPoints = (DWORD)(348 * m_nCount) / dwDivisor;
++    // The points come from the total passed in: total / unit price is the quantity it buys
++    // (348 is TRADE_SCALE_POINT, the same constant OnTradeScaleChanged inverts). With a zero
++    // unit price the current quantity stands in.
++    const DWORD dwCount = m_n64UnitPrice
++        ? (DWORD)(n64Total / (unsigned __int64)m_n64UnitPrice)
++        : m_nCount;
++    const DWORD dwPoints = (DWORD)(348 * dwCount) / dwDivisor;
+     const __int64 n64Points = (__int64)((double)dwPoints / (40.0 / fRarityFactor));
+     if ( !n64Points )
+         return 0;
+diff --git a/SilkroadOnline/Client/client/Windows/CNIFGuildWar.cpp b/SilkroadOnline/Client/client/Windows/CNIFGuildWar.cpp
+--- a/SilkroadOnline/Client/client/Windows/CNIFGuildWar.cpp
++++ b/SilkroadOnline/Client/client/Windows/CNIFGuildWar.cpp
+@@ -270,22 +270,28 @@ void CNIFGuildWar::ResetSelection()
+     KillTimer(TIMER_TIME_LEFT);
+ }
+ 
+-// 0x5AD780: only the selected war's time is counted down (BUG(CL-2017)).
++// 0x5AD780: every running war counts down; the selected one's text is refreshed.
+ void CNIFGuildWar::TickTimeLeft()
+ {
+-    SHostileGuildWar* pWar = static_cast<SHostileGuildWar*>(g_charDependentData.FindHostileGuild(m_dwSelectedWarId));
+-    if ( !pWar || pWar->dwField3C == TIME_UNLIMITED )
+-        return;
+-    if ( (int)pWar->dwField3C > 0 )
+-    {
+-        --pWar->dwField3C;
+-        wchar_t szTime[128];
+-        FormatTimeLeft(szTime, 128, pWar->dwField3C);
+-        m_pTimeLeft->SetText(szTime);
+-    }
+-    else
++    for ( LVector<DWORD>::Type::iterator it = m_vecWarIds.begin(); it != m_vecWarIds.end(); ++it )
+     {
+-        pWar->dwField3C = 0;
++        SHostileGuildWar* pWar = static_cast<SHostileGuildWar*>(g_charDependentData.FindHostileGuild(*it));
++        if ( !pWar || pWar->dwField3C == TIME_UNLIMITED )
++            continue;
++        if ( (int)pWar->dwField3C > 0 )
++        {
++            --pWar->dwField3C;
++            if ( *it == m_dwSelectedWarId )
++            {
++                wchar_t szTime[128];
++                FormatTimeLeft(szTime, 128, pWar->dwField3C);
++                m_pTimeLeft->SetText(szTime);
++            }
++        }
++        else
++        {
++            pWar->dwField3C = 0;
++        }
+     }
+ }
+ 
+diff --git a/SilkroadOnline/Client/client/Windows/CNIFOption.cpp b/SilkroadOnline/Client/client/Windows/CNIFOption.cpp
+--- a/SilkroadOnline/Client/client/Windows/CNIFOption.cpp
++++ b/SilkroadOnline/Client/client/Windows/CNIFOption.cpp
+@@ -930,8 +930,10 @@ void CNIFOption::UpdateCustomGraphicsPreset()
+ {
+     SDisplayConfig& config = GetCurrentConfig();
+     bool bChanged = false;
+-    for ( int i = 1; i <= 13; ++i )
++    for ( int i = 1; i < VIDEO_OPTION_COUNT; ++i )
+     {
++        if ( i == 14 )
++            continue;
+         if ( config.current.abEntry[i] != m_aVideoOption[i].bySelection )
+         {
+             bChanged = true;
+@@ -1272,12 +1274,15 @@ void CNIFOption::SaveOptions()
+     record.nRequestedWidth = g_Game.m_nRequestedWidth;
+     record.nRequestedHeight = g_Game.m_nRequestedHeight;
+     memcpy(record.abOption, g_Game.m_abSilkCfgOption, sizeof(record.abOption));
+-    HKEY hKey;
+-    DWORD dwDisposition;
+-    RegCreateKeyExA(HKEY_LOCAL_MACHINE, g_Game.m_settings.strRegistryKey.c_str(), 0, "", 0, KEY_ALL_ACCESS, NULL,
+-                    &hKey, &dwDisposition);
+-    RegSetValueExA(hKey, "Option", 0, REG_BINARY, reinterpret_cast<const BYTE*>(&record), sizeof(record));
+-    RegCloseKey(hKey);
++    // Not in the original (fix): 0x5F7CE0 writes and closes the registry key even when RegCreateKeyExA fails.
++    HKEY hKey = NULL;
++    DWORD dwDisposition = 0;
++    if ( RegCreateKeyExA(HKEY_LOCAL_MACHINE, g_Game.m_settings.strRegistryKey.c_str(), 0, "", 0, KEY_ALL_ACCESS, NULL,
++                         &hKey, &dwDisposition) == ERROR_SUCCESS && hKey )
++    {
++        RegSetValueExA(hKey, "Option", 0, REG_BINARY, reinterpret_cast<const BYTE*>(&record), sizeof(record));
++        RegCloseKey(hKey);
++    }
+ }
+ 
+ // 0x5F6BE0
+diff --git a/SilkroadOnline/Client/client/Network/CNIFSocketWnd.cpp b/SilkroadOnline/Client/client/Network/CNIFSocketWnd.cpp
+--- a/SilkroadOnline/Client/client/Network/CNIFSocketWnd.cpp
++++ b/SilkroadOnline/Client/client/Network/CNIFSocketWnd.cpp
+@@ -371,7 +371,12 @@ void CNIFSocketWnd::RefreshSocketSlots(CSOItem* pItem)
+             {
+                 SetSocketSlotState((BYTE)i, SOCKET_FILLED);
+                 SItemRecord* pStone = g_GlobalDataManager.GetItemData(pItem->GetMagicOptionSlot(i)->dwId);
+-                g_GlobalDataManager.GetSkillData(pItem->GetMagicOptionSlot(i)->dwValue);   // result unused
++                if ( !pStone )
++                    continue;
++                // Preload the stone's skill for the tooltip; a skill id that is not in
++                // the client data must not take the window down (GetSkillData
++                // dereferences the on-demand result unchecked).
++                g_GlobalDataManager.FindSkillDataOnDemand(pItem->GetMagicOptionSlot(i)->dwValue);
+                 CSOItem stone;
+                 stone.SetRefItemId(pStone->dwID);
+                 stone.SetQuantity(1);
+@@ -627,8 +632,9 @@ void CNIFSocketWnd::OnSocketResult(BYTE byInventorySlot)
+             m_pItemSlot->GetSlotObject()->GetMagicOptionSlot((int)m_dwOperationArg);
+         const SItemRecord* pStone = g_GlobalDataManager.GetItemData(pSocket->dwId);
+         CSkillData* pSkill = g_GlobalDataManager.FindSkillDataOnDemand(pSocket->dwValue);
++        const int nSkillLevel = ( pSkill && pSkill->GetRecord() ) ? (int)pSkill->GetRecord()->byBasicLevel : 0;
+         swprintf_s(szText, 128, g_TextStringManager.GetText(L"UIIT_MSG_SOCKET_ALCHEMY_SUCCESS")->c_str(),
+-                   ItemName(pStone)->c_str(), (int)pSkill->GetRecord()->byBasicLevel);
++                   pStone ? ItemName(pStone)->c_str() : L"", nSkillLevel);
+         g_pCGInterface->ShowSystemMessageByType(0, szText);
+         m_pEffect->SetVisible(0);
+         KillTimer(TIMER_EFFECT);
+diff --git a/SilkroadOnline/Client/client/Core/CPMLLayer.cpp b/SilkroadOnline/Client/client/Core/CPMLLayer.cpp
+--- a/SilkroadOnline/Client/client/Core/CPMLLayer.cpp
++++ b/SilkroadOnline/Client/client/Core/CPMLLayer.cpp
+@@ -630,6 +630,7 @@ int CPMLLayer::AppendResourceLine(int nY, int nHeight, int nSpacing, char alignm
+     pLine->nY       = nY;
+     pLine->nHeight  = nHeight;
+     pLine->nSpacing = nSpacing;
++    pLine->bAlignmentApplied = 0;   // a pooled record may carry a previous line's flag
+     if (!pCurrentLine || alignment)
+         pLine->alignment = alignment;
+     else
+@@ -647,7 +648,7 @@ void CPMLLayer::ApplyLineAlignment()
+     for (LList<_PMLResList*>::Type::iterator itLine = m_lineResourceList.begin(); itLine != m_lineResourceList.end(); ++itLine)
+     {
+         _PMLResList* pLine = *itLine;
+-        if (pLine->resources.empty() || pLine->alignment == 1)
++        if (pLine->resources.empty() || pLine->alignment == 1 || pLine->bAlignmentApplied)
+             continue;
+ 
+         const SPMLResource* pFirst = pLine->resources.front();
+@@ -658,7 +659,7 @@ void CPMLLayer::ApplyLineAlignment()
+         else if (pLine->alignment == 3)
+             nShift = (short)(size.cx - (pLast->nX + pLast->nWidth));
+ 
+-        // BUG(CL-2218): a second call shifts the already shifted resources again.
++        // Shifted once; a second call leaves the line alone (bAlignmentApplied above).
+         for (LVector<SPMLResource*>::Type::iterator it = pLine->resources.begin(); it != pLine->resources.end(); ++it)
+         {
+             SPMLResource* pResource = *it;
+@@ -688,6 +689,7 @@ void CPMLLayer::ApplyLineAlignment()
+                 break;
+             }
+         }
++        pLine->bAlignmentApplied = 1;
+     }
+ }
+ 
+@@ -1002,8 +1004,10 @@ POINT CPMLLayer::LayoutClosingTag(const __PML_TAG_COMMAND* pTag, int x, int y)
+         pos.y += pLine->nHeight + pLine->nSpacing;
+         pos.x = 0;
+         PopSpacingStyle();
+-        SSpacingStyle* pSpacing = GetCurrentSpacingStyle();   // BUG(CL-2216): not checked for NULL here
+-        AppendResourceLine(pos.y, 0, pSpacing->word0, (char)pSpacing->alignWord);
++        SSpacingStyle* pSpacing = GetCurrentSpacingStyle();
++        // Not in the original (fix): checked for NULL like the </p> branch (the original dereferenced it here).
++        if (pSpacing)
++            AppendResourceLine(pos.y, 0, pSpacing->word0, (char)pSpacing->alignWord);
+         break;
+     }
+     case 8:     // </font>
+diff --git a/SilkroadOnline/Client/client/Core/CPMLLayer.h b/SilkroadOnline/Client/client/Core/CPMLLayer.h
+--- a/SilkroadOnline/Client/client/Core/CPMLLayer.h
++++ b/SilkroadOnline/Client/client/Core/CPMLLayer.h
+@@ -101,12 +101,13 @@ public:
+     // CPMLLayer::_PMLResList: one layout line (pool "PML007" 0xEEF010; New 0x9AEBA0 zeroes the scalars).
+     struct _PMLResList
+     {
+-        _PMLResList() : nY(0), nHeight(0), nSpacing(0), alignment(0) {}
++        _PMLResList() : nY(0), nHeight(0), nSpacing(0), alignment(0), bAlignmentApplied(0) {}
+ 
+         int                            nY;          // +0x00 the line's top in the layer
+         int                            nHeight;     // +0x04 the tallest resource of the line
+         int                            nSpacing;    // +0x08 the space below the line
+         char                           alignment;   // +0x0C 1 left, 2 center, 3 right (0 = inherit)
++        char                           bAlignmentApplied; // +0x0D ApplyLineAlignment already shifted this line
+         LVector<SPMLResource*>::Type   resources;   // +0x10 the line's resources, left to right (owned)
+     };
+ 
+diff --git a/SilkroadOnline/Client/client/Core/CPMLParser.cpp b/SilkroadOnline/Client/client/Core/CPMLParser.cpp
+--- a/SilkroadOnline/Client/client/Core/CPMLParser.cpp
++++ b/SilkroadOnline/Client/client/Core/CPMLParser.cpp
+@@ -216,8 +216,7 @@ BOOL CPMLParser::IsSml2Text(const LWString& strText)
+ {
+     if (strText.size() <= 13)
+         return FALSE;
+-    // BUG(CL-1900): the closing-tag test is find() != 0, so a text without "</sml2>" passes too.
+-    return strText.substr(0, 6) == L"<sml2>" && strText.find(L"</sml2>") != 0;
++    return strText.substr(0, 6) == L"<sml2>" && strText.find(L"</sml2>") != LWString::npos;
+ }
+ 
+ // 0x9B3B60
+diff --git a/SilkroadOnline/Client/client/Gameplay/CQuestManager.cpp b/SilkroadOnline/Client/client/Gameplay/CQuestManager.cpp
+--- a/SilkroadOnline/Client/client/Gameplay/CQuestManager.cpp
++++ b/SilkroadOnline/Client/client/Gameplay/CQuestManager.cpp
+@@ -78,7 +78,9 @@ void CQuestManager::RemoveQuestEntry(DWORD dwQuestId)
+             break;
+         }
+     }
++    SQuest* pQuest = it->second;
+     m_mapQuests.erase(it);
++    delete pQuest;
+ }
+ 
+ // 0x8B9290
+diff --git a/SilkroadOnline/Client/client/Gameplay/CSOItem.cpp b/SilkroadOnline/Client/client/Gameplay/CSOItem.cpp
+--- a/SilkroadOnline/Client/client/Gameplay/CSOItem.cpp
++++ b/SilkroadOnline/Client/client/Gameplay/CSOItem.cpp
+@@ -131,9 +131,11 @@ CSOItem::CSOItem()
+     Reset();
+ }
+ 
+-// 0x8BEDD0. The members tear themselves down; the timed effects are not freed. BUG(CL-1607).
++// 0x8BEDD0. The members tear themselves down; the timed effect entries are freed too.
+ CSOItem::~CSOItem()
+ {
++    for (TimedEffectVec::iterator it = m_vecTimedEffects.begin(); it != m_vecTimedEffects.end(); ++it)
++        free(*it);      // allocated with ::operator new in SetTimedEffect
+ }
+ 
+ // 0x5D2CB0 (slot 2): scalar deleting destructor emitted from the virtual ~CSOItem: ~CSOItem, then
+@@ -158,6 +160,8 @@ void CSOItem::Reset()
+     m_strName.clear();
+     m_byState = 1;
+     m_n64RemainMs = -1;
++    for (TimedEffectVec::iterator it = m_vecTimedEffects.begin(); it != m_vecTimedEffects.end(); ++it)
++        free(*it);      // allocated with ::operator new in SetTimedEffect
+     m_vecTimedEffects.clear();
+     m_vecCategoryOptions.clear();
+     m_dwRefItemId = 0;
+@@ -306,9 +310,12 @@ void CSOItem::ReadOptionData(CMsgStreamBuffer* pMsg)
+             pMsg->ReadBytes(&value, 8);
+             if (byType == 1)
+             {
+-                // The fixed magic options: the id in the high dword, the low byte as the value.
++                // The fixed magic options: the id in the high dword, the option id
++                // (the low WORD of dwLow; the server packs nOptLvl above it) as the value.
++                // Keeping only the low byte truncated skill ids >= 256, and the socket
++                // window's skill lookup then loaded a wrong/nonexistent skill.
+                 m_aMagicOptions[bySlot].dwId = value.dwHigh;
+-                m_aMagicOptions[bySlot].dwValue = (BYTE)value.dwLow;
++                m_aMagicOptions[bySlot].dwValue = (WORD)value.dwLow;
+             }
+             else if (byType == 2)
+             {

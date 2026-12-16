@@ -97,20 +97,13 @@ BOOL CGuildCommon::Initialize(CInstanceGuild* pRecord)
         BSAssertFail();
         return FALSE;
     }
+    // A history clean-up failure is nonfatal. Keep the signed procedure result.
     int nResult = (int)llValue;
     if (nResult == -3)
-    {
         LogPrintf(0x2000001, "Failed to delete gp history. Unknown DB Error[%d]. GuildID[%d]",
                   nResult, m_pRecord->ID);
-        BSAssertFail();
-        return FALSE;
-    }
     if (nResult == -1)
-    {
         LogPrintf(0x2000001, "Failed to delete gp history. Not found guild[%d]", m_pRecord->ID);
-        BSAssertFail();
-        return FALSE;
-    }
     memset(szSql, 0, sizeof(szSql));
     if (StringCchPrintfA(szSql, 0xC00, "SELECT TOP 100 * FROM _GPHistory WHERE GuildID = %d AND "
                          "UsedTime >= ( GETDATE() - 30 ) ORDER BY ID DESC", m_pRecord->ID))

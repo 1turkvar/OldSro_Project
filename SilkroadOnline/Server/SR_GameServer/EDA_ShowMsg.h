@@ -34,7 +34,7 @@ public:
     ED_POS  m_Pos2;                     // +25C
     BYTE    m_by26C;                    // +26C
     WORD    m_w26E;                     // +26E
-    DWORD   m_dw270;                    // +270 read as DWORD, written as BYTE
+    DWORD   m_dw270;                    // +270 serialized as DWORD
     BYTE    m_by274;                    // +274
     DWORD   m_dw278;                    // +278
     DWORD   m_dw27C;                    // +27C kind 1

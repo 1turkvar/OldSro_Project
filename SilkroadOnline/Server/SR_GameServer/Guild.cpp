@@ -4162,22 +4162,13 @@ BOOL CGuildCommon::Initialize(CInstanceGuild* pRecord)
         BSAssertFail();
         return FALSE;
     }
-    // BUG(SM-202): the same code as SR_ShardManager's: the result is zero-extended from its low
-    // byte before it is compared with -3 and -1, so neither failure is ever logged.
-    int nResult = (BYTE)llValue;
+    // A history clean-up failure is nonfatal. Keep the signed procedure result.
+    int nResult = (int)llValue;
     if (nResult == -3)
-    {
         LogPrintf(0x2000001, "Failed to delete gp history. Unknown DB Error[%d]. GuildID[%d]",
-                  nExec, m_pRecord->ID);
-        BSAssertFail();
-        return FALSE;
-    }
+                  nResult, m_pRecord->ID);
     if (nResult == -1)
-    {
         LogPrintf(0x2000001, "Failed to delete gp history. Not found guild[%d]", m_pRecord->ID);
-        BSAssertFail();
-        return FALSE;
-    }
     memset(szSql, 0, sizeof(szSql));
     if (StringCchPrintfA(szSql, 0xC00, "SELECT TOP 100 * FROM _GPHistory WHERE GuildID = %d AND "
                          "UsedTime >= ( GETDATE() - 30 ) ORDER BY ID DESC", m_pRecord->ID))

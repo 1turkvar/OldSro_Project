@@ -78,7 +78,9 @@ void CQuestManager::RemoveQuestEntry(DWORD dwQuestId)
             break;
         }
     }
+    SQuest* pQuest = it->second;
     m_mapQuests.erase(it);
+    delete pQuest;
 }
 
 // 0x8B9290

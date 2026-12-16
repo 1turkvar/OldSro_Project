@@ -1,3 +1,4 @@
+#include <limits.h>
 #include "MsgStreamBuffer.h"
 
 #include <string.h>
@@ -89,8 +90,7 @@ CMsgStreamBuffer::CMsgStreamBuffer(WORD wMsgID, const void* pData, int nSize, in
         {
             m_pCur->pData = const_cast<char*>(src);     // borrow the source slice
         }
-        // As WriteBytes, a full last node is followed by an empty one.
-        if (remaining < 4096)
+        if (remaining <= 4096)
             break;
         src += 4096;
         remaining -= 4096;
@@ -131,6 +131,11 @@ int CMsgStreamBuffer::ReadBytes(void* pDest, int nSize)
     }
     if (nSize > 0)
     {
+        // A diagnostic read during writing must not consume the append cursor.
+        SMsgStreamNode* writeCursor = m_pCur;
+        m_pCur = m_pHead;
+        for (int i = m_nRead / 4096; i > 0; --i)
+            m_pCur = m_pCur->pNext;
         int remaining = nSize;
         do
         {
@@ -152,6 +157,8 @@ int CMsgStreamBuffer::ReadBytes(void* pDest, int nSize)
             remaining -= chunk;
         }
         while (remaining > 0);
+        if (m_nMode == 1)
+            m_pCur = writeCursor;
         return nSize;
     }
     return nSize;
@@ -162,7 +169,7 @@ void* CMsgStreamBuffer::WriteBytes(const void* pSrc, int nSize)
 {
     void* result = const_cast<void*>(pSrc);
     const char* in = static_cast<const char*>(pSrc);
-    if (nSize < 0)
+    if (nSize < 0 || nSize > INT_MAX - m_nWritten)
     {
         DumpContents();
         if (!BSAssertDialog(247, g_szAssertFile, g_szFmtOverflow, m_wMsgID, m_nRead, m_nWritten, nSize))
@@ -171,25 +178,26 @@ void* CMsgStreamBuffer::WriteBytes(const void* pSrc, int nSize)
     }
     if (nSize > 0)
     {
+        if (m_nMode != 1)
+        {
+            m_pCur = m_pHead;
+            for (int i = m_nWritten ? (m_nWritten - 1) / 4096 : 0; i > 0; --i)
+                m_pCur = m_pCur->pNext;
+        }
         do
         {
             size_t chunk = nSize;
             int off = m_nWritten % 4096;
-            SMsgStreamNode* cur = m_pCur;
-            void* data = cur->pData;
-            // A write that fills the node moves on to the next one (allocated when absent), since
-            // the offset in the node is m_nWritten % 4096.
-            if (nSize >= 4096 - off)   // BUG(CL-0965): writing exactly 4096 allocates an extra node.
+            // On exact fill keep the cursor on the last written node until the next write.
+            if (off == 0 && m_nWritten != 0)
             {
-                chunk = 4096 - off;
-                SMsgStreamNode* next = cur->pNext;
-                if (!next)
-                {
-                    next = AllocNode();
-                    cur->pNext = next;
-                }
-                m_pCur = next;
+                if (!m_pCur->pNext)
+                    m_pCur->pNext = AllocNode();
+                m_pCur = m_pCur->pNext;
             }
+            void* data = m_pCur->pData;
+            if (nSize > 4096 - off)
+                chunk = 4096 - off;
             result = const_cast<char*>(in);
             if (in)
             {
