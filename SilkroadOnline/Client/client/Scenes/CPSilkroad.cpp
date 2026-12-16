@@ -1,5 +1,6 @@
 #include "NavMesh_new/RegionManagerBody.h"   // (winsock2.h before windows.h, as the other CIGIDObject users)
 #include "CPSilkroad.h"
+#include "CrowdRender.h"
 #include <new>                                  // placement new
 #include "CGlobalObj.h"                         // g_GlobalObj: the crowd flag
 #include <math.h>                               // sqrt
@@ -33,7 +34,6 @@ extern SGWndRuntimeClass g_CICScriptObjRuntimeClass;   // 0x00EF1D8C  CICScriptO
 
 namespace
 {
-    const int   kCrowdCharacterCount = 100;     // g_GlobalObj.m_bManyCharacters from this many characters on
     const DWORD kDistanceIndexLimit  = 10000;
     const float kScriptObjVisibleRange = 600.0f;
 
@@ -115,7 +115,7 @@ void CPSilkroad::OnTimer(DWORD dwTimerId)
         if ( fast_multi_map<DWORD, DWORD>::SNode* pNode = g_distanceToCameraIndex.InsertKey(dwKey) )  // 0x84A350
             pNode->value = pObject->m_dwEntityId;
     }
-    g_GlobalObj.m_bManyCharacters = CharLink::ms_nCount >= kCrowdCharacterCount;
+    g_GlobalObj.m_bManyCharacters = CrowdRender::IsCrowded(CharLink::ms_nCount);
 }
 
 // slot 12 (0x849C60)

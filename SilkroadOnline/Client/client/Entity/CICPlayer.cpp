@@ -1,5 +1,6 @@
 #include "NavMesh_new/RegionManagerBody.h"   // IRegionManager / g_pRegionManager (winsock2.h before windows.h)
 #include "CIFAction.h"
+#include "CrowdRender.h"
 #include "CIFMainPopup.h"
 #include "CEntityManager.h"
 #include "CGWorld.h"                    // g_pGWorld (the region loader)
@@ -111,7 +112,6 @@ namespace
     const BYTE  kStateSitBit         = 0x04;    // m_wActiveStates bit of state 2
     const int   kVisibilityTranslucent = 4;
     const int   kStateDeath          = 1;
-    const int   kCrowdCharacterCount = 100;     // g_GlobalObj.m_bManyCharacters from this many characters on
     const DWORD kDistanceIndexLimit  = 10000;
     const int   kIconFreePvpOff      = 84;
     const int   kIconFreePvpOn       = 85;
@@ -690,7 +690,7 @@ void CICPlayer::OnTimer(DWORD dwTimerId)
             if (fast_multi_map<DWORD, DWORD>::SNode* pNode = g_distanceToCameraIndex.InsertKey(dwKey))
                 pNode->value = pObject->m_dwEntityId;
         }
-        g_GlobalObj.m_bManyCharacters = CharLink::ms_nCount >= kCrowdCharacterCount;
+        g_GlobalObj.m_bManyCharacters = CrowdRender::IsCrowded(CharLink::ms_nCount);
         return;
     }
 

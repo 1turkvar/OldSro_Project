@@ -299,10 +299,13 @@ void CAniMixer::ApplyAnimations(DWORD dwElapsed, int bOnlyDirty)
 {
     if (g_GlobalObj.m_bManyCharacters && m_nFrameSkipLimit && !bOnlyDirty &&
         m_aniTypeLists[ANITYPE_ONESHOT].empty() && !m_aniTypeLists[ANITYPE_CYCLIC].empty() &&
-        m_pOwner->m_rotations.empty() && !m_pOwner->HasAnyTrailSource() &&
-        CrowdRender::SkipPose(m_nFrameSkip, m_nFrameSkipLimit, dwElapsed))
-        return;
-    m_nFrameSkip = 0;
+        m_pOwner->m_rotations.empty() && !m_pOwner->HasAnyTrailSource())
+    {
+        if (CrowdRender::SkipPose(m_nFrameSkip, m_nFrameSkipLimit, dwElapsed))
+            return;
+    }
+    else
+        m_nFrameSkip = 0;
 
     CRTSkeleton* pSkeleton = m_pOwner->m_pSkeleton;
     pSkeleton->ResetBlends(bOnlyDirty);   // 0xC4C3F0

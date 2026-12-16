@@ -5,6 +5,7 @@ namespace
 {
     struct SWaterHistory
     {
+        bool enhanced;
         DWORD draw, time;
         WORD region;
         float height;
@@ -14,12 +15,37 @@ namespace
         bool Reuse(DWORD current, DWORD now, WORD zone, float level, bool submerged,
                    const SGFXCamera& camera) const
         {
-            return valid && current - draw == 1 && now - time <= 40 &&
+            const DWORD age = current - draw;
+            return valid && age >= 1 && age <= (enhanced ? 3u : 1u) && now - time <= 40 &&
                    zone == region && level == height && submerged == below &&
                    memcmp(&view, &camera.matView, sizeof(view)) == 0 &&
                    memcmp(&projection, &camera.matProj, sizeof(projection)) == 0;
         }
     };
+
+    // Commit both surfaces together. A failed upgrade leaves a working pair usable.
+    bool CreateReflectionPair(IDirect3DDevice9* device, UINT size,
+                              IDirect3DTexture9*& texture, IDirect3DSurface9*& depth)
+    {
+        if (!device || !size)
+            return false;
+        IDirect3DTexture9* color = NULL;
+        IDirect3DSurface9* z = NULL;
+        if (FAILED(device->CreateTexture(size, size, 1, D3DUSAGE_RENDERTARGET,
+            D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &color, NULL)))
+            return false;
+        if (FAILED(device->CreateDepthStencilSurface(size, size, D3DFMT_D16,
+            D3DMULTISAMPLE_NONE, 0, FALSE, &z, NULL)))
+        {
+            color->Release();
+            return false;
+        }
+        ReleaseAndClear(texture);
+        ReleaseAndClear(depth);
+        texture = color;
+        depth = z;
+        return true;
+    }
 
     // A screen-space vertex with one texture coordinate (D3DFVF_XYZRHW | D3DFVF_TEX1): ApplyGlow's quads.
     struct SGlowVertex

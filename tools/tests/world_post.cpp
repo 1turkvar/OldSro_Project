@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <d3d9.h>
+#include "../../SilkroadOnline/Client/client/Renderer/GraphicsBackend.h"
 #include <d3dx9math.h>
 
 // Only the two matrices participate in the cache key. No game window is needed.
@@ -53,6 +54,31 @@ static void CheckWaterHistory()
     CHECK(!history.Reuse(8, 120, 5, 12, false, camera));
     CHECK(!history.Reuse(8, 120, 4, 13, false, camera));
     CHECK(!history.Reuse(8, 120, 4, 12, true, camera));
+    history.enhanced = true;
+    CHECK(history.Reuse(10, 140, 4, 12, false, camera));
+    CHECK(!history.Reuse(11, 120, 4, 12, false, camera));
+    CHECK(!history.Reuse(10, 141, 4, 12, false, camera));
+    CHECK(!history.Reuse(7, 100, 4, 12, false, camera));
+    for (int profile=0; profile<2; ++profile)
+    {
+        history.enhanced = profile != 0;
+        history.valid = false;
+        int draws = 0;
+        for (DWORD frame=0; frame<120; ++frame)
+        {
+            if (!history.Reuse(frame,frame*10,4,12,false,camera))
+            {
+                history.valid = true;
+                history.time = frame*10;
+                history.draw = frame;
+                ++draws;
+            }
+        }
+        CHECK(draws == (profile ? 30 : 60));
+        printf("Static 120 frames at 10 ms: enhanced=%d reflections=%d\n",profile,draws);
+    }
+    history.time = 100;
+    history.draw = 7;
     camera.matView._41 = 1;
     CHECK(!history.Reuse(8, 120, 4, 12, false, camera));
     camera.matView._41 = 0;
@@ -98,11 +124,20 @@ static void CheckPasses(IDirect3DDevice9* d)
     IDirect3DTexture9* scene = Target(d, 320, 180);
     IDirect3DTexture9* a = Target(d, 80, 45);
     IDirect3DTexture9* b = Target(d, 80, 45);
-    IDirect3DTexture9* water = Target(d, 512, 512);
+    const UINT size = GraphicsBackend::IsOn12(d) ? 640 : 512;
+    IDirect3DTexture9* water = NULL;
     IDirect3DSurface9 *depth, *z, *mirror, *out, *input, *read;
     OK(d->GetDepthStencilSurface(&depth));
+    z = NULL;
+    CHECK(CreateReflectionPair(d, size, water, z));
+    CHECK(!CreateReflectionPair(d, 0, water, z));
     OK(water->GetSurfaceLevel(0, &mirror));
-    OK(d->CreateDepthStencilSurface(512, 512, D3DFMT_D16, D3DMULTISAMPLE_NONE, 0, FALSE, &z, NULL));
+    D3DSURFACE_DESC colorDesc, depthDesc;
+    OK(mirror->GetDesc(&colorDesc));
+    OK(z->GetDesc(&depthDesc));
+    CHECK(colorDesc.Width == size && colorDesc.Height == size &&
+          depthDesc.Width == size && depthDesc.Height == size);
+    printf("Reflection color and depth %ux%u\n",size,size);
     OK(d->GetRenderTarget(0, &out));
     OK(scene->GetSurfaceLevel(0, &input));
     OK(d->CreateOffscreenPlainSurface(320, 180, D3DFMT_X8R8G8B8, D3DPOOL_SYSTEMMEM, &read, NULL));
@@ -156,10 +191,12 @@ static void CheckPasses(IDirect3DDevice9* d)
     s_post.Release();
 }
 
-int main()
+int main(int argc, char** argv)
 {
     CheckWaterHistory();
-    IDirect3D9* api = Direct3DCreate9(D3D_SDK_VERSION);
+    const bool on12 = argc == 2 && !strcmp(argv[1], "--on12");
+    CHECK(argc == 1 || on12);
+    IDirect3D9* api = GraphicsBackend::Create(on12);
     CHECK(api);
     D3DADAPTER_IDENTIFIER9 ident;
     OK(api->GetAdapterIdentifier(0, 0, &ident));
@@ -179,8 +216,12 @@ int main()
     OK(api->CreateDevice(0, D3DDEVTYPE_HAL, pp.hDeviceWindow,
                          D3DCREATE_MIXED_VERTEXPROCESSING | D3DCREATE_MULTITHREADED, &pp, &d));
     OK(d->GetDeviceCaps(&g_d3dCaps));
+    const bool active = GraphicsBackend::IsOn12(d);
+    CHECK(!on12 || active);
+    printf("Renderer requested=%s active=%s\n", on12 ? "D3D9On12" : "D3D9", active ? "D3D9On12" : "D3D9");
     CheckPasses(d);
     OK(d->Reset(&pp));
+    CHECK(GraphicsBackend::IsOn12(d) == active);
     CheckPasses(d);
     g_fBackBufferWidth = 3840;
     g_fBackBufferHeight = 2160;

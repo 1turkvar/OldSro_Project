@@ -2,14 +2,48 @@
 
 namespace CrowdRender
 {
+    inline bool& On12Active()
+    {
+        static bool active = false;
+        return active;
+    }
+
+    enum { CharacterThreshold = 100 };
+    inline bool IsCrowded(int characters) { return characters >= CharacterThreshold; }
+    struct ReflectionStats { unsigned size, rendered, reused; };
+    inline ReflectionStats& WaterStats()
+    {
+        static ReflectionStats stats = {0};
+        return stats;
+    }
+
+    struct ScopedReflection
+    {
+        int& counter;
+        int saved;
+        explicit ScopedReflection(int& users) : counter(users), saved(users) { counter = 0; }
+        ~ScopedReflection() { counter = saved; }
+    };
+
     // Existing LOD levels 0..4. A level transition always starts with a fresh pose.
     inline int SkipLimit(int level)
     {
         return level >= 4 ? 2 : level >= 2 ? 1 : 0;
     }
 
+    // Negative values encode a one-time phase, never a skipped transition frame.
+    inline int InitialSkip(int limit, unsigned id)
+    {
+        return limit && On12Active() ? -1 - (int)(id % (limit + 1)) : limit;
+    }
+
     inline bool SkipPose(int& skipped, int limit, unsigned elapsed)
     {
+        if (skipped < 0)
+        {
+            skipped = -1 - skipped;
+            return false;
+        }
         if (elapsed && elapsed <= 25 && skipped < limit && (skipped + 2) * elapsed <= 60)
         {
             ++skipped;

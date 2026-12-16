@@ -21,6 +21,40 @@ static IDirect3DDevice9* d;
 static void CheckCrowd()
 {
     using namespace CrowdRender;
+    CHECK(!IsCrowded(99) && IsCrowded(100) && IsCrowded(101));
+    int users = 8;
+    {
+        ScopedReflection mirror(users);
+        CHECK(users == 0);
+        users += 12;
+    }
+    CHECK(users == 8);
+    puts("PASS crowd threshold and reflection isolation");
+    CHECK(!On12Active() && InitialSkip(2, 7) == 2);
+    On12Active() = true;
+    for (int level = 0; level <= 4; ++level)
+    {
+        const int cap = SkipLimit(level);
+        int updates[60] = {0};
+        for (int actor = 0; actor < 120; ++actor)
+        {
+            int state = InitialSkip(cap, actor), last = -1;
+            for (int tick = 0; tick < 60; ++tick)
+            {
+                if (!SkipPose(state, cap, 16))
+                {
+                    ++updates[tick];
+                    last = tick;
+                }
+                CHECK(last >= 0 && tick - last <= cap);
+            }
+        }
+        CHECK(updates[0] == 120);
+        for (int t = 1; t < 60; ++t)
+            CHECK(updates[t] == 120 / (cap + 1));
+    }
+    On12Active() = false;
+    puts("PASS crowd 120 actors, fresh transition, then 120/60/40 updates per frame");
     for (int lod = 0; lod <= 4; ++lod)
     {
         int limit = SkipLimit(lod), skipped = limit, poses = 0;
@@ -240,10 +274,20 @@ static void CheckLog()
     m.Reset(Monitor::Live);
     PerformanceLog log = {0};
     Counts zero = {0};
+    Counts scene = {0};
+    scene.characters = 115;
+    scene.reflections = 1;
+    scene.reused = 2;
+    PerformanceLog::Context context = { "live",D3DPRESENT_INTERVAL_IMMEDIATE,1,"test",320,180,640 };
     for (unsigned i = 0; i < 51; ++i)
     {
-        log.BeforeSample(m,20,true,D3DPRESENT_INTERVAL_IMMEDIATE,1);
-        m.Sample(20,120,100,80,true,zero,zero,18,1);
+        log.BeforeSample(m,20,true,context);
+        m.Sample(20,120,100,80,true,zero,scene,18,1);
+        if (i == 49)
+        {
+            CHECK(m.display.Average(m.display.users) == 80 && m.display.Average(m.display.characters) == 115);
+            CHECK(m.display.crowded == 25 && m.display.reflections == 25 && m.display.reused == 50);
+        }
         if (i == 24)
             for (int j = 0; j < 25; ++j)
                 m.AddGpu(1,Monitor::Live,3);
@@ -296,7 +340,8 @@ static void CheckTiming()
         const Window& run = k ? meter.off : meter.on;
         D3DPRESENT_PARAMETERS actual = {0};
         CHECK(PresentPolicy::ReadBack(d,actual));
-        PerformanceLog::Context ctx = { k ? "off" : "on",actual.PresentationInterval,actual.BackBufferCount };
+        PerformanceLog::Context ctx = { k ? "off" : "on",actual.PresentationInterval,actual.BackBufferCount,
+            GraphicsBackend::IsOn12(d) ? "D3D9On12" : "D3D9", WIDTH, HEIGHT, 0 };
         PerformanceLog::Write(run,ctx,"synthetic");
         printf("Timing %s frames=%u GPU samples=%u CPU %.3f GPU %.3f Present %.3f ms\n",
             k ? "OFF" : "ON",run.frames,run.gpuSamples,run.CpuMs(),run.GpuMs(),run.Average(run.present));
@@ -544,6 +589,9 @@ static void CheckSkin(IDirect3DTexture9* texture)
     OK(d->GetSamplerState(unit,D3DSAMP_MINFILTER,&oldMin));
     DWORD calls = g_instanceStream.skinDraws;
     DWORD items = g_instanceStream.skinItems;
+    const bool cached = GraphicsBackend::IsOn12(d);
+    CHECK(cached == CrowdRender::On12Active());
+    CHECK(!g_instanceStream.uploadedCount);
     OK(d->BeginScene());
     CHECK(!g_instanceStream.DrawTextureSkin(d,group,actors,mode,vb,g_instanceStream.indices,0,4,0,1,palette,stride+3));
     CHECK(!g_instanceStream.DrawTextureSkin(d,group,actors+1,mode,vb,g_instanceStream.indices,0,4,0,1,palette,stride));
@@ -573,6 +621,15 @@ static void CheckSkin(IDirect3DTexture9* texture)
     textures[0]->Release();
     textures[1]->Release();
     puts("PASS 16 poses, slot 75, 2 materials, 32 items in 2 draws");
+    CHECK(g_instanceStream.poseUploads == (cached ? 1u : 2u));
+    CHECK(g_instanceStream.poseReuses == (cached ? 1u : 0u));
+    palette[75*12+3] += 1.0f;
+    OK(d->BeginScene());
+    CHECK(g_instanceStream.DrawTextureSkin(d,group,actors,mode,vb,g_instanceStream.indices,
+                                           0,4,0,1,palette,stride));
+    OK(d->EndScene());
+    CHECK(g_instanceStream.poseUploads == (cached ? 2u : 3u));
+    puts("PASS crowd palette reuse and changed bone upload");
     vb->Release();
 }
 

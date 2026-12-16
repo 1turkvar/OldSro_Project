@@ -47,6 +47,8 @@
 #include "CEntityManager.h"              // g_pEntityManager (the characters of the scene)
 #include "CIObject.h"
 #include "CICUser.h"                     // CICUser::s_nRenderCount
+#include "CrowdRender.h"
+#include "GraphicsBackend.h"
 #include "SNavCellView.h"                // a character's nav cell (DrawDungeonWorld)
 #include "FogParameter.h"
 #include "DebugDraw.h"                   // SetEmissiveMaterialColor (0xBBB6F0; the debug overlays)
@@ -2501,7 +2503,6 @@ void SWorld::DrawOutdoorWorld()
     DWORD dwLodBias = FloatBits(-0.5f);     // 0x9F6530 (index GetNegativeHalfFloatBitsAlternate)
     g_RStateMgr.SetSamplerState(0, D3DSAMP_MIPMAPLODBIAS, dwLodBias);
     g_RStateMgr.SetSamplerState(1, D3DSAMP_MIPMAPLODBIAS, dwLodBias);
-    CICUser::s_nRenderCount = 0;
 
     // The characters under the water line, farthest first.
     if ( m_pCameraDistanceIndex && m_adwOption[OPTION_22] )
@@ -3036,7 +3037,10 @@ bool SWorld::DrawReflectionTexture(float fWaterHeight)
         return false;
     const DWORD now = GetTickCount();
     if (s_water.Reuse(s_worldDraw, now, m_wCurrentRegion, fWaterHeight, m_bEyeBelowWater != 0, m_camera2))
+    {
+        ++CrowdRender::WaterStats().reused;
         return true;
+    }
     s_water.valid = false;
     IDirect3DDevice9* pDevice = g_RStateMgr.m_pDevice;
     IDirect3DSurface9* pReflectionSurface = NULL;
@@ -3105,6 +3109,8 @@ bool SWorld::DrawReflectionTexture(float fWaterHeight)
     if (SUCCEEDED(clip))
     {
         RebuildVisibleBlockOrder();
+        CrowdRender::ScopedReflection restoreUsers(CICUser::s_nRenderCount);
+        ++CrowdRender::WaterStats().rendered;
         DrawWorldScene();
     }
     m_nTerrainBlocks = savedTerrainBlocks;
@@ -4725,6 +4731,7 @@ int SWorld::OnDeviceDeleted()
 {
     s_water.valid = false;
     s_post.Release();
+    CrowdRender::WaterStats().size = 0;
     ReleaseAndClear(m_pScreenSurface);
     ReleaseAndClear(m_pSavedRenderTarget);
     ReleaseAndClear(m_pScreenTexture);
@@ -4987,18 +4994,28 @@ int SWorld::SetOption(UINT nOption, int nValue)
             {
                 if ( !m_pWaterBumpTexture )
                     m_pWaterBumpTexture = InitializeWaterBumpTexture(D3DFMT_V8U8);
-                if ( !m_pReflectionTexture )
-                    g_RStateMgr.m_pDevice->CreateTexture(512, 512, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
-                                                         D3DPOOL_DEFAULT, &m_pReflectionTexture, NULL);
-                if ( !m_pReflectionDepth )
-                    g_RStateMgr.m_pDevice->CreateDepthStencilSurface(512, 512, D3DFMT_D16, D3DMULTISAMPLE_NONE, 0,
-                                                                     FALSE, &m_pReflectionDepth, NULL);
+                IDirect3DDevice9* device = g_RStateMgr.m_pDevice;
+                char path[MAX_PATH];
+                s_water.enhanced = GraphicsBackend::IsOn12(device) && GraphicsBackend::ConfigPath(path) &&
+                    GetPrivateProfileIntA("Graphics", "WaterOn12", 1, path) != 0;
+                const UINT target = s_water.enhanced ? 640 : 512;
+                unsigned& size = CrowdRender::WaterStats().size;
+                if (size != target || !m_pReflectionTexture || !m_pReflectionDepth)
+                {
+                    if (CreateReflectionPair(device, target, m_pReflectionTexture, m_pReflectionDepth))
+                        size = target;
+                    else if (target > 512 && (!m_pReflectionTexture || !m_pReflectionDepth) &&
+                             CreateReflectionPair(device, 512, m_pReflectionTexture, m_pReflectionDepth))
+                        size = 512;
+                    s_water.enhanced = s_water.enhanced && size == target;
+                }
             }
             else
             {
                 ReleaseAndClear(m_pWaterBumpTexture);
                 ReleaseAndClear(m_pReflectionTexture);
                 ReleaseAndClear(m_pReflectionDepth);
+                CrowdRender::WaterStats().size = 0;
             }
         }
         break;

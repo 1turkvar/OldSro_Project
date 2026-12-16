@@ -90,6 +90,10 @@ void CObjRendererVS::DrawSkinGroups(const SRenderItem* items, unsigned count, DW
         if (!ib || !ib->m_pIB || !vb || materials <= 0 || (size_t)materials > slots.size())
             continue;
         unsigned ordinal = 0;
+        // One immutable group, one scratch buffer. Only retain complete single batches.
+        const LVector<WORD>::Type* packed = NULL;
+        SInstanceStream::Mesh batch[SkinQueue::Capacity];
+        Part* selected[SkinQueue::Capacity];
         for (int m = 0; m < materials && ordinal <= 32; ++m)
         {
             const SCRTGeometryMaterialSlotElem& slot = slots[m];
@@ -122,12 +126,14 @@ void CObjRendererVS::DrawSkinGroups(const SRenderItem* items, unsigned count, DW
                     continue;
                 const unsigned limit = large ? (unsigned)SkinQueue::Capacity : SInstanceStream::MAX_ROWS / perPose;
                 float* rows = g_instanceStream.poseScratch;
-                SInstanceStream::Mesh batch[SkinQueue::Capacity];
-                Part* selected[SkinQueue::Capacity];
+                const bool reuse = packed && (*packed == indices);
+                packed = NULL;
                 unsigned cursor = 0;
                 while (cursor + 1 < members && g_instanceStream.enabled)
                 {
-                    unsigned n = 0;
+                    unsigned n = reuse ? members : 0;
+                    if (reuse)
+                        cursor = members;
                     while (cursor < members && n < limit)
                     {
                         Part* part = group[cursor++];
@@ -169,6 +175,8 @@ void CObjRendererVS::DrawSkinGroups(const SRenderItem* items, unsigned count, DW
                             false, NULL, rows, n * perPose);
                     if (!ok)
                         break;
+                    if (n == members && CrowdRender::On12Active())
+                        packed = &indices;
                     for (unsigned s = 0; s < n; ++s)
                         selected[s]->done->Mark(id);
                     ++g_RStateMgr.m_nDrawCallCount;

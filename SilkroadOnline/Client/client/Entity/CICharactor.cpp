@@ -464,12 +464,15 @@ void CICharactor::Update()
         if (mixer)
         {
             int limit = CrowdRender::SkipLimit(model->m_lodIndex);
-            if (!m_bVisible || m_bAnimationStopped || this == g_pLocalPlayer ||
+            if (limit && (!m_bVisible || m_bAnimationStopped || this == g_pLocalPlayer ||
                 (g_pCGInterface && g_pCGInterface->m_dwSelectedObjectId == m_dwGID) ||
-                GetRideObject() || GetRiderObject())
+                GetRideObject() || GetRiderObject()))
                 limit = 0;
             if (limit != mixer->m_nFrameSkipLimit)
-                mixer->m_nFrameSkip = mixer->m_nFrameSkipLimit = limit;
+            {
+                mixer->m_nFrameSkipLimit = limit;
+                mixer->m_nFrameSkip = CrowdRender::InitialSkip(limit, m_dwGID);
+            }
         }
     }
     CIObject::Update();

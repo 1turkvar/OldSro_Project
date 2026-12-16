@@ -1,4 +1,5 @@
 #include "FrameTiming.h"
+#include "CrowdRender.h"
 #include "GraphicsBackend.h"
 #include "PerformanceLog.h"
 // Rendering counters stop before the overlay. Timings include the overlay and separate Present.
@@ -8,7 +9,8 @@ namespace PerformancePanel
     static PerformanceLog perfLog;
     static CGFontTexture* font;
     static Counts baseline;
-    static unsigned sceneCalls, userStart;
+    static unsigned sceneCalls;
+    static const char* renderer;
     static LARGE_INTEGER frequency, last;
     static bool dirty, collecting;
     static int fontHandle;
@@ -42,6 +44,7 @@ namespace PerformancePanel
     static void Interrupt()
     {
         Reset(meter.Running() ? Monitor::Interrupted : Monitor::Live);
+        renderer = NULL;
         delete font;
         font = NULL;
         fontHandle = 0;
@@ -98,6 +101,9 @@ namespace PerformancePanel
 
     static void Begin()
     {
+        // Reset before either outdoor or dungeon drawing, even with the panel closed.
+        CICUser::s_nRenderCount = 0;
+        CrowdRender::WaterStats().rendered = CrowdRender::WaterStats().reused = 0;
         collecting = meter.visible && g_pCGInterface && g_pLocalPlayer && g_bAppActive;
         if (!collecting)
         {
@@ -112,7 +118,8 @@ namespace PerformancePanel
             return;
         }
         baseline = Snapshot();
-        userStart = (unsigned)CICUser::s_nRenderCount;
+        if (!renderer)
+            renderer = GraphicsBackend::IsOn12(g_pd3dDevice) ? "D3D9On12" : "D3D9";
         sceneCalls = 0;
         g_instanceStream.paused = meter.Paused();
     }
@@ -125,8 +132,11 @@ namespace PerformancePanel
             return;
         collecting = false;
         finalCalls = g_RStateMgr.m_nDrawCallCount;
-        finalUsers = (unsigned)CICUser::s_nRenderCount - userStart;
+        finalUsers = (unsigned)CICUser::s_nRenderCount;
         finalCounts = Snapshot();
+        finalCounts.characters = CClassLink<CICharactor>::ms_nCount;
+        finalCounts.reflections = CrowdRender::WaterStats().rendered;
+        finalCounts.reused = CrowdRender::WaterStats().reused;
         captured = true;
     }
 
@@ -163,13 +173,13 @@ namespace PerformancePanel
             const double present = (now.QuadPart - presentStart.QuadPart) * 1000.0 / frequency.QuadPart;
             Monitor::Phase old = meter.phase;
             const D3DPRESENT_PARAMETERS& pp = g_pCamera->m_d3dpp;
-            perfLog.BeforeSample(meter, elapsed, g_instanceStream.enabled != 0,
-                                 pp.PresentationInterval, pp.BackBufferCount);
+            PerformanceLog::Context ctx = { "on", pp.PresentationInterval, pp.BackBufferCount, renderer,
+                pp.BackBufferWidth, pp.BackBufferHeight, CrowdRender::WaterStats().size };
+            perfLog.BeforeSample(meter, elapsed, g_instanceStream.enabled != 0, ctx);
             meter.Sample(elapsed, finalCalls, sceneCalls, finalUsers,
                          g_GlobalObj.m_bManyCharacters != 0, baseline, finalCounts, cpu, present);
             if (old == Monitor::MeasureOff && meter.phase == Monitor::Result)
             {
-                PerformanceLog::Context ctx = { "on", pp.PresentationInterval, pp.BackBufferCount };
                 PerformanceLog::Write(meter.on, ctx, "summary");
                 ctx.mode = "off";
                 PerformanceLog::Write(meter.off, ctx, "summary");
@@ -258,7 +268,8 @@ namespace PerformancePanel
             L"  %s VSync %s   BB %u   GPU %u/%u  \n"
             L"  Olas\u0131 s\u0131n\u0131r   %s  \n"
             L"  Draw / kare    %.0f     3D  %.0f  \n"
-            L"  Oyuncu %.0f    Kalabal\u0131k %s  \n"
+            L"  Oyuncu %.0f    Karakter %.0f/%u  \n"
+            L"  Kalabal\u0131k %s    Su %u  |  %u / %u  \n"
             L"  GPU INSTANCING    %s  \n"
             L"  \u00d6rnek / Draw     |     Kare ort.  \n"
             L"  \u0130skelet       %.1f  /  %.1f  \n"
@@ -270,7 +281,9 @@ namespace PerformancePanel
             GraphicsBackend::IsOn12(g_pd3dDevice) ? L"D3D9On12" : L"D3D9",
             interval,pp.BackBufferCount,w.gpuSamples,w.frames,Hint(w),
             w.Average(w.calls),w.Average(w.world),
-            w.Average(w.users),g_GlobalObj.m_bManyCharacters ? L"ON" : L"OFF",
+            w.Average(w.users),w.Average(w.characters),(unsigned)CrowdRender::CharacterThreshold,
+            g_GlobalObj.m_bManyCharacters ? L"ON" : L"OFF",CrowdRender::WaterStats().size,
+            (unsigned)w.reflections,(unsigned)w.reused,
             !g_instanceStream.enabled ? L"N/A" : meter.Paused() ? L"OFF" : L"ON",
             w.Average(w.skin),w.Average(w.skinCalls),w.Average(w.mesh),w.Average(w.meshCalls),
             w.Average(w.glyph),w.Average(w.glyphCalls),w.Saved(),status);

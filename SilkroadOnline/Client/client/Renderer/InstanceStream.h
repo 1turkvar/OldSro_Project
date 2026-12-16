@@ -9,6 +9,8 @@
 #endif
 #include <string.h>
 #include "InstanceShaders.h"
+#include "GraphicsBackend.h"
+#include "CrowdRender.h"
 
 // Shared by the object and label passes. Both submit synchronously on the render thread.
 struct SInstanceStream
@@ -37,6 +39,9 @@ struct SInstanceStream
     IDirect3DTexture9* poseTexture;
     IDirect3DVertexShader9* textureSkinVS;
     float poseScratch[POSE_HEIGHT * MAX_POSE_ROWS * 4];
+    float uploadedPose[POSE_HEIGHT * MAX_POSE_ROWS * 4];
+    UINT uploadedCount, uploadedRows;
+    DWORD poseUploads, poseReuses;
     DWORD skinDraws, skinItems;
     IDirect3DPixelShader9* meshPS;
     IDirect3DPixelShader9* glyphPS;
@@ -56,6 +61,8 @@ struct SInstanceStream
 
     void Release()
     {
+        CrowdRender::On12Active() = false;
+        uploadedCount = uploadedRows = 0;
         enabled = false;
         paused = false;
         Drop(data);
@@ -78,6 +85,8 @@ struct SInstanceStream
         Release();
         meshDraws = meshItems = glyphDraws = glyphItems = cursor = 0;
         skinDraws = skinItems = 0;
+        poseUploads = poseReuses = 0;
+        CrowdRender::On12Active() = d && GraphicsBackend::IsOn12(d);
         D3DCAPS9 caps;
         if (!d || FAILED(d->GetDeviceCaps(&caps)) ||
             caps.VertexShaderVersion < D3DVS_VERSION(3,0) ||
@@ -176,13 +185,30 @@ struct SInstanceStream
         if (!enabled || !d || !textureSkinVS || !poseTexture || !poses || !items ||
             count < 2 || count > POSE_HEIGHT || !perPose || perPose > MAX_POSE_ROWS || perPose % 3)
             return false;
-        D3DLOCKED_RECT lock;
-        if (FAILED(poseTexture->LockRect(0, &lock, NULL, D3DLOCK_DISCARD)))
-            return false;
-        for (UINT i = 0; i < count; ++i)
-            memcpy((BYTE*)lock.pBits + i * lock.Pitch, poses + i * perPose * 4, perPose * 16);
-        if (FAILED(poseTexture->UnlockRect(0)))
-            return false;
+        // The scratch address is stable even when the animation or actor order changes.
+        const UINT bytes = count * perPose * 16;
+        const bool cache = CrowdRender::On12Active();
+        if (cache && uploadedCount == count && uploadedRows == perPose &&
+            !memcmp(uploadedPose, poses, bytes))
+            ++poseReuses;
+        else
+        {
+            uploadedCount = 0;
+            D3DLOCKED_RECT lock;
+            if (FAILED(poseTexture->LockRect(0, &lock, NULL, D3DLOCK_DISCARD)))
+                return false;
+            for (UINT i = 0; i < count; ++i)
+                memcpy((BYTE*)lock.pBits + i * lock.Pitch, poses + i * perPose * 4, perPose * 16);
+            if (FAILED(poseTexture->UnlockRect(0)))
+                return false;
+            ++poseUploads;
+            if (cache)
+            {
+                memcpy(uploadedPose, poses, bytes);
+                uploadedRows = perPose;
+                uploadedCount = count;
+            }
+        }
         const DWORD unit = D3DVERTEXTEXTURESAMPLER0;
         IDirect3DBaseTexture9* old = NULL;
         DWORD minF, magF, mipF;

@@ -14,12 +14,14 @@ namespace PerformancePanel
     struct Counts
     {
         unsigned skin, mesh, glyph, skinCalls, meshCalls, glyphCalls;
+        unsigned characters, reflections, reused;
     };
 
     struct Window
     {
         unsigned frames;
         double ms, peak, calls, world, users, crowded;
+        double characters, reflections, reused;
         double skin, mesh, glyph, skinCalls, meshCalls, glyphCalls;
         double cpu, gpu, present, peakPresent;
         unsigned cpuSamples, gpuSamples;
@@ -62,6 +64,9 @@ namespace PerformancePanel
             calls += draws;
             world += scene;
             users += players;
+            characters += end.characters;
+            reflections += end.reflections;
+            reused += end.reused;
             if (crowd)
                 ++crowded;
             // Unsigned deltas also handle a lifetime counter wrapping within a frame.
