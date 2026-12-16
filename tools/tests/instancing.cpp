@@ -285,7 +285,7 @@ static void CheckTiming()
             OK(d->Present(NULL,NULL,NULL,NULL));
             CHECK(QueryPerformanceCounter(&done));
             meter.Sample((done.QuadPart-begin.QuadPart)*1000.0/hz.QuadPart,
-                         0,0,0,false,counts,counts,cpuMs,
+                         pass ? LABELS*QUADS : LABELS,0,0,false,counts,counts,cpuMs,
                          (done.QuadPart-stop.QuadPart)*1000.0/hz.QuadPart);
         }
     }
@@ -300,6 +300,7 @@ static void CheckTiming()
         printf("Timing %s frames=%u GPU samples=%u CPU %.3f GPU %.3f Present %.3f ms\n",
             k ? "OFF" : "ON",run.frames,run.gpuSamples,run.CpuMs(),run.GpuMs(),run.Average(run.present));
         CHECK(run.frames == 120 && run.gpuSamples && run.gpuSamples <= run.frames && run.GpuMs() > 0);
+        CHECK(run.Average(run.calls) == (k ? LABELS*QUADS : LABELS));
     }
     clock.Reset();
     CHECK(!clock.pending && !clock.open && !clock.ready);

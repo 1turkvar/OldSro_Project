@@ -1,4 +1,5 @@
 #include "CIFChatViewer.h"
+#include "CIFTitleWnd.h"
 #include "CIFWholeChat.h"
 #include "CSOItem.h"
 #include "Data/CItemData.h"
@@ -841,6 +842,7 @@ void CIFChatViewer::OnChatLineClicked(const int* /*pInfo*/, const void* /*pArgum
     pSelected->pFont->GetText(&strLine);
     if ( strLine.empty() )
         return;
+    if(CIFTitleWnd::OpenLink(strLine.c_str())) return;
 
     if ( CUIWindowSwitch::Instance().bItemLinking )
     {
@@ -1752,6 +1754,11 @@ void CIFChatViewer::CompletePendingItemLink(Serial dwLinkId)
             LWString strCur;
             if (const wchar_t* current = input->GetText())
                 strCur.assign(current);
+            if(strCur.find(L"[Title:")!=LWString::npos || strCur.find(L"[Achievement:")!=LWString::npos)
+            {
+                g_pCGInterface->ShowSystemMessageByType(SYSMSG_TYPE_CHAT,L"Use a separate message for an item link.");
+                return;
+            }
             for (size_t i = entries.size(); i > 0; --i)
                 if (strCur.find(L"<" + entries[i - 1].strDisplayName + L">") == LWString::npos)
                     entries.erase(entries.begin() + i - 1);

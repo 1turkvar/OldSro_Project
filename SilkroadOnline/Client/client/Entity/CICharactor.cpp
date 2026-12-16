@@ -1,4 +1,5 @@
 #include "CICharactor.h"
+#include "CIFTitleWnd.h"
 #include "CAniMixer.h"
 #include "CCompoundObj.h"
 #include "CrowdRender.h"
@@ -855,7 +856,7 @@ void CICharactor::SetName(const LWString* pName, int bRebuild)
             // Every user kind but the default one gets a "*" mark.
             if (GetObjectKind() != KIND_DEFAULT)
                 strLabel.assign(L"*" + m_strName, 0, LWString::npos);
-            else
+            else if(!CIFTitleWnd::FormatName(this,strLabel))
                 strLabel.assign(m_strName, 0, LWString::npos);
         }
         else if (IsKindOf(&g_CICMonsterRuntimeClass)
@@ -1071,6 +1072,7 @@ BYTE CICharactor::GetObjectKind()
 BYTE CICharactor::SetObjectKind(BYTE byKind)
 {
     m_byObjectKind = byKind;
+    CIFTitleWnd::RefreshName(this);
     return byKind;
 }
 
