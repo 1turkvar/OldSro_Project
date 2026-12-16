@@ -1,3 +1,4 @@
+#include "VipIcons.h"
 #include "SilkroadOnline/VipBuff.h"
 #include "CIFMagicStateBoard.h"
 #include "CUIWindowSwitch.h"
@@ -826,6 +827,7 @@ CIFWnd* CIFMagicStateBoard::BuildHoveredStateTooltip(CIFHelperBubbleWindow* pBub
         tip.Format(L"VIP Membership - %s",VipBuff::Name(pState->dwId));
         tip.Title();
         tip.Separator();
+        if(pState->dwId==VipBuff::Iron){tip.Format(L"No stat bonus");tip.Line();}
         if(b.hit){tip.Format(L"Attack rating +%d%%",b.hit);tip.Line();}
         if(b.hpmp){tip.Format(L"Max HP and MP +%d%%",b.hpmp);tip.Line();}
         if(b.attack){tip.Format(L"Physical and magical damage +%d%%",b.attack);tip.Line();}
@@ -886,7 +888,7 @@ void CIFMagicStateBoard::LayoutStateIcons()
         if ( state.byKind == SMagicState::KIND_SERVER_LEVEL_CAP )
             pSlot->SetIcon(LString("icon\\item\\etc\\exp_scroll.ddj"));
         else if ( state.byKind == SMagicState::KIND_VIP )
-            pSlot->SetIcon(LString("icon\\item\\etc\\honor_medals.ddj"));
+            pSlot->SetIcon(LString(VipIcons::Path(state.dwId)));
         else
             pSlot->SetIcon(GetStateIconPath(state.byKind, state.dwId, state.bPaused));
         pSlot->m_pGauge->SetVisible(state.llDuration != NO_END ? 1 : 0);
@@ -1180,8 +1182,8 @@ void CIFMagicStateBoard::UpdateState(const SMagicState* pState, BYTE bAdd)
 
 void CIFMagicStateBoard::SetVipTier(BYTE tier)
 {
-    // Iron is a name badge only. The cap always owns the first cell.
-    bool show=tier>=VipBuff::Bronze && tier<=VipBuff::Top;
+    // All tiers have a badge. The cap always owns the first cell.
+    bool show=VipIcons::Visible(tier);
     for(StateList::iterator it=m_listTimed.begin();it!=m_listTimed.end();++it)
     {
         if(it->byKind!=SMagicState::KIND_VIP)continue;

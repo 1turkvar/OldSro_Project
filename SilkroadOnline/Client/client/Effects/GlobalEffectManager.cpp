@@ -1,3 +1,4 @@
+#include "VipIcons.h"
 #include "GlobalEffectManager.h"
 
 #include <stdio.h>      // sprintf_s, swprintf_s, swscanf_s
@@ -368,10 +369,12 @@ static LString s_astrCommonIconNames[] =
     LString("icon\\etc\\mark_aggressive3.ddj"),
     LString("icon\\etc\\mark_defensive2.ddj"),
     LString("icon\\etc\\mark_defensive3.ddj"),
-    LString("icon\\item\\etc\\honor_medals.ddj") // 12, VIP badge
+    LString(VipIcons::Path(VipBuff::Iron)), LString(VipIcons::Path(VipBuff::Bronze)),
+    LString(VipIcons::Path(VipBuff::Silver)), LString(VipIcons::Path(VipBuff::Gold)),
+    LString(VipIcons::Path(VipBuff::Platinum)), LString(VipIcons::Path(VipBuff::Top))
 };
 static const int kCommonIconCount = sizeof(s_astrCommonIconNames) / sizeof(s_astrCommonIconNames[0]);
-C_ASSERT(sizeof(s_astrCommonIconNames) / sizeof(s_astrCommonIconNames[0]) == 13);
+C_ASSERT(sizeof(s_astrCommonIconNames) / sizeof(s_astrCommonIconNames[0]) == VipIcons::FirstTexture + VipBuff::Top);
 static const int kHitDigitCount = 10;
 static const char kHitCountPrefix[] = "interface\\hitcount\\hitcount_";
 

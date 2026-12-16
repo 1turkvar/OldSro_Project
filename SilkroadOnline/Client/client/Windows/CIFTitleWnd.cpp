@@ -874,15 +874,7 @@ static bool FormatAchievement(CIGIDObject* obj,LWString& label)
 }
 bool CIFTitleWnd::FormatName(CIGIDObject* obj,LWString& label)
 {
-    bool visible=FormatAchievement(obj,label);
-    VipOwners::iterator it=vipOwners.find(obj);
-    if(it==vipOwners.end() || it->second==VipBuff::Iron || static_cast<CICUser*>(obj)->GetObjectKind()!=CICharactor::KIND_DEFAULT)return visible;
-    if(!visible)label=obj->m_strName;
-    LWString badge(L"[");
-    badge+=VipBuff::Name(it->second);
-    badge+=L"] ";
-    label=badge+label;
-    return true;
+    return FormatAchievement(obj,label);
 }
 void CIFTitleWnd::RefreshName(CIGIDObject* obj)
 {

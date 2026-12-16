@@ -18,6 +18,7 @@ try {
 #include <map>
 #include "SilkroadOnline/TitleData.h"
 #include "SilkroadOnline/VipBuff.h"
+#include "SilkroadOnline/Client/client/VipIcons.h"
 using namespace TitleData;
 typedef std::wstring LWString;
 struct Font {
@@ -38,10 +39,29 @@ struct CMsgStreamBuffer {
 };
 int sends=0;BYTE sent=0;
 void SendNetMessage(CMsgStreamBuffer* msg){++sends;sent=msg->last;}
+struct SNGFontVertex {float x,y;};
+struct IDirect3DBaseTexture9 {};
+IDirect3DBaseTexture9 textures[18],*g_ppCommonIconTextures[18];
+struct RenderMock {
+    IDirect3DBaseTexture9* current;
+    void SetTexture(int,IDirect3DBaseTexture9* t){current=t;}
+} g_RStateMgr;
+struct GameMock {struct Options {bool bShowOwnName;} m_gameOptions;} g_Game;
+const float kIconStep=20,kJobIconGap=4,kIconSize=16;
+enum {ICON_JOB_FIRST=0,ICON_NAME_FLAG=4};
+float left[3],right[3];int icon[3],draws=0;
+void DrawIconQuad(SNGFontVertex* q){
+    assert(draws<3);left[draws]=q[0].x;right[draws]=q[1].x;
+    icon[draws++]=(int)(g_RStateMgr.current-textures);
+}
 struct CICUser: CICharactor {
     DWORD m_dwGID;
     int kind;
-    CICUser():kind(KIND_DEFAULT){}
+    bool flag;
+    struct TitleFont {int m_nTextWidth;} m_titleFont;
+    CICUser():kind(KIND_DEFAULT),flag(false){m_titleFont.m_nTextWidth=40;}
+    bool HasNameFlag(){return flag;}
+    void DrawNameIcons(SNGFontVertex*);
     int GetObjectKind(){return kind;}
 };
 struct CIFTitleWnd {
@@ -104,16 +124,36 @@ int main(){
     a.kind=4;CIFTitleWnd::RefreshName(&a);assert(a.m_nameFont.text==L"<Hero> Test_1");
     CIFTitleWnd::ApplyName(&a,9999);assert(a.m_nameFont.text==L"<Hero> Test_1");
     CIFTitleWnd::ApplyName(&a,0);assert(a.m_nameFont.text==L"Test_1" && a.m_strTitle==L"Hwan");
-    vipOwners[&b]=VipBuff::Gold;
-    CIFTitleWnd::RefreshName(&b);assert(b.m_nameFont.text==L"[Gold] <Hero> Test12");
-    CIFTitleWnd::ApplyVisibility(true,false);assert(b.m_nameFont.text==L"[Gold] Test12");
-    assert(b.m_strName==L"Test12" && b.m_strTitle==L"Other Hwan");
-    vipOwners[&b]=VipBuff::Iron;
-    CIFTitleWnd::RefreshName(&b);assert(b.m_nameFont.text==L"Test12");
+    assert(!VipIcons::Visible(0) && !VipIcons::Visible(7) && !VipIcons::Path(255)[0]);
+    for(int n=0;n<18;++n)g_ppCommonIconTextures[n]=&textures[n];
+    g_Game.m_gameOptions.bShowOwnName=true;
+    for(int tier=VipBuff::Iron;tier<=VipBuff::Top;++tier){
+        char expected[64];sprintf(expected,"icon\\skill\\etc\\os_vip_%d.ddj",tier);
+        assert(VipIcons::Visible(tier) && !strcmp(VipIcons::Path(tier),expected));
+        vipOwners[&b]=(BYTE)tier;
+        CIFTitleWnd::ApplyVisibility(true,true);
+        CIFTitleWnd::RefreshName(&b);assert(b.m_nameFont.text==L"<Hero> Test12");
+        CIFTitleWnd::ApplyVisibility(true,false);assert(b.m_nameFont.text==L"Test12");
+        assert(ClientVipTier(&b)==tier && b.m_strName==L"Test12" && b.m_strTitle==L"Other Hwan");
+        for(int flag=0;flag<2;++flag){
+            SNGFontVertex quad[4]={{100,50},{200,50}};
+            b.flag=flag!=0;draws=0;b.DrawNameIcons(quad);
+            assert(draws==flag+1 && left[flag]==204 && right[flag]==220 && icon[flag]==11+tier);
+            if(flag)assert(icon[0]==ICON_NAME_FLAG && right[0]<100);
+        }
+    }
+    SNGFontVertex jobQuad[4]={{100,50},{200,50}};
+    b.kind=1;b.flag=false;draws=0;b.DrawNameIcons(jobQuad);
+    assert(draws==1 && icon[0]==ICON_JOB_FIRST);b.kind=4;
+    puts("PASS six VIP badges right of name, left flag, job icon");
     CIFTitleWnd::Forget(&b);assert(owners.empty() && !ClientVipTier(&b));
     puts("PASS label formats, own/other visibility, job transition, Hwan, unequip, cleanup");
 }
 '@
+    $entity=Get-Content SilkroadOnline/Client/client/Entity/CICUser.cpp -Raw
+    $place=$entity.IndexOf('    void PlaceIcon(')
+    $draw=$entity.IndexOf('void CICUser::DrawNameIcons(')
+    if($place -lt 0 -or $draw -lt 0){throw 'Missing name icon renderer'}
     $code=@($prefix
         (Read-TitleSection 'const Title* Lookup' 'struct Reader')
         (Read-TitleSection 'typedef std::map<CIGIDObject*' 'const wchar_t* LocalLabel')
@@ -122,6 +162,8 @@ int main(){
         (Read-TitleSection 'static void RefreshVisibility' 'static void DraftLink')
         (Read-TitleSection 'void CIFTitleWnd::ApplyName' 'void ApplyVipStatus')
         (Read-TitleSection 'static bool FormatAchievement' 'void CIFTitleWnd::HandleServerAnswer')
+        $entity.Substring($place,$entity.IndexOf('}', $place)+1-$place)
+        $entity.Substring($draw,$entity.IndexOf('// Part of 0x9DEA30', $draw)-$draw)
         $suffix)
     $code.Replace('.\\Title.ini','.\\build\\title-tests\\visibility-test.ini')|Set-Content "$dir/visibility.cpp" -Encoding ascii
     cmd /c 'call toolchain\env.cmd && cl /nologo /EHsc /MT /I. build\title-tests\visibility.cpp /Fobuild\title-tests\visibility.obj /Febuild\title-tests\visibility.exe && build\title-tests\visibility.exe'

@@ -1,3 +1,4 @@
+#include "VipIcons.h"
 #include "CICUser.h"
 #include "CIFTitleWnd.h"
 #include "SilkroadOnline/TitleAchievementCommon.h"
@@ -487,11 +488,14 @@ void CICUser::DrawNameIcons(SNGFontVertex* quad)
     {
         g_RStateMgr.SetTexture(0, g_ppCommonIconTextures[ICON_NAME_FLAG]);
         DrawIconQuad(quad);
-        PlaceIcon(quad,quad[0].x-kIconStep,quad[0].y,kIconSize);
     }
-    if (byKind==KIND_DEFAULT && g_ppCommonIconTextures && g_ppCommonIconTextures[12] && ClientVipTier(this))
+    const BYTE tier = byKind == KIND_DEFAULT ? ClientVipTier(this) : 0;
+    if (g_ppCommonIconTextures && VipIcons::Visible(tier))
     {
-        g_RStateMgr.SetTexture(0,g_ppCommonIconTextures[12]);
+        IDirect3DBaseTexture9* badge = g_ppCommonIconTextures[VipIcons::FirstTexture + tier - 1];
+        if (!badge) return;
+        g_RStateMgr.SetTexture(0, badge);
+        PlaceIcon(quad, fRight + kJobIconGap, quad[0].y, kIconSize);
         DrawIconQuad(quad);
     }
 }

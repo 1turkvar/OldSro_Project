@@ -15,7 +15,9 @@ INSERT @sales VALUES
 DECLARE @ranked TABLE(JID int,spent bigint,place bigint);
 INSERT @ranked
 SELECT JID,SUM(CONVERT(bigint,Silk_Own)),ROW_NUMBER() OVER(ORDER BY SUM(CONVERT(bigint,Silk_Own)) DESC,JID)
-FROM @sales WHERE ShardID=0 AND JID>0 AND RegDate>=@start AND RegDate<DATEADD(month,1,@start)
+FROM @sales WHERE ShardID=0 AND JID>0
+AND RegDate>=DATEADD(month,DATEDIFF(month,0,@start),0)
+AND RegDate<DATEADD(month,DATEDIFF(month,0,@start)+1,0)
 GROUP BY JID HAVING SUM(CONVERT(bigint,Silk_Own))>0;
 IF (SELECT COUNT(*) FROM @ranked)<>12 OR NOT EXISTS(SELECT 1 FROM @ranked WHERE JID=1 AND spent=300)
     OR EXISTS(SELECT 1 FROM @ranked WHERE JID=2)
