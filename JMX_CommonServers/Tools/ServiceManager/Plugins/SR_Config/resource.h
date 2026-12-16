@@ -1,0 +1,10 @@
+#define IDD_CONFIG 101
+#define IDC_SOURCE 1001
+#define IDC_QUERY 1002
+#define IDC_ROWS 1003
+#define IDC_CURRENT 1004
+#define IDC_NEW 1005
+#define IDC_UPDATE 1006
+#define IDC_CLEAR 1007
+#define IDC_STATUS 1008
+#define IDC_HELP_TEXT 1009

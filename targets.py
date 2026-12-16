@@ -518,6 +518,8 @@ def describe(b, o):
                    'advapi32.lib', 'ole32.lib']
     BASE = '/BASE:0x10000000'
     plugins = [
+        ('smc_srconfig', 'SR_Config', [SMC_T + '\\Plugins\\SR_Config\\SR_Config.cpp'],
+         [], [], [], ['kernel32.lib', 'user32.lib', 'comctl32.lib', 'odbc32.lib'], 1, 2),
         ('smc_servercontrol', 'ServerControl', SMC_SERVERCONTROL, MSGEXC, LIBS, [],
          ['kernel32.lib', 'user32.lib', 'gdi32.lib', 'winmm.lib'], 1, 2),
         ('smc_notice', 'Notice', SMC_NOTICE, [], LIBS, [CNETENGINE], NET_SYS, 1, 2),
