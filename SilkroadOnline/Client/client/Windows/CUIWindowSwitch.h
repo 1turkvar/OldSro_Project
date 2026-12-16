@@ -1,12 +1,16 @@
 #pragma once
 
 // Central C++ switch controlling which legacy (CIF*) vs new (CNIF* / CIFNew*) UI windows are active.
-// Modify the default flags in CUIWindowSwitch::CUIWindowSwitch() (CUIWindowSwitch.cpp) and rebuild.
+// SR_Config supplies UIWindowProfile.h settings. Keep structural flags stable while windows exist.
 class CUIWindowSwitch
 {
 public:
     static CUIWindowSwitch& Instance();
-    enum { OldAlchemyTabCount = 4 }; // 2 = combined material page, 4 = separate material pages
+    int OldAlchemyTabCount; // 2 = combined material page, 4 = separate material pages
+    void ReceiveProfile(unsigned int version,unsigned long flags);
+    void BeginInterface();
+    void BeginCharacterSelect();
+    static void RefreshLiveWindows(bool closeMenu,bool layoutBuffs);
 
     // true = Legacy (Old UI, CIF*), false = New UI (CNIF* / CIFNew*)
     bool bOldMainPopupTabs;   // Show tab buttons (10..16) inside CIFMainPopup
@@ -33,6 +37,7 @@ public:
     bool bAchievementTitleSystem; // Enable Achievement & Title window (D hotkey)
 
 private:
+    unsigned long pending;
     CUIWindowSwitch();
     CUIWindowSwitch(const CUIWindowSwitch&);
     CUIWindowSwitch& operator=(const CUIWindowSwitch&);

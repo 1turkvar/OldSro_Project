@@ -394,6 +394,7 @@ namespace
 // 0x78D050
 CGInterface::CGInterface()   // : CIFWnd() (0x654520)
 {
+    CUIWindowSwitch::Instance().BeginInterface();
     // The containers (+0x458 .. +0x848) and m_navDeadreckon (0x9EB200) construct themselves; the
     // original then clears a few again.
 
@@ -6894,6 +6895,19 @@ namespace
         if ( abs(pInterface->m_nMouseX - pMsg->pt.x) > DRAG_CANCEL_PIXELS
              || abs(pInterface->m_nMouseY - pMsg->pt.y) > DRAG_CANCEL_PIXELS )
             pInterface->m_bDragging = 0;
+    }
+}
+
+void CUIWindowSwitch::RefreshLiveWindows(bool closeMenu,bool layoutBuffs)
+{
+    if(!g_pCGInterface) return;
+    if(closeMenu && g_NInterfaceResource.GetInterface(NIF_TARGET_MENU))
+        g_NInterfaceResource.RemoveInterface(NIF_TARGET_MENU);
+    if(layoutBuffs)
+    {
+        CIFMagicStateBoard* board=static_cast<CIFMagicStateBoard*>(
+            g_pCGInterface->m_windows.FindValueByKey(WND_MAGIC_STATE_22,false));
+        if(board) board->LayoutStateIcons();
     }
 }
 

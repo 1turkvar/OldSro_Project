@@ -156,9 +156,7 @@ char CIFAlchemyBox::OnCreate(int /*nParam*/)
 
     if ( !m_pProcess || !m_pReinforce )
         return 0;
-    C_ASSERT(CUIWindowSwitch::OldAlchemyTabCount == TAB_COUNT ||
-             CUIWindowSwitch::OldAlchemyTabCount == TAB_COUNT_SPLIT);
-    const bool bSplit = CUIWindowSwitch::OldAlchemyTabCount == TAB_COUNT_SPLIT;
+    const bool bSplit = CUIWindowSwitch::Instance().OldAlchemyTabCount == TAB_COUNT_SPLIT;
     const int nTabCount = bSplit ? TAB_COUNT_SPLIT : TAB_COUNT;
     m_ppTabs     = static_cast<CIFSelectableArea**>(malloc(nTabCount * sizeof(CIFSelectableArea*)));
     m_ppTabLamps = static_cast<CIFSelectableArea**>(malloc(nTabCount * sizeof(CIFSelectableArea*)));

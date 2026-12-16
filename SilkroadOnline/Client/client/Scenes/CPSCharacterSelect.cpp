@@ -1386,6 +1386,7 @@ void CPSCharacterSelect::BuildSlotLayout(int nCount)
 // 0x85EB10
 char CPSCharacterSelect::OnCreate(int nParam)
 {
+    CUIWindowSwitch::Instance().BeginCharacterSelect();
     g_Game.ClearWorldObjects();
     BSDebugOutput("CPSCharacterSelect::OnCreate (%d)", nParam);
     ClearCharacterLists();

@@ -1,5 +1,6 @@
 #include "CNetProcessIn.h"
 #include "SilkroadOnline/LiveTooltip.h"
+#include "SilkroadOnline/UIWindowProfile.h"
 #include "CUIWindowSwitch.h"
 #include "CIFSlotWithHelp.h"
 #include "CIFHelperBubbleWindow.h"
@@ -338,6 +339,14 @@ void CNetProcessIn::OnIgnore(CMsgStreamBuffer* /*pMsg*/)
 
 void CNetProcessIn::OnLiveTooltip(CMsgStreamBuffer* msg)
 {
+    if(msg->m_nWritten - msg->m_nRead == UIProfile::PayloadBytes)
+    {
+        BYTE version=0;
+        DWORD flags=0;
+        *msg >> version >> flags;
+        CUIWindowSwitch::Instance().ReceiveProfile(version,flags);
+        return;
+    }
     if(msg->m_nWritten - msg->m_nRead != 2) { msg->SkipRemaining(); return; }
     BYTE version=0,value=0;
     *msg >> version >> value;

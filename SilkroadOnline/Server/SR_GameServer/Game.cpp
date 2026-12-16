@@ -3123,16 +3123,24 @@ void GameTickStat_End(GAME_TICK_STAT* pStat)
 
 namespace
 {
+    UIProfile::WindowStore::Profile s_windows;
     LiveTooltip::Profile s_tooltip;
     bool s_tooltipReady=false;
 
     bool RefreshTooltipProfile()
     {
         static const std::string dir=LevelLimits::Directory();
+        UIProfile::WindowStore::Profile windows;
+        bool changed=false;
+        if(UIProfile::WindowStore::Read(dir,windows) && windows.revision)
+        {
+            changed=!s_windows.revision || windows.old!=s_windows.old;
+            s_windows=windows;
+        }
         LiveTooltip::Profile next;
         // A fresh file can restart at revision 1. Only a validated, published image replaces the cache.
-        if(!LiveTooltip::Read(dir,next) || !next.revision) return false;
-        bool changed=!s_tooltip.revision || next.old!=s_tooltip.old;
+        if(!LiveTooltip::Read(dir,next) || !next.revision) return changed;
+        changed=changed || !s_tooltip.revision || next.old!=s_tooltip.old;
         s_tooltip=next;
         return changed;
     }
@@ -3141,7 +3149,19 @@ namespace
 void SendLiveTooltip(CGObjPC* pc)
 {
     if(!s_tooltipReady) { RefreshTooltipProfile(); s_tooltipReady=true; }
-    if(!pc || !s_tooltip.revision || !pc->GetClientContext()) return;
+    if(!pc || !pc->GetClientContext()) return;
+    if(s_windows.revision)
+    {
+        CMsg* profile=pc->AllocMsgForPeer(LiveTooltip::MessageId);
+        if(profile)
+        {
+            BYTE version=UIProfile::Version;
+            profile->WriteBytes(&version,1);
+            profile->WriteBytes(&s_windows.old,4);
+            pc->SendMsgToPeer(profile);
+        }
+    }
+    if(!s_tooltip.revision) return;
     CMsg* msg=pc->AllocMsgForPeer(LiveTooltip::MessageId);
     if(!msg) return;
     BYTE payload[]={LiveTooltip::Version,(BYTE)s_tooltip.old};

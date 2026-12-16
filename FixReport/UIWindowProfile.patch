@@ -1,0 +1,1023 @@
+diff --git a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp
+--- a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp
++++ b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp
+@@ -6,6 +6,38 @@
+ #include "resource.h"
+ 
+ using namespace ConfigStore;
++
++namespace
++{
++    struct SwitchLabel { const char* name; const char* help; };
++    const SwitchLabel switches[]={
++        {"OldTooltip","Live | 0 new item details, 1 legacy tooltip"},
++        {"OldCombatLog","Live | Log future combat events in system messages"},
++        {"DisableTargetMenu","Live | 1 disables the target context menu"},
++        {"oldBuffWnd","Live | 1 removes the leading buff icon gap"},
++        {"OldMainPopupTabs","Next UI | Show legacy main window tabs"},
++        {"OldUnderBar","Next UI | Legacy bottom bar"},
++        {"OldQuest","Next UI | Legacy quest window"},
++        {"OldWorldMap","Next UI | Legacy world map"},
++        {"OldItemMall","Next UI | Legacy item mall"},
++        {"OldStallNetwork","Next UI | Legacy stall network"},
++        {"OldEnchant","Next UI | Legacy alchemy window"},
++        {"OldAlchemyTabCount","Next UI | Legacy alchemy only: 2 combined, 4 split"},
++        {"OldCos","Next UI | Legacy companion command bar"},
++        {"OldExchange","Next UI | Legacy exchange window"},
++        {"OldSkillName","Next UI | Legacy skill labels"},
++        {"OldTarget","Next UI | Compact target window"},
++        {"OldLogin","Next character selection | 1 China Wharf, 0 Europe"},
++        {"NewExtQuickSlot","Next UI | Extended quick slots and pages"},
++        {"SroMacroBot","Next UI | Macro and auto potion menus"},
++        {"ItemLinking","Next UI | Client item links only"},
++        {"AchievementTitleSystem","Next UI | Client title window only"},
++        {"OldGuild","Locked | No legacy guild window implemented"},
++        {"OldCape","Locked | Shared PvP and item rules require matching builds"}
++    };
++    C_ASSERT(_countof(switches)==UIProfile::Count);
++}
++
+ 
+ class CSR_Config : public ISMPlugin
+ {
+@@ -19,7 +51,9 @@
+     bool loaded;
+     bool levels;
+     LiveTooltip::Profile tooltip;
+-    bool TooltipMode() const { return SendDlgItemMessageA(window,IDC_SOURCE,CB_GETCURSEL,0,0)==3; }
++    UIProfile::WindowStore::Profile windows;
++    bool hasTooltip,hasWindows;
++    bool SwitchMode() const { return SendDlgItemMessageA(window,IDC_SOURCE,CB_GETCURSEL,0,0)==3; }
+     LevelLimits::Profile saved,draft,active;
+     std::string directory;
+     bool LevelAllowed() const { return Allowed() && settings->bySecurityGroup==1; }
+@@ -288,16 +322,86 @@
+         int row=ListView_GetNextItem(Rows(),-1,LVNI_SELECTED);
+         return loaded && row>=0 && first+row<limit ? first+row : -1;
+     }
++    int SwitchValue(int i) const
++    {
++        if(i==UIProfile::Tooltip) return hasTooltip?(int)tooltip.old:-1;
++        if(!UIProfile::Editable(i) || !hasWindows) return -1;
++        return UIProfile::Value(windows.old,i);
++    }
++    const char* SwitchText(int i) const
++    {
++        int v=SwitchValue(i);
++        if(v<0) return UIProfile::Editable(i)?"Invalid":"Locked";
++        return v==4?"4":v==2?"2":v?"1":"0";
++    }
++    bool QuerySwitches()
++    {
++        if(!LevelAllowed()){Text(IDC_STATUS,"Group 1 only.");return false;}
++        hasTooltip=LiveTooltip::Read(directory,tooltip);
++        hasWindows=UIProfile::WindowStore::Read(directory,windows);
++        first=0;
++        limit=UIProfile::Count;
++        for(int i=0;i<limit;++i)
++        {
++            LVITEMA row={0};
++            row.mask=LVIF_TEXT;
++            row.iItem=i;
++            row.pszText=const_cast<char*>(switches[i].name);
++            if(ListView_InsertItem(Rows(),&row)!=i){Text(IDC_STATUS,"List failed. Query again.");return false;}
++            ListView_SetItemText(Rows(),i,1,const_cast<char*>(SwitchText(i)));
++            ListView_SetItemText(Rows(),i,2,const_cast<char*>(switches[i].help));
++        }
++        loaded=true;
++        char status[240];
++        sprintf_s(status,sizeof(status),"OldTooltip.dat %s | UIWindowSwitch.dat %s | Values are server settings, not client acknowledgements.",
++            !hasTooltip?"INVALID":tooltip.revision?"published":"default",
++            !hasWindows?"INVALID":windows.revision?"published":"default");
++        Text(IDC_STATUS,status);
++        return true;
++    }
++    void SaveSwitch(int i,const char* text)
++    {
++        if(!LevelAllowed() || !UIProfile::Editable(i) || SwitchValue(i)<0) return;
++        bool tip=i==UIProfile::Tooltip;
++        const LiveTooltip::Profile beforeTip=tooltip;
++        const UIProfile::WindowStore::Profile before=windows;
++        DWORD flags=before.old;
++        int v=text[0]-'0';
++        if(!text[0] || text[1] || (tip ? (v!=0 && v!=1) : !UIProfile::Set(flags,i,v)))
++        {
++            Text(IDC_STATUS,i==UIProfile::AlchemyTabs?"Enter 2 or 4.":"Enter 0 or 1.");
++            return;
++        }
++        if(v==SwitchValue(i) && (tip?beforeTip.revision:before.revision))
++        {Text(IDC_STATUS,"Value is unchanged.");return;}
++        char question[320];
++        sprintf_s(question,sizeof(question),"Publish %s: %d -> %d for all players?\n\n%s\n%s",
++            switches[i].name,SwitchValue(i),v,switches[i].help,
++            UIProfile::Live(i)?"Applies during play.":"Players must receive the profile in game before entering the next scene.");
++        if(MessageBoxA(window,question,"UI Window Switches",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES) return;
++        if(!LevelAllowed() || !SwitchMode() || Selected()!=i ||
++           !(tip?LiveTooltip::Publish(directory,beforeTip,v):UIProfile::WindowStore::Publish(directory,before,flags)))
++        {Text(IDC_STATUS,"Publish failed. Check permission, revision and file access. Query again.");return;}
++        if(!Query()) return;
++        ListView_SetItemState(Rows(),i,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
++        ListView_EnsureVisible(Rows(),i,FALSE);
++        if(SwitchValue(i)!=v) Text(IDC_STATUS,"Readback mismatch. Query again.");
++    }
+     void Select()
+     {
+         int i=Selected();
+-        if(TooltipMode())
+-        {
+-            Text(IDC_CURRENT,i<0?"":(tooltip.old?"1":"0"));
++        if(SwitchMode())
++        {
++            bool edit=i>=0 && SwitchValue(i)>=0 && LevelAllowed();
++            Text(IDC_CURRENT,i<0?"":SwitchText(i));
+             Text(IDC_NEW,"");
+-            EnableWindow(GetDlgItem(window,IDC_UPDATE),i>=0);
+-            EnableWindow(GetDlgItem(window,IDC_NEW),i>=0);
+-            Text(IDC_HELP_TEXT,"OldTooltip: 0 = new layout, 1 = legacy layout. Publish live to connected players and new logins.");
++            EnableWindow(GetDlgItem(window,IDC_UPDATE),edit);
++            EnableWindow(GetDlgItem(window,IDC_NEW),edit);
++            Text(IDC_UPDATE,!edit?"Publish":UIProfile::Live(i)?"Publish live":"Publish");
++            char help[260]="Select a row. Next UI settings apply when the game interface is rebuilt after receiving the profile.";
++            if(i>=0) sprintf_s(help,sizeof(help),"%s  %s",switches[i].help,
++                !edit?"Read only.":i==UIProfile::AlchemyTabs?"Enter 2 or 4.":"0 = off, 1 = on.");
++            Text(IDC_HELP_TEXT,help);
+             return;
+         }
+         if(levels && i>=0)
+@@ -327,31 +431,17 @@
+         ShowWindow(GetDlgItem(window,IDC_LIMIT_PUBLISH),levels?SW_SHOW:SW_HIDE);
+         EnableWindow(GetDlgItem(window,IDC_LIMIT_SAVE),FALSE);
+         EnableWindow(GetDlgItem(window,IDC_LIMIT_PUBLISH),FALSE);
+-        Text(IDC_UPDATE,TooltipMode()?"Publish live":levels?"Stage":"Update");
++        Text(IDC_UPDATE,SwitchMode()?"Publish live":levels?"Stage":"Update");
+         ListView_DeleteAllItems(Rows());
+         data=Snapshot();
+         Select();
+-        Text(IDC_STATUS,TooltipMode()?"Group 1 only. Query before publishing. Requires matching client and GameServer.":"Choose a local source and press Query. Changes require a server restart.");
++        Text(IDC_STATUS,SwitchMode()?"Group 1 only. Query before publishing. Requires matching client and GameServer.":"Choose a local source and press Query. Changes require a server restart.");
+     }
+     bool Query()
+     {
+         Clear();
+         if(!Allowed()){Text(IDC_STATUS,"Permission denied.");return false;}
+-        if(TooltipMode())
+-        {
+-            if(!LevelAllowed()){Text(IDC_STATUS,"Group 1 only.");return false;}
+-            if(!LiveTooltip::Read(directory,tooltip)){Text(IDC_STATUS,"Cannot read or validate OldTooltip.dat.");return false;}
+-            first=0;limit=1;
+-            LVITEMA row={0};
+-            row.mask=LVIF_TEXT;
+-            row.pszText="OldTooltip";
+-            ListView_InsertItem(Rows(),&row);
+-            ListView_SetItemText(Rows(),0,1,tooltip.old?"1":"0");
+-            ListView_SetItemText(Rows(),0,2,"0 = new item tooltip, 1 = legacy item tooltip");
+-            loaded=true;
+-            Text(IDC_STATUS,tooltip.revision?"Server_Bin / OldTooltip.dat | Published value. Client delivery is not acknowledged.":"No profile. Client default is 1 (legacy).");
+-            return true;
+-        }
++        if(SwitchMode()) return QuerySwitches();
+         if(levels) return QueryLevels();
+         const bool sql=SendDlgItemMessageA(window,IDC_SOURCE,CB_GETCURSEL,0,0)==0;
+         first=sql?0:SQL_COUNT;
+@@ -390,24 +480,7 @@
+         if(index<0 || !Allowed()) return;
+         char text[32];
+         GetDlgItemTextA(window,IDC_NEW,text,sizeof(text));
+-        if(TooltipMode())
+-        {
+-            if(!LevelAllowed()) {Text(IDC_STATUS,"Group 1 only.");return;}
+-            if(strcmp(text,"0") && strcmp(text,"1")) {Text(IDC_STATUS,"Enter 0 or 1.");return;}
+-            DWORD value=text[0]-'0';
+-            if(value==tooltip.old && tooltip.revision){Text(IDC_STATUS,"Value is unchanged.");return;}
+-            const LiveTooltip::Profile expected=tooltip;
+-            if(MessageBoxA(window,value?"Publish legacy tooltips to all players?":"Publish new tooltips to all players?",
+-                "OldTooltip",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES) return;
+-            if(!LevelAllowed() || !TooltipMode() || Selected()!=index ||
+-               !LiveTooltip::Publish(directory,expected,value))
+-            {
+-                Text(IDC_STATUS,"Publish failed. Check permission, revision and file access. Query again.");
+-                return;
+-            }
+-            Query();
+-            return;
+-        }
++        if(SwitchMode()){SaveSwitch(index,text);return;}
+         if(levels){Stage(index,text);return;}
+         if(!Valid(data,index,text))
+         {
+diff --git a/SilkroadOnline/Client/client/Network/CNetProcessIn.cpp b/SilkroadOnline/Client/client/Network/CNetProcessIn.cpp
+--- a/SilkroadOnline/Client/client/Network/CNetProcessIn.cpp
++++ b/SilkroadOnline/Client/client/Network/CNetProcessIn.cpp
+@@ -1,5 +1,6 @@
+ #include "CNetProcessIn.h"
+ #include "SilkroadOnline/LiveTooltip.h"
++#include "SilkroadOnline/UIWindowProfile.h"
+ #include "CUIWindowSwitch.h"
+ #include "CIFSlotWithHelp.h"
+ #include "CIFHelperBubbleWindow.h"
+@@ -338,6 +339,14 @@
+ 
+ void CNetProcessIn::OnLiveTooltip(CMsgStreamBuffer* msg)
+ {
++    if(msg->m_nWritten - msg->m_nRead == UIProfile::PayloadBytes)
++    {
++        BYTE version=0;
++        DWORD flags=0;
++        *msg >> version >> flags;
++        CUIWindowSwitch::Instance().ReceiveProfile(version,flags);
++        return;
++    }
+     if(msg->m_nWritten - msg->m_nRead != 2) { msg->SkipRemaining(); return; }
+     BYTE version=0,value=0;
+     *msg >> version >> value;
+diff --git a/SilkroadOnline/Client/client/Scenes/CPSCharacterSelect.cpp b/SilkroadOnline/Client/client/Scenes/CPSCharacterSelect.cpp
+--- a/SilkroadOnline/Client/client/Scenes/CPSCharacterSelect.cpp
++++ b/SilkroadOnline/Client/client/Scenes/CPSCharacterSelect.cpp
+@@ -1386,6 +1386,7 @@
+ // 0x85EB10
+ char CPSCharacterSelect::OnCreate(int nParam)
+ {
++    CUIWindowSwitch::Instance().BeginCharacterSelect();
+     g_Game.ClearWorldObjects();
+     BSDebugOutput("CPSCharacterSelect::OnCreate (%d)", nParam);
+     ClearCharacterLists();
+diff --git a/SilkroadOnline/Client/client/Windows/CGInterface.cpp b/SilkroadOnline/Client/client/Windows/CGInterface.cpp
+--- a/SilkroadOnline/Client/client/Windows/CGInterface.cpp
++++ b/SilkroadOnline/Client/client/Windows/CGInterface.cpp
+@@ -394,6 +394,7 @@
+ // 0x78D050
+ CGInterface::CGInterface()   // : CIFWnd() (0x654520)
+ {
++    CUIWindowSwitch::Instance().BeginInterface();
+     // The containers (+0x458 .. +0x848) and m_navDeadreckon (0x9EB200) construct themselves; the
+     // original then clears a few again.
+ 
+@@ -6897,6 +6898,19 @@
+     }
+ }
+ 
++void CUIWindowSwitch::RefreshLiveWindows(bool closeMenu,bool layoutBuffs)
++{
++    if(!g_pCGInterface) return;
++    if(closeMenu && g_NInterfaceResource.GetInterface(NIF_TARGET_MENU))
++        g_NInterfaceResource.RemoveInterface(NIF_TARGET_MENU);
++    if(layoutBuffs)
++    {
++        CIFMagicStateBoard* board=static_cast<CIFMagicStateBoard*>(
++            g_pCGInterface->m_windows.FindValueByKey(WND_MAGIC_STATE_22,false));
++        if(board) board->LayoutStateIcons();
++    }
++}
++
+ // 0x77C260 (slot 17)
+ char CGInterface::DispatchInputTree(MSG* pMsg)
+ {
+diff --git a/SilkroadOnline/Client/client/Windows/CIFAlchemyBox.cpp b/SilkroadOnline/Client/client/Windows/CIFAlchemyBox.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFAlchemyBox.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFAlchemyBox.cpp
+@@ -156,9 +156,7 @@
+ 
+     if ( !m_pProcess || !m_pReinforce )
+         return 0;
+-    C_ASSERT(CUIWindowSwitch::OldAlchemyTabCount == TAB_COUNT ||
+-             CUIWindowSwitch::OldAlchemyTabCount == TAB_COUNT_SPLIT);
+-    const bool bSplit = CUIWindowSwitch::OldAlchemyTabCount == TAB_COUNT_SPLIT;
++    const bool bSplit = CUIWindowSwitch::Instance().OldAlchemyTabCount == TAB_COUNT_SPLIT;
+     const int nTabCount = bSplit ? TAB_COUNT_SPLIT : TAB_COUNT;
+     m_ppTabs     = static_cast<CIFSelectableArea**>(malloc(nTabCount * sizeof(CIFSelectableArea*)));
+     m_ppTabLamps = static_cast<CIFSelectableArea**>(malloc(nTabCount * sizeof(CIFSelectableArea*)));
+diff --git a/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.cpp b/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.cpp
+--- a/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.cpp
++++ b/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.cpp
+@@ -1,11 +1,33 @@
+ #include "CUIWindowSwitch.h"
++#include "SilkroadOnline/UIProfileFile.h"
++#include "ClientLog.h"
+ #include "SilkroadOnline/LiveTooltip.h"
+ #include "SilkroadOnline/OldCapeOptions.h"
+ #include "SilkroadOnline/ItemLinkCommon.h"
+ #include "SilkroadOnline/TitleAchievementCommon.h"
+ 
++namespace
++{
++    struct CachePolicy : UIProfile::WindowPolicy
++    {
++        static const char* Name(){return "UIWindowSwitch.cache";}
++    };
++    typedef UIProfile::Store<CachePolicy> Cache;
++    std::string CacheDirectory()
++    {
++        char path[MAX_PATH];
++        DWORD size=GetModuleFileNameA(NULL,path,MAX_PATH);
++        if(!size || size>=MAX_PATH) return "";
++        char* slash=strrchr(path,'\\');
++        if(!slash) return "";
++        slash[1]=0;
++        return path;
++    }
++}
++
+ CUIWindowSwitch::CUIWindowSwitch()
+-    : bOldMainPopupTabs(true),
++    : OldAlchemyTabCount(4),
++      bOldMainPopupTabs(true),
+       bOldUnderBar(true),
+       bOldQuest(true),
+       bOldWorldMap(true),
+@@ -26,8 +48,59 @@
+       bNewExtQuickSlot(true),
+       bSroMacroBot(true),
+       bItemLinking(ItemLinkCommon::Enabled),
+-      bAchievementTitleSystem(TitleAchievementCommon::Enabled)
++      bAchievementTitleSystem(TitleAchievementCommon::Enabled),
++      pending(UIProfile::Defaults())
+ {
++    Cache::Profile cached;
++    if(Cache::Read(CacheDirectory(),cached) && cached.revision) pending=cached.old;
++    BeginCharacterSelect();
++    BeginInterface();
++}
++
++void CUIWindowSwitch::BeginCharacterSelect()
++{
++    bOldLogin=UIProfile::Enabled(pending,UIProfile::Login);
++}
++
++void CUIWindowSwitch::BeginInterface()
++{
++    using namespace UIProfile;
++    bOldMainPopupTabs=Enabled(pending,MainPopupTabs);
++    bOldUnderBar=Enabled(pending,UnderBar);
++    bOldQuest=Enabled(pending,Quest);
++    bOldWorldMap=Enabled(pending,WorldMap);
++    bOldItemMall=Enabled(pending,ItemMall);
++    bOldStallNetwork=Enabled(pending,StallNetwork);
++    bOldEnchant=Enabled(pending,Enchant);
++    OldAlchemyTabCount=Value(pending,AlchemyTabs);
++    bOldCos=Enabled(pending,Cos);
++    bOldExchange=Enabled(pending,Exchange);
++    bOldSkillName=Enabled(pending,SkillName);
++    bOldTarget=Enabled(pending,Target);
++    bNewExtQuickSlot=Enabled(pending,ExtQuickSlot);
++    bSroMacroBot=Enabled(pending,MacroBot);
++    bItemLinking=ItemLinkCommon::Enabled && Enabled(pending,ItemLinking);
++    bAchievementTitleSystem=TitleAchievementCommon::Enabled && Enabled(pending,AchievementTitle);
++}
++
++void CUIWindowSwitch::ReceiveProfile(unsigned int version,unsigned long flags)
++{
++    using namespace UIProfile;
++    if(!Decode(version,flags,pending)) return;
++    const bool oldMenu=bDisableTargetMenu,oldGap=oldBuffWnd;
++    bDisableTargetMenu=Enabled(flags,DisableTargetMenu);
++    bOldCombatLog=Enabled(flags,CombatLog);
++    oldBuffWnd=Enabled(flags,BuffWnd);
++    RefreshLiveWindows(!oldMenu && bDisableTargetMenu,oldGap!=oldBuffWnd);
++
++    // Cache structural settings only. Combat, menu and buffs come from the active server.
++    const unsigned long live=Bit(CombatLog)|Bit(DisableTargetMenu)|Bit(BuffWnd);
++    const unsigned long structural=(pending & ~live) | (Defaults() & live);
++    const std::string dir=CacheDirectory();
++    Cache::Profile previous;
++    if(!Cache::Read(dir,previous) || (previous.old!=structural && !Cache::Publish(dir,previous,structural)))
++        ClientLog_Write(CLOG_WARN,"UIWindowSwitch","Cannot persist %sUIWindowSwitch.cache. Session only.",dir.c_str());
++    ClientLog_Write(CLOG_INFO,"UIWindowSwitch","Profile %08lX. Structural changes pending next interface.",pending);
+ }
+ 
+ CUIWindowSwitch& CUIWindowSwitch::Instance()
+diff --git a/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.h b/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.h
+--- a/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.h
++++ b/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.h
+@@ -1,12 +1,16 @@
+ #pragma once
+ 
+ // Central C++ switch controlling which legacy (CIF*) vs new (CNIF* / CIFNew*) UI windows are active.
+-// Modify the default flags in CUIWindowSwitch::CUIWindowSwitch() (CUIWindowSwitch.cpp) and rebuild.
++// SR_Config supplies UIWindowProfile.h settings. Keep structural flags stable while windows exist.
+ class CUIWindowSwitch
+ {
+ public:
+     static CUIWindowSwitch& Instance();
+-    enum { OldAlchemyTabCount = 4 }; // 2 = combined material page, 4 = separate material pages
++    int OldAlchemyTabCount; // 2 = combined material page, 4 = separate material pages
++    void ReceiveProfile(unsigned int version,unsigned long flags);
++    void BeginInterface();
++    void BeginCharacterSelect();
++    static void RefreshLiveWindows(bool closeMenu,bool layoutBuffs);
+ 
+     // true = Legacy (Old UI, CIF*), false = New UI (CNIF* / CIFNew*)
+     bool bOldMainPopupTabs;   // Show tab buttons (10..16) inside CIFMainPopup
+@@ -33,6 +37,7 @@
+     bool bAchievementTitleSystem; // Enable Achievement & Title window (D hotkey)
+ 
+ private:
++    unsigned long pending;
+     CUIWindowSwitch();
+     CUIWindowSwitch(const CUIWindowSwitch&);
+     CUIWindowSwitch& operator=(const CUIWindowSwitch&);
+diff --git a/SilkroadOnline/Server/ServerCommon/LiveTooltipFile.h b/SilkroadOnline/Server/ServerCommon/LiveTooltipFile.h
+--- a/SilkroadOnline/Server/ServerCommon/LiveTooltipFile.h
++++ b/SilkroadOnline/Server/ServerCommon/LiveTooltipFile.h
+@@ -1,56 +1,21 @@
+ #pragma once
+ #include "../../LiveTooltip.h"
+ #include "LevelProfileFile.h"
++#include "../../UIProfileFile.h"
+ namespace LiveTooltip
+ {
+-    struct Profile
++    struct TooltipPolicy
+     {
+-        DWORD revision,old;
+-        Profile():revision(0),old(DefaultOld){}
++        static const char* Name(){return "OldTooltip.dat";}
++        static DWORD Magic(){return 0x3150544F;}
++        static DWORD Initial(){return DefaultOld;}
++        static bool Valid(DWORD value){return value<=1;}
+     };
+-    inline bool Read(const std::string& dir,Profile& out)
+-    {
+-        if(dir.empty()) return false;
+-        HANDLE file=CreateFileA((dir+"OldTooltip.dat").c_str(),GENERIC_READ,
+-            FILE_SHARE_READ|FILE_SHARE_DELETE,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+-        if(file==INVALID_HANDLE_VALUE)
+-        {
+-            if(GetLastError()!=ERROR_FILE_NOT_FOUND) return false;
+-            out=Profile();
+-            return true;
+-        }
+-        DWORD image[5]={0},bytes=0;
+-        BOOL ok=ReadFile(file,image,sizeof(image),&bytes,NULL);
+-        CloseHandle(file);
+-        if(!ok || bytes!=16 || image[0]!=0x3150544F || !image[1] || image[2]>1 ||
+-           image[3]!=~(image[0]^image[1]^image[2])) return false;
+-        out.revision=image[1];
+-        out.old=image[2];
+-        return true;
+-    }
++    typedef UIProfile::Store<TooltipPolicy> File;
++    typedef File::Profile Profile;
++    inline bool Read(const std::string& dir,Profile& out){return File::Read(dir,out);}
+     inline bool Publish(const std::string& dir,const Profile& expected,DWORD value)
+     {
+-        if(dir.empty() || value>1 || expected.revision==MAXDWORD) return false;
+-        const std::string path=dir+"OldTooltip.dat";
+-        HANDLE lock=CreateFileA((path+".lock").c_str(),GENERIC_WRITE,0,NULL,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+-        if(lock==INVALID_HANDLE_VALUE) return false;
+-        Profile current;
+-        bool ok=false;
+-        if(Read(dir,current) && current.revision==expected.revision && current.old==expected.old)
+-        {
+-            const std::string tmp=path+".tmp";
+-            HANDLE file=CreateFileA(tmp.c_str(),GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+-            if(file!=INVALID_HANDLE_VALUE)
+-            {
+-                DWORD image[]={0x3150544F,expected.revision+1,value,0},bytes=0;
+-                image[3]=~(image[0]^image[1]^image[2]);
+-                ok=WriteFile(file,image,sizeof(image),&bytes,NULL) && bytes==sizeof(image) && FlushFileBuffers(file);
+-                CloseHandle(file);
+-                ok=ok && MoveFileExA(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
+-                if(!ok) DeleteFileA(tmp.c_str());
+-            }
+-        }
+-        CloseHandle(lock);
+-        return ok;
++        return File::Publish(dir,expected,value);
+     }
+ }
+diff --git a/SilkroadOnline/Server/SR_GameServer/Game.cpp b/SilkroadOnline/Server/SR_GameServer/Game.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/Game.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/Game.cpp
+@@ -3123,16 +3123,24 @@
+ 
+ namespace
+ {
++    UIProfile::WindowStore::Profile s_windows;
+     LiveTooltip::Profile s_tooltip;
+     bool s_tooltipReady=false;
+ 
+     bool RefreshTooltipProfile()
+     {
+         static const std::string dir=LevelLimits::Directory();
++        UIProfile::WindowStore::Profile windows;
++        bool changed=false;
++        if(UIProfile::WindowStore::Read(dir,windows) && windows.revision)
++        {
++            changed=!s_windows.revision || windows.old!=s_windows.old;
++            s_windows=windows;
++        }
+         LiveTooltip::Profile next;
+         // A fresh file can restart at revision 1. Only a validated, published image replaces the cache.
+-        if(!LiveTooltip::Read(dir,next) || !next.revision) return false;
+-        bool changed=!s_tooltip.revision || next.old!=s_tooltip.old;
++        if(!LiveTooltip::Read(dir,next) || !next.revision) return changed;
++        changed=changed || !s_tooltip.revision || next.old!=s_tooltip.old;
+         s_tooltip=next;
+         return changed;
+     }
+@@ -3141,7 +3149,19 @@
+ void SendLiveTooltip(CGObjPC* pc)
+ {
+     if(!s_tooltipReady) { RefreshTooltipProfile(); s_tooltipReady=true; }
+-    if(!pc || !s_tooltip.revision || !pc->GetClientContext()) return;
++    if(!pc || !pc->GetClientContext()) return;
++    if(s_windows.revision)
++    {
++        CMsg* profile=pc->AllocMsgForPeer(LiveTooltip::MessageId);
++        if(profile)
++        {
++            BYTE version=UIProfile::Version;
++            profile->WriteBytes(&version,1);
++            profile->WriteBytes(&s_windows.old,4);
++            pc->SendMsgToPeer(profile);
++        }
++    }
++    if(!s_tooltip.revision) return;
+     CMsg* msg=pc->AllocMsgForPeer(LiveTooltip::MessageId);
+     if(!msg) return;
+     BYTE payload[]={LiveTooltip::Version,(BYTE)s_tooltip.old};
+diff --git a/SilkroadOnline/UIProfileFile.h b/SilkroadOnline/UIProfileFile.h
+new file mode 100644
+--- /dev/null
++++ b/SilkroadOnline/UIProfileFile.h
+@@ -0,0 +1,71 @@
++#pragma once
++#include <winsock2.h>
++#include <windows.h>
++#include <string>
++#include "UIWindowProfile.h"
++
++namespace UIProfile
++{
++struct WindowPolicy
++{
++    static const char* Name(){return "UIWindowSwitch.dat";}
++    static DWORD Magic(){return 0x32574955;}
++    static DWORD Initial(){return Defaults();}
++    static bool Valid(DWORD flags){return UIProfile::Valid(flags);}
++};
++
++template<class Policy> struct Store
++{
++    struct Profile
++    {
++        DWORD revision,old;
++        Profile():revision(0),old(Policy::Initial()){}
++    };
++    static bool Read(const std::string& dir,Profile& out)
++    {
++        if(dir.empty()) return false;
++        HANDLE file=CreateFileA((dir+Policy::Name()).c_str(),GENERIC_READ,
++            FILE_SHARE_READ|FILE_SHARE_DELETE,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
++        if(file==INVALID_HANDLE_VALUE)
++        {
++            if(GetLastError()!=ERROR_FILE_NOT_FOUND) return false;
++            out=Profile();
++            return true;
++        }
++        DWORD image[5]={0},bytes=0;
++        BOOL ok=ReadFile(file,image,sizeof(image),&bytes,NULL);
++        CloseHandle(file);
++        if(!ok || bytes!=16 || image[0]!=Policy::Magic() || !image[1] || !Policy::Valid(image[2]) ||
++           image[3]!=~(image[0]^image[1]^image[2])) return false;
++        out.revision=image[1];
++        out.old=image[2];
++        return true;
++    }
++    static bool Publish(const std::string& dir,const Profile& expected,DWORD value)
++    {
++        if(dir.empty() || !Policy::Valid(value) || expected.revision==MAXDWORD) return false;
++        const std::string path=dir+Policy::Name();
++        HANDLE lock=CreateFileA((path+".lock").c_str(),GENERIC_WRITE,0,NULL,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
++        if(lock==INVALID_HANDLE_VALUE) return false;
++        Profile current;
++        bool ok=false;
++        if(Read(dir,current) && current.revision==expected.revision && current.old==expected.old)
++        {
++            const std::string tmp=path+".tmp";
++            HANDLE file=CreateFileA(tmp.c_str(),GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
++            if(file!=INVALID_HANDLE_VALUE)
++            {
++                DWORD image[]={Policy::Magic(),expected.revision+1,value,0},bytes=0;
++                image[3]=~(image[0]^image[1]^image[2]);
++                ok=WriteFile(file,image,sizeof(image),&bytes,NULL) && bytes==sizeof(image) && FlushFileBuffers(file);
++                CloseHandle(file);
++                ok=ok && MoveFileExA(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
++                if(!ok) DeleteFileA(tmp.c_str());
++            }
++        }
++        CloseHandle(lock);
++        return ok;
++    }
++};
++typedef Store<WindowPolicy> WindowStore;
++}
+diff --git a/SilkroadOnline/UIWindowProfile.h b/SilkroadOnline/UIWindowProfile.h
+new file mode 100644
+--- /dev/null
++++ b/SilkroadOnline/UIWindowProfile.h
+@@ -0,0 +1,41 @@
++#pragma once
++namespace UIProfile
++{
++    // Stable wire bit positions. OldTooltip keeps its original two-byte message.
++    enum Key {
++        Tooltip, CombatLog, DisableTargetMenu, BuffWnd,
++        MainPopupTabs, UnderBar, Quest, WorldMap, ItemMall, StallNetwork, Enchant,
++        AlchemyTabs, Cos, Exchange, SkillName, Target, Login, ExtQuickSlot,
++        MacroBot, ItemLinking, AchievementTitle, Guild, Cape, Count
++    };
++    enum { Version=2, PayloadBytes=5 };
++    inline unsigned long Bit(int i){return 1UL<<i;}
++    inline unsigned long Mask(){return Bit(Guild)-2UL;}
++    inline unsigned long Defaults(){return Mask() & ~Bit(BuffWnd);}
++    inline bool Valid(unsigned long flags){return !(flags & ~Mask());}
++    inline bool Live(int i){return i>=Tooltip && i<=BuffWnd;}
++    inline bool Editable(int i){return i>=Tooltip && i<Guild;}
++    inline bool Enabled(unsigned long flags,int i){return (flags & Bit(i))!=0;}
++    inline bool Decode(unsigned int version,unsigned long flags,unsigned long& pending)
++    {
++        if(version!=Version || !Valid(flags)) return false;
++        pending=flags;
++        return true;
++    }
++    inline bool Set(unsigned long& flags,int i,int value)
++    {
++        if(!Editable(i) || i==Tooltip || !Valid(flags)) return false;
++        if(i==AlchemyTabs)
++        {
++            if(value!=2 && value!=4) return false;
++            value=value==4;
++        }
++        else if(value!=0 && value!=1) return false;
++        if(value) flags|=Bit(i); else flags&=~Bit(i);
++        return true;
++    }
++    inline int Value(unsigned long flags,int i)
++    {
++        return i==AlchemyTabs ? (Enabled(flags,i)?4:2) : (Enabled(flags,i)?1:0);
++    }
++}
+diff --git a/tools/tests/UIWindowPlugin.cpp b/tools/tests/UIWindowPlugin.cpp
+new file mode 100644
+--- /dev/null
++++ b/tools/tests/UIWindowPlugin.cpp
+@@ -0,0 +1,125 @@
++// Compile with /DSR_CONFIG_TEST and the test Settings stub. No production SQL writes.
++#ifndef SR_CONFIG_TEST
++#error Use SR_CONFIG_TEST
++#endif
++#include "../../SilkroadOnline/Server/ServerCommon/LiveTooltipFile.h"
++#include "Tools/ServiceManager/Framework/ISMPlugin.h"
++#include "Tools/ServiceManager/Plugins/SR_Config/ConfigStore.h"
++#include "Tools/ServiceManager/Plugins/SR_Config/resource.h"
++#include <commctrl.h>
++#include <stdlib.h>
++using namespace ConfigStore;
++#define REQUIRE(x) do { if(!(x)){printf("FAIL %d: %s\n",__LINE__,#x);return 1;} } while(0)
++sSMCSetting::~sSMCSetting(){}
++struct Mock : ISMServerArchitecture
++{
++    bool allowed;
++#include "SRConfigMock.inc"
++};
++static int answer=IDNO,confirmed=0;
++static BOOL CALLBACK Respond(HWND h,LPARAM)
++{
++    char title[64],cls[32];
++    GetWindowTextA(h,title,sizeof(title));
++    GetClassNameA(h,cls,sizeof(cls));
++    if(!strcmp(cls,"#32770") && !strcmp(title,"UI Window Switches"))
++    {
++        ++confirmed;
++        PostMessageA(h,WM_COMMAND,answer,0);
++        return FALSE;
++    }
++    return TRUE;
++}
++static void CALLBACK Timer(HWND,UINT,UINT_PTR,DWORD)
++{
++    EnumThreadWindows(GetCurrentThreadId(),Respond,0);
++}
++static void SelectRow(HWND list,int i)
++{
++    ListView_SetItemState(list,-1,0,LVIS_SELECTED);
++    ListView_SetItemState(list,i,LVIS_SELECTED,LVIS_SELECTED);
++}
++static void Save(HWND h,const char* value)
++{
++    SetDlgItemTextA(h,IDC_NEW,value);
++    SendMessageA(h,WM_COMMAND,IDC_UPDATE,0);
++}
++int main(int argc,char** argv)
++{
++    REQUIRE(argc==3);
++    const std::string dir=argv[1],path=dir+"\\Server_Bin\\server.cfg";
++    HMODULE lib=LoadLibraryA(argv[2]);
++    REQUIRE(lib);
++    PFN_CREATE_PLUGIN create=(PFN_CREATE_PLUGIN)GetProcAddress(lib,SM_CREATE_PLUGIN_EXPORT);
++    REQUIRE(create && !create(NULL));
++    Mock arch;
++    arch.allowed=false;
++    sSMCSetting settings;
++    settings.bLoggedIn=1;
++    strcpy_s(settings.szCurrentDir,MAX_PATH,(dir+"\\SMC_Bin").c_str());
++    sPluginCreateInfo info={0};
++    char tab[MAX_PATH]={0};
++    info.hParent=CreateWindowA("STATIC","",WS_POPUP,0,0,900,600,NULL,NULL,GetModuleHandle(NULL),NULL);
++    info.hPlugin=lib; info.pSetting=&settings; info.pArch=&arch; info.pszName=tab;
++    REQUIRE(info.hParent && !create(&info));
++    arch.allowed=true;
++    info.dwReserved=1;
++    REQUIRE(!create(&info));
++    info.dwReserved=0;
++    REQUIRE(create(&info) && info.pPlugin && !strcmp(tab,"SR_Config"));
++    HWND h=info.pPlugin->GetHWnd();
++    REQUIRE(IsWindow(h) && !create(&info));
++    settings.bySecurityGroup=2;
++    SendDlgItemMessageA(h,IDC_SOURCE,CB_SETCURSEL,3,0);
++    SendMessageA(h,WM_COMMAND,IDC_QUERY,0);
++    HWND list=GetDlgItem(h,IDC_ROWS);
++    REQUIRE(!ListView_GetItemCount(list));
++    settings.bySecurityGroup=1;
++    SendMessageA(h,WM_COMMAND,IDC_QUERY,0);
++    REQUIRE(ListView_GetItemCount(list)==UIProfile::Count);
++    for(int i=0;i<UIProfile::Count;++i)
++    {
++        SelectRow(list,i);
++        REQUIRE(!!IsWindowEnabled(GetDlgItem(h,IDC_UPDATE))==UIProfile::Editable(i));
++        REQUIRE(!!IsWindowEnabled(GetDlgItem(h,IDC_NEW))==UIProfile::Editable(i));
++    }
++    UINT_PTR timer=SetTimer(NULL,0,50,Timer);
++    REQUIRE(timer);
++    const std::string server=dir+"\\Server_Bin\\";
++    UIProfile::WindowStore::Profile profile;
++    SelectRow(list,UIProfile::AlchemyTabs);
++    Save(h,"3");
++    REQUIRE(!confirmed);
++    Save(h,"2");
++    REQUIRE(confirmed==1 && UIProfile::WindowStore::Read(server,profile) && !profile.revision);
++    answer=IDYES;
++    settings.bySecurityGroup=2;
++    Save(h,"2");
++    REQUIRE(confirmed==1);
++    settings.bySecurityGroup=1;
++    Save(h,"2");
++    REQUIRE(confirmed==2 && UIProfile::WindowStore::Read(server,profile) && profile.revision==1);
++    REQUIRE(UIProfile::Value(profile.old,UIProfile::AlchemyTabs)==2);
++    SelectRow(list,UIProfile::CombatLog);
++    Save(h,"0");
++    REQUIRE(UIProfile::WindowStore::Read(server,profile) && profile.revision==2);
++    REQUIRE(!UIProfile::Enabled(profile.old,UIProfile::CombatLog));
++    REQUIRE(UIProfile::Value(profile.old,UIProfile::AlchemyTabs)==2);
++    SelectRow(list,UIProfile::Tooltip);
++    Save(h,"0");
++    LiveTooltip::Profile tip;
++    REQUIRE(LiveTooltip::Read(server,tip) && tip.revision==1 && !tip.old);
++    REQUIRE(UIProfile::WindowStore::Read(server,profile) && profile.revision==2);
++    KillTimer(NULL,timer);
++    SendMessageA(h,WM_COMMAND,IDC_CLEAR,0);
++    REQUIRE(!ListView_GetItemCount(list));
++    arch.allowed=false;
++    SendMessageA(h,WM_COMMAND,IDC_QUERY,0);
++    REQUIRE(!ListView_GetItemCount(list));
++    info.pPlugin->Destroy();
++    REQUIRE(!IsWindow(h));
++    DestroyWindow(info.hParent);
++    FreeLibrary(lib);
++    puts("PASS FAST DLL, group, 23 rows, locked fields, cancel, validation, save and readback");
++    return 0;
++}
+diff --git a/tools/tests/UIWindowProfile.cpp b/tools/tests/UIWindowProfile.cpp
+new file mode 100644
+--- /dev/null
++++ b/tools/tests/UIWindowProfile.cpp
+@@ -0,0 +1,78 @@
++// Run from an empty test directory. Links the production switch implementation.
++#include "../../SilkroadOnline/Server/ServerCommon/LiveTooltipFile.h"
++#include "../../SilkroadOnline/Client/client/Windows/CUIWindowSwitch.h"
++#include "../../SilkroadOnline/Client/client/Core/ClientLog.h"
++#include <stdio.h>
++
++static int layouts=0,menus=0,warnings=0;
++void CUIWindowSwitch::RefreshLiveWindows(bool closeMenu,bool layoutBuffs)
++{
++    if(closeMenu) ++menus;
++    if(layoutBuffs) ++layouts;
++}
++void ClientLog_Write(EClientLogLevel level,const char*,const char*,...)
++{
++    if(level==CLOG_WARN) ++warnings;
++}
++#define CHECK(v) do { if(!(v)){printf("FAIL %d\n",__LINE__);return 1;} ++count; } while(0)
++int main(int argc,char**)
++{
++    using namespace UIProfile;
++    int count=0;
++    const std::string dir=LevelLimits::Directory();
++    CHECK(!dir.empty());
++    CUIWindowSwitch& ui=CUIWindowSwitch::Instance();
++    if(argc>1)
++    {
++        CHECK(!ui.bOldLogin && !ui.bOldUnderBar && ui.OldAlchemyTabCount==2);
++        CHECK(ui.bOldCombatLog && ui.bDisableTargetMenu && !ui.oldBuffWnd);
++        printf("PASS restart %d\n",count);
++        return 0;
++    }
++    WindowStore::Profile start,stored;
++    CHECK(WindowStore::Read(dir,start) && !start.revision && start.old==Defaults());
++    CHECK(ui.bOldTooltip && ui.bOldLogin && ui.bOldQuest && ui.OldAlchemyTabCount==4);
++    DWORD flags=Defaults();
++    CHECK(!Set(flags,Tooltip,0) && !Set(flags,Guild,0) && !Set(flags,Cape,0));
++    CHECK(!Set(flags,-1,0) && !Set(flags,Count,1));
++    CHECK(!Set(flags,AlchemyTabs,3) && !Set(flags,WorldMap,2) && flags==Defaults());
++    CHECK(!WindowStore::Publish(dir,start,Bit(Cape)));
++    for(int i=CombatLog;i<Guild;++i)
++    {
++        int value=i==AlchemyTabs?2:!Enabled(flags,i);
++        DWORD previous=flags;
++        CHECK(Set(flags,i,value) && Value(flags,i)==value);
++        CHECK((previous^flags)==Bit(i));
++    }
++    CHECK(WindowStore::Publish(dir,start,flags));
++    CHECK(!WindowStore::Publish(dir,start,Defaults()));
++    CHECK(WindowStore::Read(dir,stored) && stored.old==flags && stored.revision==1);
++    LiveTooltip::Profile tip;
++    CHECK(LiveTooltip::Read(dir,tip) && !tip.revision);
++    CHECK(LiveTooltip::Publish(dir,tip,0));
++    CHECK(WindowStore::Read(dir,stored) && stored.old==flags);
++    ui.ReceiveProfile(1,flags);
++    ui.ReceiveProfile(Version,flags|Bit(Tooltip));
++    CHECK(ui.bOldCombatLog && !ui.oldBuffWnd && !layouts);
++    ui.ReceiveProfile(Version,flags);
++    ui.ReceiveProfile(Version,flags);
++    CHECK(!ui.bOldCombatLog && !ui.bDisableTargetMenu && ui.oldBuffWnd && layouts==1);
++    CHECK(ui.bOldLogin && ui.bOldExchange && ui.OldAlchemyTabCount==4);
++    ui.BeginInterface();
++    CHECK(ui.bOldLogin && !ui.bOldExchange && ui.OldAlchemyTabCount==2);
++    CHECK(!ui.bOldMainPopupTabs && !ui.bOldUnderBar && !ui.bOldQuest && !ui.bOldWorldMap);
++    CHECK(!ui.bOldItemMall && !ui.bOldStallNetwork && !ui.bOldEnchant && !ui.bOldCos);
++    CHECK(!ui.bOldSkillName && !ui.bOldTarget && !ui.bNewExtQuickSlot && !ui.bSroMacroBot);
++    CHECK(!ui.bItemLinking && !ui.bAchievementTitleSystem && ui.bOldTooltip && ui.bOldCape && ui.bOldGuild);
++    ui.BeginCharacterSelect();
++    CHECK(!ui.bOldLogin);
++    ui.ReceiveProfile(Version,Defaults());
++    CHECK(menus==1 && layouts==2 && ui.bDisableTargetMenu && !ui.oldBuffWnd);
++    ui.BeginInterface();
++    ui.BeginCharacterSelect();
++    CHECK(ui.bOldLogin && ui.bOldUnderBar && ui.bItemLinking && ui.OldAlchemyTabCount==4);
++    ui.ReceiveProfile(Version,flags);
++    CHECK(!warnings);
++    printf("PASS %d checks\n",count);
++    return 0;
++}
+diff --git a/tools/tests/UIWindowProfile.ps1 b/tools/tests/UIWindowProfile.ps1
+new file mode 100644
+--- /dev/null
++++ b/tools/tests/UIWindowProfile.ps1
+@@ -0,0 +1,37 @@
++$ErrorActionPreference='Stop'
++Push-Location (Join-Path $PSScriptRoot '..\..')
++try {
++    $out="build\ui-tests-$([guid]::NewGuid().ToString('N'))"
++    New-Item -ItemType Directory -Path $out | Out-Null
++    $cl="cl /nologo /MT /EHsc /D_WIN32_WINNT=0x0501 /I. /ISilkroadOnline\Client\client\Core /Fo$out\\"
++    cmd /c "call toolchain\env.cmd && $cl /Fe$out\ui.exe tools\tests\UIWindowProfile.cpp SilkroadOnline\Client\client\Windows\CUIWindowSwitch.cpp && $out\ui.exe && $out\ui.exe restart"
++    if($LASTEXITCODE){throw 'UI profile regression failed'}
++    cmd /c "call toolchain\env.cmd && $cl /Fe$out\tip.exe tools\tests\LiveTooltip.cpp && $out\tip.exe"
++    if($LASTEXITCODE){throw 'OldTooltip regression failed'}
++    New-Item -ItemType Directory -Path "$out\wire" | Out-Null
++    $client=Get-Content SilkroadOnline/Client/client/Network/CNetProcessIn.cpp -Raw
++    $server=Get-Content SilkroadOnline/Server/SR_GameServer/Game.cpp -Raw
++    $a=$client.IndexOf('void CNetProcessIn::OnLiveTooltip(')
++    $b=$client.IndexOf('void CNetProcessIn::OnLeaveGame(',$a)
++    $client.Substring($a,$b-$a) | Set-Content "$out\ClientReceiver.inc" -Encoding ascii
++    $a=$server.IndexOf('UIProfile::WindowStore::Profile s_windows;')
++    $b=$server.IndexOf('void CGame::OnTimer_1s(',$a)
++    ('namespace {'+$server.Substring($a,$b-$a)) | Set-Content "$out\ServerSender.inc" -Encoding ascii
++    cmd /c "call toolchain\env.cmd && $cl /I$out /Fe$out\wire\wire.exe tools\tests\UIWindowWire.cpp && $out\wire\wire.exe"
++    if($LASTEXITCODE){throw 'Message test failed'}
++    New-Item -ItemType Directory -Path "$out\Server_Bin","$out\SMC_Bin" | Out-Null
++    $h=Get-Content JMX_CommonServers/Tools/ServiceManager/Framework/ISMServerArchitecture.h -Raw
++    $decl=[regex]::Matches(($h -replace '//[^\r\n]*',''),'virtual\s+([^;{}]+?)\s*=\s*0;')
++    if($decl.Count -ne 35){throw 'Interface changed'}
++    $decl | ForEach-Object {
++        $sig=$_.Groups[1].Value
++        $body=if($sig -match 'HasPermission'){'return allowed && !strcmp(pszSecurityDesc,"SMC_Plugin_SR_Config");'}elseif($sig -match '^void '){''}else{'return 0;'}
++        "$sig { $body }"
++    } | Set-Content "$out/SRConfigMock.inc" -Encoding ascii
++
++    $dll=(Resolve-Path build/fast/bin/SMPlugins/SR_Config.dll).Path
++    cmd /c "call toolchain\env.cmd && $cl /DWIN32 /D_WINDOWS /DWIN32_LEAN_AND_MEAN /D_SECURE_SCL_THROWS=1 /DSR_CONFIG_TEST /IJMX_Library /IJMX_ServerFramework /IJMX_CommonServers /I$out /Fe$out\plugin.exe tools\tests\UIWindowPlugin.cpp user32.lib odbc32.lib comctl32.lib"
++    if($LASTEXITCODE){throw 'Plugin fixture compile failed'}
++    & "$out\plugin.exe" (Resolve-Path $out).Path $dll
++    if($LASTEXITCODE){throw 'Plugin test failed'}
++} finally {Pop-Location}
+diff --git a/tools/tests/UIWindowWire.cpp b/tools/tests/UIWindowWire.cpp
+new file mode 100644
+--- /dev/null
++++ b/tools/tests/UIWindowWire.cpp
+@@ -0,0 +1,103 @@
++#include "../../SilkroadOnline/Server/ServerCommon/LiveTooltipFile.h"
++#include <stdio.h>
++#include <assert.h>
++
++struct CMsgStreamBuffer {
++ int m_nRead,m_nWritten; BYTE buf[8];
++ CMsgStreamBuffer& operator>>(DWORD& v){assert(m_nRead+4<=m_nWritten);memcpy(&v,buf+m_nRead,4);m_nRead+=4;return *this;}
++ void SkipRemaining(){m_nRead=m_nWritten;}
++ CMsgStreamBuffer& operator>>(BYTE& v){assert(m_nRead<m_nWritten);v=buf[m_nRead++];return *this;}
++};
++int g_CIFSlotWithHelpRuntimeClass;
++struct CGWnd{
++ bool visible,kind; static CGWnd* hover;
++ static CGWnd* GetHoverWindow(){return hover;}
++ bool IsVisible(){return visible;}
++ bool IsKindOf(int*){return kind;}
++};
++CGWnd* CGWnd::hover=NULL;
++struct CIFSlotWithHelp:CGWnd{bool m_bRelatedTooltipShown;int count;void ShowTooltip(){++count;}};
++struct CIFHelperBubbleWindow:CGWnd{CGWnd* m_pTargetWnd;};
++struct UI{CIFHelperBubbleWindow* m_pHelperBubble; bool second; bool GetWindow103(){return second;}}*g_pCGInterface;
++static DWORD received=0;
++struct CUIWindowSwitch{bool bOldTooltip;
++ void ReceiveProfile(unsigned int v,DWORD f){UIProfile::Decode(v,f,received);}
++ static CUIWindowSwitch& Instance(){static CUIWindowSwitch s={true};return s;}};
++struct CNetProcessIn{void OnLiveTooltip(CMsgStreamBuffer*);};
++#include "ClientReceiver.inc"
++struct CMsg {
++ CMsgStreamBuffer data;
++ void WriteBytes(const void* bytes,int count){
++  assert(data.m_nWritten+count<=8);
++  memcpy(data.buf+data.m_nWritten,bytes,count);
++  data.m_nWritten+=count;
++ }
++};
++struct CGObjPC {
++ CMsg outgoing;
++ int sent;
++ CGObjPC():sent(0){}
++ bool GetClientContext(){return true;}
++ CMsg* AllocMsgForPeer(int id){
++  assert(id==LiveTooltip::MessageId);
++  outgoing.data.m_nRead=outgoing.data.m_nWritten=0;
++  return &outgoing;
++ }
++ void SendMsgToPeer(CMsg* msg){
++  CNetProcessIn net;
++  net.OnLiveTooltip(&msg->data);
++  assert(msg->data.m_nRead==msg->data.m_nWritten);
++  ++sent;
++ }
++};
++#include "ServerSender.inc"
++int main(){
++ CIFSlotWithHelp slot;slot.count=0; slot.visible=slot.kind=true;
++ CIFHelperBubbleWindow bubble; bubble.visible=true;bubble.m_pTargetWnd=&slot;
++ UI ui={&bubble,true};g_pCGInterface=&ui;CGWnd::hover=&slot;
++ CNetProcessIn net;
++ for(int i=0;i<13;++i){
++  CMsgStreamBuffer msg={0,2,{1,0,0}};
++  CUIWindowSwitch::Instance().bOldTooltip=true;
++  CGWnd::hover=&slot;g_pCGInterface=&ui;ui.m_pHelperBubble=&bubble;bubble.visible=true;
++  bubble.m_pTargetWnd=&slot;slot.visible=slot.kind=ui.second=true;slot.m_bRelatedTooltipShown=false;
++  switch(i){
++   case 1:msg.m_nWritten=1;break;case 2:msg.m_nWritten=3;break;
++   case 3:CGWnd::hover=NULL;break;case 4:bubble.visible=false;break;
++   case 5:bubble.m_pTargetWnd=NULL;break;case 6:slot.kind=false;break;
++   case 7:slot.m_bRelatedTooltipShown=true;break;case 8:slot.visible=false;break;
++   case 9:ui.second=false;break;case 10:g_pCGInterface=NULL;break;
++   case 11:ui.m_pHelperBubble=NULL;break;case 12:msg.buf[1]=1;break;
++  }
++  net.OnLiveTooltip(&msg);
++  assert(slot.count==1 && msg.m_nRead==msg.m_nWritten);
++  assert(CUIWindowSwitch::Instance().bOldTooltip==(i==1||i==2||i==12));
++ }
++ puts("PASS 13 handler cases");
++ g_pCGInterface=NULL;
++ const std::string dir=LevelLimits::Directory();
++ CGObjPC a,b;
++ SendLiveTooltip(&a);
++ assert(!a.sent);
++ UIProfile::WindowStore::Profile windows;
++ assert(UIProfile::WindowStore::Publish(dir,windows,UIProfile::Defaults()));
++ assert(RefreshTooltipProfile());
++ SendLiveTooltip(&a);
++ assert(a.sent==1 && received==UIProfile::Defaults());
++ assert(!RefreshTooltipProfile());
++ LiveTooltip::Profile tip;
++ assert(LiveTooltip::Publish(dir,tip,0) && RefreshTooltipProfile());
++ SendLiveTooltip(&b);
++ assert(b.sent==2 && !CUIWindowSwitch::Instance().bOldTooltip);
++ assert(UIProfile::WindowStore::Read(dir,windows));
++ assert(UIProfile::WindowStore::Publish(dir,windows,UIProfile::Bit(UIProfile::UnderBar)));
++ assert(RefreshTooltipProfile());
++ SendLiveTooltip(&a);
++ assert(a.sent==3 && received==UIProfile::Bit(UIProfile::UnderBar));
++ for(int n=0;n<=6;++n){
++  CMsgStreamBuffer invalid={0,n,{2,1,0,0,0,0,0,0}};
++  net.OnLiveTooltip(&invalid);
++  assert(invalid.m_nRead==n && received==UIProfile::Bit(UIProfile::UnderBar));
++ }
++ puts("PASS server sender / client receiver, v1 + v2, reconnect, malformed lengths and flags");
++}

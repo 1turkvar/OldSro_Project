@@ -7,6 +7,38 @@
 
 using namespace ConfigStore;
 
+namespace
+{
+    struct SwitchLabel { const char* name; const char* help; };
+    const SwitchLabel switches[]={
+        {"OldTooltip","Live | 0 new item details, 1 legacy tooltip"},
+        {"OldCombatLog","Live | Log future combat events in system messages"},
+        {"DisableTargetMenu","Live | 1 disables the target context menu"},
+        {"oldBuffWnd","Live | 1 removes the leading buff icon gap"},
+        {"OldMainPopupTabs","Next UI | Show legacy main window tabs"},
+        {"OldUnderBar","Next UI | Legacy bottom bar"},
+        {"OldQuest","Next UI | Legacy quest window"},
+        {"OldWorldMap","Next UI | Legacy world map"},
+        {"OldItemMall","Next UI | Legacy item mall"},
+        {"OldStallNetwork","Next UI | Legacy stall network"},
+        {"OldEnchant","Next UI | Legacy alchemy window"},
+        {"OldAlchemyTabCount","Next UI | Legacy alchemy only: 2 combined, 4 split"},
+        {"OldCos","Next UI | Legacy companion command bar"},
+        {"OldExchange","Next UI | Legacy exchange window"},
+        {"OldSkillName","Next UI | Legacy skill labels"},
+        {"OldTarget","Next UI | Compact target window"},
+        {"OldLogin","Next character selection | 1 China Wharf, 0 Europe"},
+        {"NewExtQuickSlot","Next UI | Extended quick slots and pages"},
+        {"SroMacroBot","Next UI | Macro and auto potion menus"},
+        {"ItemLinking","Next UI | Client item links only"},
+        {"AchievementTitleSystem","Next UI | Client title window only"},
+        {"OldGuild","Locked | No legacy guild window implemented"},
+        {"OldCape","Locked | Shared PvP and item rules require matching builds"}
+    };
+    C_ASSERT(_countof(switches)==UIProfile::Count);
+}
+
+
 class CSR_Config : public ISMPlugin
 {
     HWND window;
@@ -19,7 +51,9 @@ class CSR_Config : public ISMPlugin
     bool loaded;
     bool levels;
     LiveTooltip::Profile tooltip;
-    bool TooltipMode() const { return SendDlgItemMessageA(window,IDC_SOURCE,CB_GETCURSEL,0,0)==3; }
+    UIProfile::WindowStore::Profile windows;
+    bool hasTooltip,hasWindows;
+    bool SwitchMode() const { return SendDlgItemMessageA(window,IDC_SOURCE,CB_GETCURSEL,0,0)==3; }
     LevelLimits::Profile saved,draft,active;
     std::string directory;
     bool LevelAllowed() const { return Allowed() && settings->bySecurityGroup==1; }
@@ -288,16 +322,86 @@ class CSR_Config : public ISMPlugin
         int row=ListView_GetNextItem(Rows(),-1,LVNI_SELECTED);
         return loaded && row>=0 && first+row<limit ? first+row : -1;
     }
+    int SwitchValue(int i) const
+    {
+        if(i==UIProfile::Tooltip) return hasTooltip?(int)tooltip.old:-1;
+        if(!UIProfile::Editable(i) || !hasWindows) return -1;
+        return UIProfile::Value(windows.old,i);
+    }
+    const char* SwitchText(int i) const
+    {
+        int v=SwitchValue(i);
+        if(v<0) return UIProfile::Editable(i)?"Invalid":"Locked";
+        return v==4?"4":v==2?"2":v?"1":"0";
+    }
+    bool QuerySwitches()
+    {
+        if(!LevelAllowed()){Text(IDC_STATUS,"Group 1 only.");return false;}
+        hasTooltip=LiveTooltip::Read(directory,tooltip);
+        hasWindows=UIProfile::WindowStore::Read(directory,windows);
+        first=0;
+        limit=UIProfile::Count;
+        for(int i=0;i<limit;++i)
+        {
+            LVITEMA row={0};
+            row.mask=LVIF_TEXT;
+            row.iItem=i;
+            row.pszText=const_cast<char*>(switches[i].name);
+            if(ListView_InsertItem(Rows(),&row)!=i){Text(IDC_STATUS,"List failed. Query again.");return false;}
+            ListView_SetItemText(Rows(),i,1,const_cast<char*>(SwitchText(i)));
+            ListView_SetItemText(Rows(),i,2,const_cast<char*>(switches[i].help));
+        }
+        loaded=true;
+        char status[240];
+        sprintf_s(status,sizeof(status),"OldTooltip.dat %s | UIWindowSwitch.dat %s | Values are server settings, not client acknowledgements.",
+            !hasTooltip?"INVALID":tooltip.revision?"published":"default",
+            !hasWindows?"INVALID":windows.revision?"published":"default");
+        Text(IDC_STATUS,status);
+        return true;
+    }
+    void SaveSwitch(int i,const char* text)
+    {
+        if(!LevelAllowed() || !UIProfile::Editable(i) || SwitchValue(i)<0) return;
+        bool tip=i==UIProfile::Tooltip;
+        const LiveTooltip::Profile beforeTip=tooltip;
+        const UIProfile::WindowStore::Profile before=windows;
+        DWORD flags=before.old;
+        int v=text[0]-'0';
+        if(!text[0] || text[1] || (tip ? (v!=0 && v!=1) : !UIProfile::Set(flags,i,v)))
+        {
+            Text(IDC_STATUS,i==UIProfile::AlchemyTabs?"Enter 2 or 4.":"Enter 0 or 1.");
+            return;
+        }
+        if(v==SwitchValue(i) && (tip?beforeTip.revision:before.revision))
+        {Text(IDC_STATUS,"Value is unchanged.");return;}
+        char question[320];
+        sprintf_s(question,sizeof(question),"Publish %s: %d -> %d for all players?\n\n%s\n%s",
+            switches[i].name,SwitchValue(i),v,switches[i].help,
+            UIProfile::Live(i)?"Applies during play.":"Players must receive the profile in game before entering the next scene.");
+        if(MessageBoxA(window,question,"UI Window Switches",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES) return;
+        if(!LevelAllowed() || !SwitchMode() || Selected()!=i ||
+           !(tip?LiveTooltip::Publish(directory,beforeTip,v):UIProfile::WindowStore::Publish(directory,before,flags)))
+        {Text(IDC_STATUS,"Publish failed. Check permission, revision and file access. Query again.");return;}
+        if(!Query()) return;
+        ListView_SetItemState(Rows(),i,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
+        ListView_EnsureVisible(Rows(),i,FALSE);
+        if(SwitchValue(i)!=v) Text(IDC_STATUS,"Readback mismatch. Query again.");
+    }
     void Select()
     {
         int i=Selected();
-        if(TooltipMode())
+        if(SwitchMode())
         {
-            Text(IDC_CURRENT,i<0?"":(tooltip.old?"1":"0"));
+            bool edit=i>=0 && SwitchValue(i)>=0 && LevelAllowed();
+            Text(IDC_CURRENT,i<0?"":SwitchText(i));
             Text(IDC_NEW,"");
-            EnableWindow(GetDlgItem(window,IDC_UPDATE),i>=0);
-            EnableWindow(GetDlgItem(window,IDC_NEW),i>=0);
-            Text(IDC_HELP_TEXT,"OldTooltip: 0 = new layout, 1 = legacy layout. Publish live to connected players and new logins.");
+            EnableWindow(GetDlgItem(window,IDC_UPDATE),edit);
+            EnableWindow(GetDlgItem(window,IDC_NEW),edit);
+            Text(IDC_UPDATE,!edit?"Publish":UIProfile::Live(i)?"Publish live":"Publish");
+            char help[260]="Select a row. Next UI settings apply when the game interface is rebuilt after receiving the profile.";
+            if(i>=0) sprintf_s(help,sizeof(help),"%s  %s",switches[i].help,
+                !edit?"Read only.":i==UIProfile::AlchemyTabs?"Enter 2 or 4.":"0 = off, 1 = on.");
+            Text(IDC_HELP_TEXT,help);
             return;
         }
         if(levels && i>=0)
@@ -327,31 +431,17 @@ class CSR_Config : public ISMPlugin
         ShowWindow(GetDlgItem(window,IDC_LIMIT_PUBLISH),levels?SW_SHOW:SW_HIDE);
         EnableWindow(GetDlgItem(window,IDC_LIMIT_SAVE),FALSE);
         EnableWindow(GetDlgItem(window,IDC_LIMIT_PUBLISH),FALSE);
-        Text(IDC_UPDATE,TooltipMode()?"Publish live":levels?"Stage":"Update");
+        Text(IDC_UPDATE,SwitchMode()?"Publish live":levels?"Stage":"Update");
         ListView_DeleteAllItems(Rows());
         data=Snapshot();
         Select();
-        Text(IDC_STATUS,TooltipMode()?"Group 1 only. Query before publishing. Requires matching client and GameServer.":"Choose a local source and press Query. Changes require a server restart.");
+        Text(IDC_STATUS,SwitchMode()?"Group 1 only. Query before publishing. Requires matching client and GameServer.":"Choose a local source and press Query. Changes require a server restart.");
     }
     bool Query()
     {
         Clear();
         if(!Allowed()){Text(IDC_STATUS,"Permission denied.");return false;}
-        if(TooltipMode())
-        {
-            if(!LevelAllowed()){Text(IDC_STATUS,"Group 1 only.");return false;}
-            if(!LiveTooltip::Read(directory,tooltip)){Text(IDC_STATUS,"Cannot read or validate OldTooltip.dat.");return false;}
-            first=0;limit=1;
-            LVITEMA row={0};
-            row.mask=LVIF_TEXT;
-            row.pszText="OldTooltip";
-            ListView_InsertItem(Rows(),&row);
-            ListView_SetItemText(Rows(),0,1,tooltip.old?"1":"0");
-            ListView_SetItemText(Rows(),0,2,"0 = new item tooltip, 1 = legacy item tooltip");
-            loaded=true;
-            Text(IDC_STATUS,tooltip.revision?"Server_Bin / OldTooltip.dat | Published value. Client delivery is not acknowledged.":"No profile. Client default is 1 (legacy).");
-            return true;
-        }
+        if(SwitchMode()) return QuerySwitches();
         if(levels) return QueryLevels();
         const bool sql=SendDlgItemMessageA(window,IDC_SOURCE,CB_GETCURSEL,0,0)==0;
         first=sql?0:SQL_COUNT;
@@ -390,24 +480,7 @@ class CSR_Config : public ISMPlugin
         if(index<0 || !Allowed()) return;
         char text[32];
         GetDlgItemTextA(window,IDC_NEW,text,sizeof(text));
-        if(TooltipMode())
-        {
-            if(!LevelAllowed()) {Text(IDC_STATUS,"Group 1 only.");return;}
-            if(strcmp(text,"0") && strcmp(text,"1")) {Text(IDC_STATUS,"Enter 0 or 1.");return;}
-            DWORD value=text[0]-'0';
-            if(value==tooltip.old && tooltip.revision){Text(IDC_STATUS,"Value is unchanged.");return;}
-            const LiveTooltip::Profile expected=tooltip;
-            if(MessageBoxA(window,value?"Publish legacy tooltips to all players?":"Publish new tooltips to all players?",
-                "OldTooltip",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES) return;
-            if(!LevelAllowed() || !TooltipMode() || Selected()!=index ||
-               !LiveTooltip::Publish(directory,expected,value))
-            {
-                Text(IDC_STATUS,"Publish failed. Check permission, revision and file access. Query again.");
-                return;
-            }
-            Query();
-            return;
-        }
+        if(SwitchMode()){SaveSwitch(index,text);return;}
         if(levels){Stage(index,text);return;}
         if(!Valid(data,index,text))
         {
