@@ -1,3 +1,4 @@
+#include "../ServerCommon/LevelLimits.h"
 #include "SR_ShardManager/PartyManager.h"
 
 #include <algorithm>
@@ -1143,6 +1144,8 @@ void CPartyManager::OnPartyMatchList(CMsg* pMsg)
 WORD CPartyManager::RegisterMatchEntryForParty(DWORD* pdwEntryID, CUser* pUser,
                                                const PartyRegData* pSettings)
 {
+    if (!pSettings || !LevelLimits::Current().PartyRange(pSettings->m_byMinLevel, pSettings->m_byMaxLevel))
+        return 2;
     if (!pUser)
         BSAssertFail();
     DWORD dwPartyID = pUser->GetPartyMemberInfo().m_dwPartyID;
@@ -1181,6 +1184,8 @@ WORD CPartyManager::RegisterMatchEntryForParty(DWORD* pdwEntryID, CUser* pUser,
 WORD CPartyManager::AddMatchEntry(DWORD* pdwEntryID, const PartyRegData* pSettings,
                                   CUser* pUser, const std::string& strName)
 {
+    if (!pSettings || !LevelLimits::Current().PartyRange(pSettings->m_byMinLevel, pSettings->m_byMaxLevel))
+        return 2;
     if (!pUser)
         BSAssertFail();
     *pdwEntryID = NextMatchSerial();
@@ -1209,6 +1214,8 @@ WORD CPartyManager::AddMatchEntry(DWORD* pdwEntryID, const PartyRegData* pSettin
 
 WORD CPartyManager::ModifyMatchEntry(const PartyRegData* pSettings, CUser* pUser)
 {
+    if (!pSettings || !LevelLimits::Current().PartyRange(pSettings->m_byMinLevel, pSettings->m_byMaxLevel))
+        return 2;
     if (!pUser)
         BSAssertFail();
     PartyMatchMap::iterator it = m_mapMatchEntry.find(pSettings->m_dwID);

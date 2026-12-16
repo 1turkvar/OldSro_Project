@@ -1,3 +1,4 @@
+#include "../ServerCommon/LevelLimits.h"
 #include "SR_GameServer/ItemChest.h"
 #include "SR_GameServer/BattleArena.h"
 #include "SR_GameServer/BattleArenaInfoOccupy.h"
@@ -2153,7 +2154,7 @@ int CBattleArenaManager::RequestRegistration(CMsg* pMsg, DWORD dwJID, BYTE byKin
         return 0;
     }
     BYTE byMaxLevel = pPC->GetMaxLevel();
-    if (byMaxLevel < 20)
+    if (byMaxLevel < LevelLimits::Get(LevelLimits::Arena))
     {
         BattleArena_SendNotify(pPC, 5);
         pMsg->SkipRemaining();

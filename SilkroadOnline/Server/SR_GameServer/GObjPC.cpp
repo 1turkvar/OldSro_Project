@@ -1,3 +1,4 @@
+#include "../ServerCommon/LevelLimits.h"
 #include "SR_GameServer/ConsignmentMgr.h"
 #include "../../GoriExchange.h"
 #include "SR_GameServer/GObjPC.h"
@@ -573,7 +574,7 @@ void ClampLog(double dMin, double dMax, int nLine)
 const WORD PARAM_DEATH_PENALTY_REDUCE = 0x101;
 
 // The level from which a death costs experience.
-const BYTE DEATH_PENALTY_MIN_LEVEL = 10;
+
 
 // The rates of the experience loss (doubles of float constants in the original).
 const double RATE_LOSS_PVP          = (double)0.004f;   // dbl_B46100
@@ -1714,11 +1715,11 @@ const double COS_STORE_DISTANCE     = 100.0;                // dbl_B45AF0
 
 const BYTE  HWAN_COUNT_MAX          = 5;
 
-const BYTE  LEVEL_CAP_EXP           = 110;      // the experience stops before the next level
+
 
 const BYTE  LEVEL_NO_EXP            = 140;      // no experience change from this level
 
-const BYTE  LEVEL_MASTERY_40        = 40;
+
 
 const BYTE  LEVEL_AUTO_INVEST       = 19;
 
@@ -1956,9 +1957,9 @@ const DWORD TELEPORT_FILTER_OTHER = 0x30;
 // The job block of QB_IsBlocked, the levels without a fee, the cart distance.
 const DWORD QB_BLOCK_TELEPORT = 0x40000;
 
-const BYTE TELEPORT_FREE_LEVEL = 20;
 
-const BYTE TELEPORT_FREE_LEVEL2 = 10;
+
+
 
 const double TELEPORT_MAX_CART_DISTANCE = 1000.0;
 
@@ -4026,9 +4027,9 @@ BOOL CGObjPC::CanAttackInRelation(int nRelation, CGObjPC* pB, int nFlag)
     case 8:
         return CGObjPC::IsHostileGuild(pB, this);
     case 0x10:
-        if (GetLevel() < 20)
+        if (GetLevel() < LevelLimits::Get(LevelLimits::Pvp))
             return FALSE;
-        if (pB->GetLevel() < 20)
+        if (pB->GetLevel() < LevelLimits::Get(LevelLimits::Pvp))
             return FALSE;
         if (nFlag != 1)
             return pB->m_pLifeState[PC_STATE_PK] == 2;
@@ -4727,7 +4728,8 @@ void CGObjPC::PrepareEnterWorld()
     SendMsgToPeer(AllocMsgForPeer(0x34A5));
     SendBufferSplit(&g_PCDataBuffer, 0x3013);
     CMsg* pEnd = AllocMsgForPeer(0x34A6);
-    pEnd->WriteBytes(&LEVEL_CAP_EXP, sizeof(LEVEL_CAP_EXP));
+    const BYTE cap = (BYTE)LevelLimits::Get(LevelLimits::Player);
+    pEnd->WriteBytes(&cap, sizeof(cap));
     SendMsgToPeer(pEnd);
 }
 
@@ -4991,7 +4993,7 @@ WORD CGObjPC::CheckCreateCamp(DWORD* pdwOut)
         return 0x6808;
     if (GetLifeState() != 1)
         return 0x6807;
-    if (GetLevel() < 60)
+    if (GetLevel() < LevelLimits::Get(LevelLimits::Mentor))
         return 0x6809;
     if (((CInstancePC*)m_pRecord)->RemainGold < 100000)
         return 0x680A;
@@ -5254,7 +5256,7 @@ void CGObjPC::SetLevel(BYTE byOldLevel, BYTE byLevel)
         CTrainingCamp::SendMemberChanged(m_pTrainingCamp, (DWORD)GetID64(), 6, byLevel);
         if (byLevel > byMaxLevel)
         {
-            if (byLevel >= LEVEL_MASTERY_40)
+            if (byLevel >= LevelLimits::Get(LevelLimits::Graduate))
                 Sub4E4170();
             CTrainingCamp::SendMemberChanged(m_pTrainingCamp, (DWORD)GetID64(), 2,
                                        byLevel);
@@ -5372,7 +5374,7 @@ BOOL CGObjPC::OffsetExpPoint(int nArg1, DWORD dwValue, int nArg3, int nArg4, int
     if (nSkillExp > 0)
         nSkillExp = (__int64)((double)nSkillExp * fRate);
 
-    if (nExp > 0 && PCRecord(this)->CurLevel > LEVEL_CAP_EXP)
+    if (nExp > 0 && PCRecord(this)->CurLevel > LevelLimits::Get(LevelLimits::Player))
         nExp = 0;
     if (!nExp && !nSkillExp)
         return 0;
@@ -5419,7 +5421,7 @@ BOOL CGObjPC::OffsetExpPoint(int nArg1, DWORD dwValue, int nArg3, int nArg4, int
                     nUnapplied = 0;
                     break;
                 }
-                const BYTE* pNextRow = nNewLevel < LEVEL_CAP_EXP
+                const BYTE* pNextRow = nNewLevel < LevelLimits::Get(LevelLimits::Player)
                     ? GameReferenceData_GetLevelData(g_pGameReferenceData, nNewLevel + 1) : NULL;
                 if (!pNextRow || LevelRow_GetExp(pNextRow) <= 0)
                 {
@@ -5959,7 +5961,7 @@ void CGObjPC::DeathPenalty(CGObjChar* pKiller)
         static_cast<CGObjPC*>(pKiller)->vf421((DWORD)this, (DWORD)nExp);
     }
 
-    if (GetLevel() > DEATH_PENALTY_MIN_LEVEL)
+    if (GetLevel() > LevelLimits::Get(LevelLimits::Death))
     {
         int nSkillLoss = 0;
         if (pKiller)
@@ -6058,7 +6060,7 @@ void CGObjPC::SiegeDeathPenalty(CGObjChar* pKiller)
         int nExp = g_pFormulae->CalcPCExp(this, pKiller);
         static_cast<CGObjPC*>(pKiller)->vf421((DWORD)this, (DWORD)nExp);
     }
-    if (GetLevel() <= DEATH_PENALTY_MIN_LEVEL || !pKiller)
+    if (GetLevel() <= LevelLimits::Get(LevelLimits::Death) || !pKiller)
         return;
     const BYTE* pRow = (const BYTE*)m_dw1CB0;
     int nLoss;
@@ -11621,9 +11623,9 @@ void CGObjPC::OnTeleportRequest(CMsg* pMsg)
 
             // The fee: none up to level 20, plus the fortress tax of the teleport.
             DWORD dwFee = pLink->Fee;
-            if (GetMaxLevel() <= TELEPORT_FREE_LEVEL)
+            if (GetMaxLevel() <= LevelLimits::Get(LevelLimits::Teleport))
                 dwFee = 0;
-            if (GetMaxLevel() <= TELEPORT_FREE_LEVEL2)
+            if (GetMaxLevel() <= LevelLimits::Get(LevelLimits::Free))
                 dwFee = 0;
             if (pNPC->HasFortressID())
             {
@@ -11928,7 +11930,7 @@ void CGObjPC::OnTeleportRequest(CMsg* pMsg)
                 SendTeleportError(this, pMsg, TELEPORT_ERROR_HAS_CART);
                 return;
             }
-            if (GetMaxLevel() > TELEPORT_FREE_LEVEL)
+            if (GetMaxLevel() > LevelLimits::Get(LevelLimits::Teleport))
             {
                 SendTeleportError(this, pMsg, TELEPORT_ERROR_LEVEL);
                 return;

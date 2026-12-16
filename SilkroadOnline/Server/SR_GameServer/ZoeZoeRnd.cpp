@@ -1,3 +1,4 @@
+#include "../ServerCommon/LevelLimits.h"
 #include "SR_GameServer/ZoeZoeRnd.h"
 
 #include <stdlib.h>
@@ -5483,7 +5484,8 @@ WORD CGCharSkillBlock::CanLearnSkill(DWORD dwSkillID)
             BYTE* pEntry = FindMastery(pnMastery[i]);
             if (!pEntry)
                 return 0x3401;
-            if (pbyMasteryLevel[i] > Mastery_Level(pEntry))
+            if (!LevelLimits::Current().AllowsSkill(pnMastery[i], pbyMasteryLevel[i]) ||
+                pbyMasteryLevel[i] > Mastery_Level(pEntry))
                 return 0x3402;
         }
     }
@@ -7859,7 +7861,7 @@ int CGCharSkillBlock::RaiseMastery(DWORD dwMasteryID, BYTE byAmount)
     BYTE byCountry = GObj_Cast(m_pOwner)->m_pRecord->m_pRefObj->Country;
     if (byCountry == 0)
     {
-        if (byAmount + SumMasteryLevels() > 330)
+        if (byAmount + SumMasteryLevels() > LevelLimits::Get(LevelLimits::China))
         {
             SendMasteryError(pOwner, 0x3805);
             return 0;
@@ -7868,7 +7870,7 @@ int CGCharSkillBlock::RaiseMastery(DWORD dwMasteryID, BYTE byAmount)
     else if (byCountry == 1)
     {
         int nSum = byAmount + SumMasteryLevels();
-        if ((double)nSum > 240.0)
+        if (nSum > LevelLimits::Get(LevelLimits::Europe))
         {
             SendMasteryError(pOwner, 0x3805);
             return 0;
@@ -7876,7 +7878,7 @@ int CGCharSkillBlock::RaiseMastery(DWORD dwMasteryID, BYTE byAmount)
         nSum = byAmount + SumMasteryLevels();
         double dSum = (double)nSum;
         int nLevel = GObj_Cast(m_pOwner)->GetLevel();
-        if ((double)nLevel + (double)nLevel < dSum)
+        if (LevelLimits::Current().EuropeanLimit(nLevel) < dSum)
         {
             SendMasteryError(pOwner, 0x3805);
             return 0;
@@ -7889,7 +7891,7 @@ int CGCharSkillBlock::RaiseMastery(DWORD dwMasteryID, BYTE byAmount)
     }
 
     CInstanceSkillMastery* pRecord = MasteryRecord(pEntry);
-    if (byAmount + pRecord->Level > pOwner->GetLevel())
+    if (!pRecord || byAmount + pRecord->Level > LevelLimits::Current().MasteryLimit(pOwner->GetLevel()))
     {
         SendMasteryError(pOwner, 0x3804);
         return 0;
@@ -7904,9 +7906,17 @@ int CGCharSkillBlock::RaiseMastery(DWORD dwMasteryID, BYTE byAmount)
             do
             {
                 if (nCur > 120)
-                    break;
+                {
+                    SendMasteryError(pOwner, 0x3804);
+                    return 0;
+                }
                 const BYTE* pLevelData =
                     GameReferenceData_GetLevelData(GetSingleton_CGameReferenceData(), nCur);
+                if (!pLevelData || *(const int*)(pLevelData + 0x10) < 0)
+                {
+                    SendMasteryError(pOwner, 0x3804);
+                    return 0;
+                }
                 nCost += *(const int*)(pLevelData + 0x10);
                 ++nCur;
             }

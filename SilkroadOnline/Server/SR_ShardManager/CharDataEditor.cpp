@@ -1,3 +1,4 @@
+#include "../ServerCommon/LevelLimits.h"
 #include "SR_ShardManager/CharDataEditor.h"
 
 #include <stdarg.h>
@@ -554,6 +555,8 @@ bool ReadCharStat(CCharDataEditor* pEditor, CMsg* pMsg, CDE_TEXT& text)
           >> qwGold >> qwExpOffset;
     if (!IsValidName(strName) || !CCharDataEditor::CheckNotInGame(pEditor, strName))
         return false;
+    if (!byCurLevel || byCurLevel > byMaxLevel || byMaxLevel > (LevelLimits::Current().Custom() ? LevelLimits::Get(LevelLimits::Player) : 140))
+        return false;
     text.Query("exec _EditCharStat '%s', %d, %d, %d, %d, %d, %d, %I64d, %I64d", strName.c_str(),
                byCurLevel, byMaxLevel, wStrength, wIntellect, wStatPoint, dwSkillPoint, qwGold,
                qwExpOffset);
@@ -578,6 +581,7 @@ bool ReadGuild(CCharDataEditor* pEditor, CMsg* pMsg, CDE_TEXT& text)
         return false;
     if (strNewName.compare(strGuild) == 0)
     {
+        if (!byLevel || byLevel > LevelLimits::Get(LevelLimits::Guild)) return false;
         text.Query("exec _EditGuildStat '%s', %d, %d, %d, %d", strGuild.c_str(), byLevel,
                    dwGatheredSP, dwLastCrestRev, dwCurCrestRev);
         text.Desc("Modifying Guild[%s] Stat", strGuild.c_str());
@@ -621,6 +625,7 @@ bool ReadTrijob(CCharDataEditor* pEditor, CMsg* pMsg, CDE_TEXT& text)
     *pMsg >> byJobType >> byLevel >> dwExp >> dwContribution >> dwReward;
     if (!IsValidName(strName) || !CCharDataEditor::CheckNotInGame(pEditor, strName))
         return false;
+    if (byLevel > LevelLimits::Get(LevelLimits::Job)) return false;
     text.Query("exec _SMC_EDIT_TRIJOB '%s', %d, %d, %d, %d, %d", strName.c_str(), byJobType,
                byLevel, dwExp, dwContribution, dwReward);
     text.Desc("Modifying Character[%s] Trijob Data", strName.c_str());

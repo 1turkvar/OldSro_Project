@@ -1,3 +1,4 @@
+#include "../../ServerCommon/LevelLimits.h"
 #include "SR_GameServer/ConsignmentMgr.h"
 #include "../../../GoriExchange.h"
 #include "SR_GameServer/Object/GObjPC_MsgHandler.h"
@@ -318,7 +319,7 @@ const DWORD TARGET_FILTER_PLAYER    = 38;
 
 const DWORD TARGET_FILTER_NPC       = 0x146;
 
-const BYTE GUILD_MIN_LEVEL          = 20;
+
 
 const __int64 GUILD_CREATE_GOLD     = 500000;
 
@@ -526,7 +527,7 @@ const DWORD QB_BLOCK_PARTY          = 0x1000;
 
 const DWORD TARGET_FILTER_PARTY     = 38;
 
-const BYTE PARTY_MIN_LEVEL          = 5;
+
 
 // The life state of a living player, the job state without a job.
 const BYTE LIFE_STATE_ALIVE         = 1;
@@ -605,9 +606,9 @@ const WORD CAMP_ERROR_TRAINEE_FULL  = 0x6828;
 const BYTE NPC_INTERACTION_CAMP     = 3;
 
 // The levels: a trainee up to 39 (graduates at 40), a mentor up to 59 (graduates at 60).
-const BYTE CAMP_TRAINEE_MAX_LEVEL   = 0x27;
 
-const BYTE CAMP_MENTOR_MAX_LEVEL    = 0x3B;
+
+
 
 // dword_ADE9A4: the value of the rating a graduating trainee gives (index 0 .. 4).
 const int s_anTraineeRating[5] = { -3, -1, 1, 3, 5 };
@@ -780,7 +781,7 @@ const WORD TRIJOB_ERR_NO_REWARD     = 0x482A;
 const WORD TRIJOB_ERR_QUEST         = 0x482E;
 
 // The lowest level that may join a job; the fee is 5000 per level above it.
-const BYTE TRIJOB_MIN_LEVEL         = 20;
+
 
 const int  TRIJOB_JOIN_FEE          = 5000;
 
@@ -873,7 +874,7 @@ const WORD MSG_ASSOCIATION_INFO_ACK = 0xB4DF;
 const WORD MSG_ASSOCIATION_REP_ACK  = 0xB4E0;
 
 // The level from which the AP icon and the association data are shown.
-const BYTE ASSOCIATION_MIN_LEVEL    = 0x69;
+
 
 // The temples whose game world shows the AP icon (INS_TEMPLE_SELK is compared first, with
 // CompareStringA inline).
@@ -1254,7 +1255,7 @@ const int  EVENT_KIND_PC            = 0;
 const int  EVENT_RESURRECT          = 29;
 
 // The maximum level that may resurrect at the place of death (option 2).
-const BYTE RESURRECT_MAX_LEVEL      = 10;
+
 
 void SendSelectError(CGObjPC* pPC, CMsg* pMsg)
 {
@@ -1527,9 +1528,9 @@ const DWORD TELEPORT_FILTER_NPCNPC = 0x146;
 
 const DWORD TELEPORT_FILTER_OTHER = 0x30;
 
-const BYTE TELEPORT_FREE_LEVEL = 20;
 
-const BYTE TELEPORT_FREE_LEVEL2 = 10;
+
+
 
 // The inventory slot of the job suit; the move mode of a teleport.
 const int INVENTORY_SLOT_JOB_SUIT = 8;
@@ -3195,7 +3196,7 @@ void CGObjPC::OnResurrectReq(CMsg* pMsg)
     }
     if (byOption == 2)
     {
-        if (GetMaxLevel() <= RESURRECT_MAX_LEVEL)
+        if (GetMaxLevel() <= LevelLimits::Get(LevelLimits::Revive))
             ResurrectWithRecovery(this);
     }
     else if (byOption == 1)
@@ -4134,7 +4135,7 @@ void CGObjPC::OnTrijobJoinReq(CMsg* pMsg)
         SendError(MSG_TRIJOB_JOIN_ACK, TRIJOB_ERR_INTERACTION);
         return;
     }
-    if (GetLevel() < TRIJOB_MIN_LEVEL)
+    if (GetLevel() < LevelLimits::Get(LevelLimits::JoinJob))
     {
         SendError(MSG_TRIJOB_JOIN_ACK, TRIJOB_ERR_LEVEL);
         return;
@@ -4145,7 +4146,7 @@ void CGObjPC::OnTrijobJoinReq(CMsg* pMsg)
         return;
     }
     CInstancePC* pRecord = (CInstancePC*)m_pRecord;
-    if (pRecord->RemainGold < (__int64)(TRIJOB_JOIN_FEE * (GetLevel() - TRIJOB_MIN_LEVEL)))
+    if (pRecord->RemainGold < (__int64)(TRIJOB_JOIN_FEE * (GetLevel() - 20)))
     {
         SendError(MSG_TRIJOB_JOIN_ACK, TRIJOB_ERR_GOLD);
         return;
@@ -4622,9 +4623,9 @@ void CGObjPC::OnTeleportRelayReq(CMsg* pMsg)
                             break;
                         }
                         DWORD dwFee = pLink->Fee;
-                        if (GetMaxLevel() <= TELEPORT_FREE_LEVEL)
+                        if (GetMaxLevel() <= LevelLimits::Get(LevelLimits::Teleport))
                             dwFee = 0;
-                        if (GetMaxLevel() <= TELEPORT_FREE_LEVEL2)
+                        if (GetMaxLevel() <= LevelLimits::Get(LevelLimits::Free))
                             dwFee = 0;
                         if (pNPC->HasFortressID())
                         {
@@ -4799,7 +4800,7 @@ WORD CGObjPC::CheckPartyMaster()
     BYTE byTrade = pState[7];
     if (byTrade && byTrade != 4 && pState[6])
         return PARTY_ERROR_STATE;
-    if (GetLevel() < PARTY_MIN_LEVEL)
+    if (GetLevel() < LevelLimits::Get(LevelLimits::Party))
         return PARTY_ERROR_LEVEL;
     if (m_pParty)
         BSAssertFail();
@@ -4856,7 +4857,7 @@ WORD CGObjPC::CheckPartyMatchingForm()
         if (GetJID() != pParty->GetMasterJID())
             return PARTY_ERROR_NOT_MASTER;
     }
-    else if (GetLevel() < PARTY_MIN_LEVEL)
+    else if (GetLevel() < LevelLimits::Get(LevelLimits::Party))
     {
         return PARTY_ERROR_LEVEL;
     }
@@ -5061,7 +5062,7 @@ WORD CGObjPC::CheckGuildCreate(DWORD* pdwPenalty)
         return GUILD_ERROR_STATE;
     if (GetLifeState() != 1)
         return GUILD_ERROR_DEAD;
-    if (GetLevel() < GUILD_MIN_LEVEL)
+    if (GetLevel() < LevelLimits::Get(LevelLimits::CreateGuild))
         return GUILD_ERROR_LEVEL;
     if (((CInstancePC*)m_pRecord)->RemainGold < GUILD_CREATE_GOLD)
         return GUILD_ERROR_GOLD;
@@ -6477,9 +6478,9 @@ void CGObjPC::OnCampInviteReq(CMsg* pMsg)
         SendError(MSG_CAMP_INVITE_ACK, CAMP_ERROR_INVALID);
         return;
     }
-    if (pTarget->GetLevel() > CAMP_TRAINEE_MAX_LEVEL)
+    if (pTarget->GetLevel() > (LevelLimits::Get(LevelLimits::Graduate) - 1))
     {
-        if (pTarget->GetLevel() > CAMP_MENTOR_MAX_LEVEL)
+        if (pTarget->GetLevel() > (LevelLimits::Get(LevelLimits::Mentor) - 1))
         {
             SendError(MSG_CAMP_INVITE_ACK, CAMP_ERROR_INVALID);
             return;
@@ -6599,9 +6600,9 @@ void CGObjPC::OnCampGraduateReq(CMsg* pMsg)
     BOOL bCheckLevel = TRUE;
     BOOL bTooLow = FALSE;
     if (pMember->IsTrainee())
-        bTooLow = GetMaxLevel() < CAMP_TRAINEE_MAX_LEVEL + 1;
+        bTooLow = GetMaxLevel() < LevelLimits::Get(LevelLimits::Graduate);
     else if (pMember->IsMentor())
-        bTooLow = GetMaxLevel() < CAMP_MENTOR_MAX_LEVEL + 1;
+        bTooLow = GetMaxLevel() < LevelLimits::Get(LevelLimits::Mentor);
     else
         bCheckLevel = FALSE;
     if (bCheckLevel && bTooLow)
@@ -6656,8 +6657,8 @@ void CGObjPC::OnCampGraduateMemberReq(CMsg* pMsg)
     }
     // The record is read before the class tests (which allow a member without record).
     BYTE byMaxLevel = pMember->m_pRecord->CharMaxLevel;
-    if ((pMember->IsTrainee() && byMaxLevel <= CAMP_TRAINEE_MAX_LEVEL + 1) ||
-        (pMember->IsMentor() && byMaxLevel <= CAMP_MENTOR_MAX_LEVEL + 1))
+    if ((pMember->IsTrainee() && byMaxLevel <= LevelLimits::Get(LevelLimits::Graduate)) ||
+        (pMember->IsMentor() && byMaxLevel <= LevelLimits::Get(LevelLimits::Mentor)))
     {
         SendError(MSG_CAMP_GRADUATE2_ACK, CAMP_ERROR_GRADUATE);
         return;
@@ -7011,7 +7012,7 @@ void CGObjPC::NotifyClientAPIconStatus()
     if (g_pMainProcess->m_ShardInfo.bTeenage == 1)
         return;
     BYTE byStatus = 0;
-    if (GetMaxLevel() < ASSOCIATION_MIN_LEVEL)
+    if (GetMaxLevel() < LevelLimits::Get(LevelLimits::Association))
         return;
     if (!g_pGameReferenceData)
         BSAssertFail();
@@ -7064,7 +7065,7 @@ void CGObjPC::OnAssociationInfoReq(CMsg* pMsg)
         SendAssociationFailure(this, pAck, 3);
         return;
     }
-    if (GetMaxLevel() < ASSOCIATION_MIN_LEVEL)
+    if (GetMaxLevel() < LevelLimits::Get(LevelLimits::Association))
     {
         SendAssociationFailure(this, pAck, 4);
         return;

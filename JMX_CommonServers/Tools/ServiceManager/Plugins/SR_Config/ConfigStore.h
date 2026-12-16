@@ -1,4 +1,5 @@
 #pragma once
+#include "../../../../../SilkroadOnline/Server/ServerCommon/LevelLimits.h"
 #include <windows.h>
 #include <sql.h>
 #include <sqlext.h>
@@ -168,6 +169,35 @@ public:
         if(connected) SQLDisconnect(dbc);
         if(dbc) SQLFreeHandle(SQL_HANDLE_DBC,dbc);
         if(env) SQLFreeHandle(SQL_HANDLE_ENV,env);
+    }
+    bool Levels(int mode,LevelLimits::Profile& profile,int* impact)
+    {
+        if(mode<0 || mode>3 || !stmt || !profile.Valid()) return false;
+        // Only typed integers are emitted. The procedure validates every field again.
+        char sql[768];
+        int used=sprintf_s(sql,sizeof(sql),"EXEC dbo._LevelLimits %d,%d",mode,profile.revision);
+        if(mode==1 || mode==2)
+            for(int i=0;i<LevelLimits::Count;++i)
+                used+=sprintf_s(sql+used,sizeof(sql)-used,",%d",profile.value[i]);
+        if(!SQL_SUCCEEDED(SQLExecDirectA(stmt,(SQLCHAR*)sql,SQL_NTS)) || SQLFetch(stmt)!=SQL_SUCCESS)
+            return false;
+        int result[2+LevelLimits::Count+6];
+        for(int i=0;i<2+LevelLimits::Count+6;++i)
+        {
+            SQLLEN bytes=0;
+            if(SQLGetData(stmt,(SQLUSMALLINT)(i+1),SQL_C_SLONG,&result[i],sizeof(int),&bytes)!=SQL_SUCCESS ||
+                bytes!=sizeof(int)) return false;
+        }
+        if(SQLFetch(stmt)!=SQL_NO_DATA) return false;
+        SQLFreeStmt(stmt,SQL_CLOSE);
+        LevelLimits::Profile read;
+        read.revision=result[0];
+        read.reference=result[1];
+        for(int i=0;i<LevelLimits::Count;++i) read.value[i]=result[i+2];
+        if(!read.Valid() || read.reference<0) return false;
+        for(int i=0;i<6;++i) impact[i]=result[i+2+LevelLimits::Count];
+        profile=read;
+        return true;
     }
     bool Open()
     {

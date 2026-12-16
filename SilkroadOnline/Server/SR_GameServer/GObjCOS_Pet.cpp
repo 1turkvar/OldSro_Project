@@ -1,3 +1,4 @@
+#include "../ServerCommon/LevelLimits.h"
 #include "SR_GameServer/TJ_CompositeItemKeeperForPet.h"
 
 #include <string.h>
@@ -939,7 +940,7 @@ BOOL CGObjCOS_GoldPet::OffsetExpPoint(int nArg1, DWORD dwValue, int nArg3, int n
     const __int64 nOldOffset = pRecord->ExpOffset;
     const BYTE byOldLevel = GetLevel();
     const int nOwnerLevel = pOwner->GetLevel();
-    const int nLevelCap = nOwnerLevel < 110 ? nOwnerLevel : 110;
+    const int nLevelCap = nOwnerLevel < LevelLimits::Get(LevelLimits::Pet) ? nOwnerLevel : LevelLimits::Get(LevelLimits::Pet);
     int nLevel = byOldLevel;
     const BYTE* pLevelData = m_pLevelData;
     __int64 nNew = nOldOffset;

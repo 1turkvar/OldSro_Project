@@ -1,3 +1,4 @@
+#include "../../../Server/ServerCommon/LevelLimits.h"
 #include "CNIFGuildWnd.h"
 #include "CGuildManager.h"
 #include "CNIFGuildUserSlot.h"
@@ -91,7 +92,7 @@ namespace
     const int kMemberCapByLevel[6] = { 0, 15, 20, 25, 35, 50 };
     // 0xD92398: the guild points of the next level (level 5 is the last: 0).
     const DWORD kLevelUpPointsByLevel[6] = { 50, 5400, 50400, 135000, 378000, 0 };
-    enum { MAX_GUILD_LEVEL = 5 };
+
 
     // The member buttons (m_apMemberButton, controls 37..41).
     enum
@@ -602,7 +603,7 @@ void CNIFGuildWnd::RefreshGuildInfo()
             pNoticeToggle->SetNoticeTitle(pGuild->strNoticeTitle);
         else
             pNoticeToggle->SetNoticeTitle(LWString(Text(L"UIIT_MSG_GUILD_COMMON_NOTEXIST")));
-        if ( pGuild->byLevel == MAX_GUILD_LEVEL )
+        if ( pGuild->byLevel >= LevelLimits::Get(LevelLimits::Guild) )
         {
             m_pPointGauge->m_fTarget  = 0.0f;
             m_pPointGauge->m_fCurrent = 0.0f;
@@ -829,7 +830,7 @@ void CNIFGuildWnd::OnGuildUpdate(CMsgStreamBuffer* pMsg)
             static_cast<CIF_NPCWindow*>(g_pCGInterface->GetNpcWindow())->GetTalk()->ShowGuildSoldierAbilityMenu(&nIndex);
         }
     }
-    if ( pGuild->byLevel == MAX_GUILD_LEVEL )
+    if ( pGuild->byLevel >= LevelLimits::Get(LevelLimits::Guild) )
     {
         m_pPointGauge->m_fTarget  = 0.0f;
         m_pPointGauge->m_fCurrent = 0.0f;

@@ -1,3 +1,4 @@
+#include "../ServerCommon/LevelLimits.h"
 #include "SR_GameServer/Guild.h"
 #include "../../GuildDonation.h"
 #include <rpc.h>
@@ -3837,7 +3838,7 @@ WORD CGuildManager::RequestLevelUp(CGObjPC* pPC)
     if (!pGuild->IsMemberMaster((DWORD)pPC->GetID64()))
         return 0x4C1E;
     BYTE byLevel = CGuild::GetLevelChecked(pGuild);
-    if (byLevel >= 5)
+    if (byLevel >= LevelLimits::Get(LevelLimits::Guild))
         return 0x4C21;
     WORD wResult = CGuild::CheckLevelUpCost(pPC, byLevel);
     if (wResult != 1)

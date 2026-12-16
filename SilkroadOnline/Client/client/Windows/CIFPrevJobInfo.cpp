@@ -1,3 +1,4 @@
+#include "../../../Server/ServerCommon/LevelLimits.h"
 #include "CIFPrevJobInfo.h"
 #include "CIFGauge.h"
 #include "CGInterface.h"                        // g_pCGInterface
@@ -29,7 +30,7 @@ namespace
 
     const BYTE  COUNTRY_CHINESE   = 0;
     const BYTE  COUNTRY_EUROPEAN  = 1;
-    const BYTE  MAX_JOB_LEVEL     = 7;          // and above: a full gauge
+
 
     const wchar_t* const s_szGradeFormat   = L"%d %s";             // 0xD955A4
     const wchar_t* const s_szGradeKey      = L"UIIT_STT_GRADE";    // 0xDA1DF8
@@ -80,7 +81,7 @@ static void ShowJobRow(CInterfaceResource& resource, const SJobRow& row, BYTE by
         swprintf_s(szClassKey, 256, row.pszEuropeanClass, byLevel);
     pClass->SetText(g_TextStringManager.GetText(szClassKey)->c_str());
 
-    if ( byLevel >= MAX_JOB_LEVEL )
+    if ( byLevel >= LevelLimits::Get(LevelLimits::Job) )
     {
         pPercent->SetText(s_szFullPercent);
         pGauge->m_fTarget  = 1.0f;

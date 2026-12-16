@@ -1,3 +1,4 @@
+#include "../../../../../SilkroadOnline/Server/ServerCommon/LevelProfileFile.h"
 #include "CharTrijobWindow.h"
 
 #include <string.h>
@@ -84,7 +85,8 @@ bool CCharTrijobWindow::Create(HINSTANCE instance, CWindowBase* parent)
     SelectUserEditComboString(m_jobTypes, GetTrijobTypeName(0).c_str());
 
     m_levels = GetItem(IDC_1085);
-    for (BYTE level = 1; level <= 7; ++level)
+    const int maxJob = LevelLimits::EditorLimit(LevelLimits::Job);
+    for (BYTE level = 1; level <= maxJob; ++level)
         AddUserEditComboItem(m_levels, GetTrijobLevelName(level).c_str(), level);
     SelectUserEditComboString(m_levels, GetTrijobLevelName(1).c_str());
 

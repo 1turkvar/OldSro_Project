@@ -1,3 +1,4 @@
+#include "../../../Server/ServerCommon/LevelLimits.h"
 #include "CIFSkillBoard.h"
 #include "CUIWindowSwitch.h"
 #include "CIFSkillPracticeBox.h"
@@ -48,7 +49,7 @@ namespace
     const int         GROUP_LIST_TOP   = 3;
     const int         GROUP_WIDTH      = 328;
     const int         GROUP_HEIGHT     = 60;
-    const BYTE        MASTERY_LEVEL_LIMIT = 120;
+
 
     enum
     {
@@ -240,8 +241,9 @@ void CIFSkillBoard::RefreshMasteryControls()
     else if ( m_nMode == MODE_LEARN )
     {
         // The next level: within the character level, below 120, enough skill points.
-        const bool bCanLearn = byLevel + 1 <= g_pLocalPlayer->m_byLevel && byLevel < MASTERY_LEVEL_LIMIT
-            && (DWORD)g_GlobalDataManager.GetLevelData(byLevel)->nExp_M <= g_pLocalPlayer->m_dwSkillPoints;
+        const SLevelRecord* cost = g_GlobalDataManager.GetLevelData(byLevel);
+        const bool bCanLearn = cost && byLevel + 1 <= g_pLocalPlayer->m_byLevel && byLevel < LevelLimits::Current().MasteryLimit(120)
+            && (DWORD)cost->nExp_M <= g_pLocalPlayer->m_dwSkillPoints;
         m_pButton->SetVisible(bCanLearn ? 1 : 0);
     }
     else if ( m_nMode == MODE_WITHDRAW )

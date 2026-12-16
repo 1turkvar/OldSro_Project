@@ -1,3 +1,4 @@
+#include "../../../Server/ServerCommon/LevelLimits.h"
 #include "CIFPartyMatch.h"
 #include "CIFChatViewer.h"
 #include "CIFPartyJoinProgress.h"
@@ -59,7 +60,7 @@ namespace
     const char* const s_szLayout      = "resinfo\\ifpartymatch.txt";
     const int   MESSAGE_TYPE_NOTICE   = 4;          // CGInterface::ShowSystemMessageByType
     const int   DEFAULT_MIN_LEVEL     = 1;
-    const int   DEFAULT_MAX_LEVEL     = 110;
+
     const int   REGISTER_MIN_LEVEL    = 5;
     const int   NAME_LENGTH           = 12;
     const int   LEVEL_LENGTH          = 3;
@@ -260,14 +261,14 @@ char CIFPartyMatch::OnCreate(int nParam)
 
     // The level range: three digits, numbers 1 .. 110 (clamped).
     const int anLevelControls[2] = { CONTROL_MIN_LEVEL, CONTROL_MAX_LEVEL };
-    const int anLevelDefaults[2] = { DEFAULT_MIN_LEVEL, DEFAULT_MAX_LEVEL };
+    const int anLevelDefaults[2] = { DEFAULT_MIN_LEVEL, LevelLimits::Get(LevelLimits::Player) };
     for ( int i = 0; i < 2; ++i )
     {
         CIFEdit* pLevel = static_cast<CIFEdit*>(m_resource.FindValueByKey(anLevelControls[i], true));
         pLevel->SetMaxLength(LEVEL_LENGTH);
         pLevel->AddEditStyle(EDIT_STYLE_NUMBER);
         pLevel->SetNumericLowerBound(DEFAULT_MIN_LEVEL);
-        pLevel->SetMaxNumber(DEFAULT_MAX_LEVEL);
+        pLevel->SetMaxNumber(LevelLimits::Get(LevelLimits::Player));
         pLevel->SetClampToMin(1);
         pLevel->SetClampToMax(1);
         pLevel->SetText(FormatToStaticWString(L"%d", anLevelDefaults[i]));
@@ -793,7 +794,7 @@ void CIFPartyMatch::FilterPartyList()
         nMinLevel = _wtol(m_resource.FindValueByKey(CONTROL_MIN_LEVEL, true)->GetText());
     int nMaxLevel = _wtol(m_resource.FindValueByKey(CONTROL_MAX_LEVEL, true)->GetText());
     if ( !nMaxLevel )
-        nMaxLevel = DEFAULT_MAX_LEVEL;
+        nMaxLevel = LevelLimits::Get(LevelLimits::Player);
     if ( nMinLevel > nMaxLevel )
         return;
 

@@ -1,3 +1,4 @@
+#include "../../../Server/ServerCommon/LevelLimits.h"
 #include "CIFPartyMatchRegister.h"
 #include "CIFPartyMatch.h"
 #include "CIFRadioButton.h"
@@ -48,7 +49,7 @@ namespace
 
     const UINT  LEVEL_MAX_LENGTH     = 3;
     const int   LEVEL_MIN            = 1;
-    const int   LEVEL_MAX            = 110;
+
     const UINT  TITLE_MAX_LENGTH     = 50;
     const DWORD EDIT_STYLE_NUMERIC   = 1;
     const DWORD EDIT_STYLE_TITLE     = 2;
@@ -66,7 +67,7 @@ namespace
         pEdit->SetMaxLength(LEVEL_MAX_LENGTH);
         pEdit->AddEditStyle(EDIT_STYLE_NUMERIC);
         pEdit->SetNumericLowerBound(LEVEL_MIN);
-        pEdit->SetMaxNumber(LEVEL_MAX);
+        pEdit->SetMaxNumber(LevelLimits::Get(LevelLimits::Player));
         pEdit->SetClampToMin(1);
         pEdit->SetClampToMax(1);
         pEdit->SetText(FormatToStaticWString(L"%d", nValue));
@@ -170,7 +171,7 @@ char CIFPartyMatchRegister::OnCreate(int nParam)
     }
 
     SetupLevelEdit(static_cast<CIFEdit*>(m_resource.FindValueByKey(CONTROL_MIN_LEVEL, true)), LEVEL_MIN);
-    SetupLevelEdit(static_cast<CIFEdit*>(m_resource.FindValueByKey(CONTROL_MAX_LEVEL, true)), LEVEL_MAX);
+    SetupLevelEdit(static_cast<CIFEdit*>(m_resource.FindValueByKey(CONTROL_MAX_LEVEL, true)), LevelLimits::Get(LevelLimits::Player));
     OnPurposeChanged();
     RefreshPartyModeTexts();
     m_dwRegId = 0;

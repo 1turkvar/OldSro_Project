@@ -1,3 +1,4 @@
+#include "../../../Server/ServerCommon/LevelLimits.h"
 #include "NavMesh_new/RegionManagerBody.h"      // SNavCallBack (winsock2.h before windows.h)
 #include "CIFCOSManager.h"
 #include "CIFCOSStatus.h"
@@ -1428,7 +1429,7 @@ void CIFSlotWithHelp::AppendMasteryHelp(CIFHelperBubbleWindow* pBubble)
         pBubble->AddTextLine(strBonus, 0, kColorRequirement, 0, 1);
     strBonus.assign(L"", (size_t)0);
 
-    if ( byLevel < 120 )
+    if ( byLevel < LevelLimits::Current().MasteryLimit(120) )
     {
         // The next level's requirements.
         strBonus.assign(1, L'\n');
@@ -1444,7 +1445,11 @@ void CIFSlotWithHelp::AppendMasteryHelp(CIFHelperBubbleWindow* pBubble)
 
         int nRequiredSp = 0;
         if ( byLevel )
-            nRequiredSp = g_GlobalDataManager.GetLevelData(byLevel)->nExp_M;
+        {
+            const SLevelRecord* cost=g_GlobalDataManager.GetLevelData(byLevel);
+            if (!cost) return;
+            nRequiredSp = cost->nExp_M;
+        }
         dwColor = g_pLocalPlayer->m_dwSkillPoints < (DWORD)nRequiredSp ? kColorUnmet : kColorRequirement;
         swprintf_s(szText, 2048, L"%s : %d", Text(L"PARAM_REQ_SP"), nRequiredSp);
         strBonus.assign(szText, wcslen(szText));

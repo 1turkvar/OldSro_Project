@@ -1,3 +1,4 @@
+#include "../ServerCommon/LevelProfileFile.h"
 #include "SR_ShardManager/ShardManager.h"
 
 #include <signal.h>
@@ -147,6 +148,13 @@ bool CShardManager::OnLocalDataInitialized()
     }
     if (!GetSingleton_CShardDB()->RegisterRefTables())
         return false;
+    if (!LevelLimits::Start())
+    {
+        LogPrintf(0x2000001, "LevelLimits: invalid profile or lock failure beside executable");
+        return false;
+    }
+    LogPrintf(0, "LevelLimits revision=%d player=%d digest=%08X", LevelLimits::Current().revision,
+              LevelLimits::Get(LevelLimits::Player), LevelLimits::Current().Digest());
     if (!GetSingleton_CShardDB()->RegisterInstanceTables())
         return false;
     if (!g_pGameWorldMgr)

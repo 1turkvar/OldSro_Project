@@ -1,0 +1,1917 @@
+diff --git a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/ConfigStore.h b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/ConfigStore.h
+--- a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/ConfigStore.h
++++ b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/ConfigStore.h
+@@ -1,4 +1,5 @@
+ #pragma once
++#include "../../../../../SilkroadOnline/Server/ServerCommon/LevelLimits.h"
+ #include <windows.h>
+ #include <sql.h>
+ #include <sqlext.h>
+@@ -169,6 +170,35 @@
+         if(dbc) SQLFreeHandle(SQL_HANDLE_DBC,dbc);
+         if(env) SQLFreeHandle(SQL_HANDLE_ENV,env);
+     }
++    bool Levels(int mode,LevelLimits::Profile& profile,int* impact)
++    {
++        if(mode<0 || mode>3 || !stmt || !profile.Valid()) return false;
++        // Only typed integers are emitted. The procedure validates every field again.
++        char sql[768];
++        int used=sprintf_s(sql,sizeof(sql),"EXEC dbo._LevelLimits %d,%d",mode,profile.revision);
++        if(mode==1 || mode==2)
++            for(int i=0;i<LevelLimits::Count;++i)
++                used+=sprintf_s(sql+used,sizeof(sql)-used,",%d",profile.value[i]);
++        if(!SQL_SUCCEEDED(SQLExecDirectA(stmt,(SQLCHAR*)sql,SQL_NTS)) || SQLFetch(stmt)!=SQL_SUCCESS)
++            return false;
++        int result[2+LevelLimits::Count+6];
++        for(int i=0;i<2+LevelLimits::Count+6;++i)
++        {
++            SQLLEN bytes=0;
++            if(SQLGetData(stmt,(SQLUSMALLINT)(i+1),SQL_C_SLONG,&result[i],sizeof(int),&bytes)!=SQL_SUCCESS ||
++                bytes!=sizeof(int)) return false;
++        }
++        if(SQLFetch(stmt)!=SQL_NO_DATA) return false;
++        SQLFreeStmt(stmt,SQL_CLOSE);
++        LevelLimits::Profile read;
++        read.revision=result[0];
++        read.reference=result[1];
++        for(int i=0;i<LevelLimits::Count;++i) read.value[i]=result[i+2];
++        if(!read.Valid() || read.reference<0) return false;
++        for(int i=0;i<6;++i) impact[i]=result[i+2+LevelLimits::Count];
++        profile=read;
++        return true;
++    }
+     bool Open()
+     {
+ #ifdef SR_CONFIG_TEST
+diff --git a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp
+--- a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp
++++ b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp
+@@ -1,3 +1,4 @@
++#include "../../../../../SilkroadOnline/Server/ServerCommon/LevelProfileFile.h"
+ #include "Tools/ServiceManager/Framework/ISMPlugin.h"
+ #include <commctrl.h>
+ #include "ConfigStore.h"
+@@ -14,6 +15,148 @@
+     Snapshot data;
+     int first,limit;
+     bool loaded;
++    bool levels;
++    LevelLimits::Profile saved,draft,active;
++    std::string directory;
++    bool LevelAllowed() const { return Allowed() && settings->bySecurityGroup==1; }
++    bool Dirty() const
++    {
++        return memcmp(saved.value,draft.value,sizeof(saved.value))!=0;
++    }
++    void RenderLevel(int i)
++    {
++        char current[48],details[150];
++        const LevelLimits::Spec& spec=LevelLimits::specs[i];
++        sprintf_s(current,sizeof(current),"%d -> %d",saved.value[i],draft.value[i]);
++        sprintf_s(details,sizeof(details),"Published %d   |   range %d - %d   |   default %d",
++            active.value[i],spec.low,spec.high,spec.initial);
++        ListView_SetItemText(Rows(),i,1,current);
++        ListView_SetItemText(Rows(),i,2,details);
++    }
++    void LevelState()
++    {
++        EnableWindow(GetDlgItem(window,IDC_LIMIT_SAVE),loaded && Dirty() && draft.Valid());
++        EnableWindow(GetDlgItem(window,IDC_LIMIT_PUBLISH),loaded && !Dirty() && saved.revision>0 && saved.revision>=active.revision &&
++            saved.Digest()!=active.Digest());
++        char status[512];
++        sprintf_s(status,sizeof(status),"SQL v%d -> draft   |   Published v%d   |   EU at cap %d   |   %s%s",
++            saved.revision,active.revision,draft.EuropeanLimit(draft.value[LevelLimits::Player]),
++            !draft.Valid()?"Check skill <= mastery <= player, pet, academy and teleport ranges.":
++            Dirty()?"Preview with Save all.":saved.revision && saved.Digest()!=active.Digest()?"Offline publish required.":"Restart both servers after publishing.",
++            draft.value[LevelLimits::Association]>draft.value[LevelLimits::Player]?" Association unreachable.":"");
++        Text(IDC_STATUS,status);
++    }
++    bool QueryLevels()
++    {
++        Database db;
++        int impact[6];
++        if(!LevelAllowed() || !LevelLimits::Read(directory,active))
++        {
++            Text(IDC_STATUS,"Check group 1 and Server_Bin profile integrity.");
++            return false;
++        }
++        const bool editable=db.Open() && db.Levels(0,saved,impact);
++        if(!editable) saved=active;
++        draft=saved;
++        first=0;
++        limit=LevelLimits::Count;
++        for(int i=0;i<limit;++i)
++        {
++            LVITEMA row={0};
++            row.mask=LVIF_TEXT;
++            row.iItem=i;
++            row.pszText=const_cast<char*>(LevelLimits::specs[i].label);
++            if(ListView_InsertItem(Rows(),&row)!=i){ Clear(); return false; }
++            RenderLevel(i);
++        }
++        const char* fixed[][3]={
++            {"EXP technical ceiling","140","Reference only. Player profiles stop at 120."},
++            {"Guild mail","3 / 4","Guild level, member / general mail"},
++            {"Academy honor","30","Entry level, independent of graduation"},
++            {"Trade cargo","20 - 140","Historical level used for cargo calculation"},
++            {"Job fee base","20","Independent of job admission"},
++            {"COS / mercenary","5 / 3","Owner / guild requirement, type dependent"},
++            {"Event limits","110","Winter 2009 / summon scroll rules"},
++            {"Gate / quest / item","Per data","Content-specific requirements stay unchanged"}
++        };
++        for(int j=0;j<(int)(sizeof(fixed)/sizeof(fixed[0]));++j)
++        {
++            LVITEMA row={0};
++            row.mask=LVIF_TEXT;
++            row.iItem=limit+j;
++            row.pszText=const_cast<char*>(fixed[j][0]);
++            int item=ListView_InsertItem(Rows(),&row);
++            if(item<0) break;
++            ListView_SetItemText(Rows(),item,1,const_cast<char*>(fixed[j][1]));
++            ListView_SetItemText(Rows(),item,2,const_cast<char*>(fixed[j][2]));
++        }
++        loaded=editable;
++        if(editable) LevelState();
++        else Text(IDC_STATUS,"Published values only. Check Windows SQL access, references and LevelLimits.sql installation.");
++        return editable;
++    }
++    void Stage(int i,const char* text)
++    {
++        int n;
++        const LevelLimits::Spec& spec=LevelLimits::specs[i];
++        if(!LevelAllowed() || !Number(text,n) || n<spec.low || n>spec.high)
++        {
++            Text(IDC_STATUS,"Invalid number, range or permission.");
++            return;
++        }
++        draft.value[i]=n;
++        RenderLevel(i);
++        Select();
++        LevelState();
++    }
++    void CommitLevels(bool publish)
++    {
++        if(!loaded || !levels || !LevelAllowed() || !draft.Valid() || publish==Dirty() ||
++           (publish && (saved.revision<=0 || saved.revision<active.revision))) return;
++        Database db;
++        int counts[6];
++        LevelLimits::Profile proposal=draft;
++        if(!db.Open() || !db.Levels(1,proposal,counts))
++        {
++            Text(IDC_STATUS,"Preview failed. Check SQL data, permissions and revision. Query again.");
++            return;
++        }
++        char prompt[2304];
++        int used=sprintf_s(prompt,sizeof(prompt),"%s v%d\n",publish?"Publish saved":"Save changes based on",saved.revision);
++        for(int i=0;i<LevelLimits::Count;++i)
++        {
++            int before=publish?active.value[i]:saved.value[i];
++            if(before!=proposal.value[i])
++                used+=sprintf_s(prompt+used,sizeof(prompt)-used,"%s   %d -> %d\n",
++                    LevelLimits::specs[i].label,before,proposal.value[i]);
++        }
++        sprintf_s(prompt+used,sizeof(prompt)-used,
++            "\nAbove limits: characters %d, mastery rows %d, COS (all) %d, skill references %d, jobs %d, guilds %d.\n"
++            "No character data will be changed.\n%s",counts[0],counts[1],counts[2],counts[3],counts[4],counts[5],
++            publish?"Stop both servers first. Distribute Server_Bin\\LevelLimits.dat with the matching client before restart.":"Save to SQL history only?");
++        if(MessageBoxA(window,prompt,"Level & Mastery Limits",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES) return;
++        if(!loaded || !levels || !LevelAllowed() || proposal.revision!=draft.revision ||
++           memcmp(proposal.value,draft.value,sizeof(draft.value))!=0) return;
++        LevelLimits::Guard guard;
++        LevelLimits::Profile check;
++        if(publish && (!guard.Open(directory,true) || !LevelLimits::Read(directory,check) ||
++            check.Digest()!=active.Digest()))
++        {
++            Text(IDC_STATUS,"Profile locked or changed. Stop GameServer and ShardManager and query again.");
++            return;
++        }
++        int verified[6];
++        if(!db.Levels(publish?3:2,proposal,verified) ||
++           memcmp(proposal.value,draft.value,sizeof(draft.value))!=0 ||
++           (publish && (proposal.Digest()!=draft.Digest() || memcmp(counts,verified,sizeof(counts))!=0 ||
++            !LevelLimits::Publish(directory,proposal))))
++        {
++            Text(IDC_STATUS,"Not confirmed. Check revision, references, characters above cap and file access. Query again.");
++            return;
++        }
++        if(Query() && publish)
++            Text(IDC_STATUS,"Published. Distribute LevelLimits.dat with the client, then restart ShardManager and GameServer.");
++    }
+     bool Allowed() const
+     {
+         return settings && settings->bLoggedIn && arch && arch->HasPermission("SMC_Plugin_SR_Config");
+@@ -28,6 +171,15 @@
+     void Select()
+     {
+         int i=Selected();
++        if(levels && i>=0)
++        {
++            SetDlgItemInt(window,IDC_CURRENT,draft.value[i],FALSE);
++            Text(IDC_NEW,"");
++            EnableWindow(GetDlgItem(window,IDC_UPDATE),TRUE);
++            EnableWindow(GetDlgItem(window,IDC_NEW),TRUE);
++            Text(IDC_HELP_TEXT,"Saved -> draft. Stage each field, then Save all. Query or Clear discards unsaved values.");
++            return;
++        }
+         Text(IDC_CURRENT,i<0?"":data.value[i].c_str());
+         Text(IDC_NEW,"");
+         EnableWindow(GetDlgItem(window,IDC_UPDATE),i>=0);
+@@ -41,6 +193,12 @@
+     void Clear()
+     {
+         loaded=false;
++        levels=SendDlgItemMessageA(window,IDC_SOURCE,CB_GETCURSEL,0,0)==2;
++        ShowWindow(GetDlgItem(window,IDC_LIMIT_SAVE),levels?SW_SHOW:SW_HIDE);
++        ShowWindow(GetDlgItem(window,IDC_LIMIT_PUBLISH),levels?SW_SHOW:SW_HIDE);
++        EnableWindow(GetDlgItem(window,IDC_LIMIT_SAVE),FALSE);
++        EnableWindow(GetDlgItem(window,IDC_LIMIT_PUBLISH),FALSE);
++        Text(IDC_UPDATE,levels?"Stage":"Update");
+         ListView_DeleteAllItems(Rows());
+         data=Snapshot();
+         Select();
+@@ -50,6 +208,7 @@
+     {
+         Clear();
+         if(!Allowed()){Text(IDC_STATUS,"Permission denied.");return false;}
++        if(levels) return QueryLevels();
+         const bool sql=SendDlgItemMessageA(window,IDC_SOURCE,CB_GETCURSEL,0,0)==0;
+         first=sql?0:SQL_COUNT;
+         limit=sql?SQL_COUNT:COUNT;
+@@ -87,6 +246,7 @@
+         if(index<0 || !Allowed()) return;
+         char text[32];
+         GetDlgItemTextA(window,IDC_NEW,text,sizeof(text));
++        if(levels){Stage(index,text);return;}
+         if(!Valid(data,index,text))
+         {
+             Text(IDC_STATUS,"Invalid integer or range. Trade scale limits must increase from 1 to 5.");
+@@ -119,6 +279,7 @@
+     {
+         SendDlgItemMessageA(window,IDC_SOURCE,CB_ADDSTRING,0,(LPARAM)"Local shard - Trade (SQL)");
+         SendDlgItemMessageA(window,IDC_SOURCE,CB_ADDSTRING,0,(LPARAM)"Local GameServer - Rates (file)");
++        SendDlgItemMessageA(window,IDC_SOURCE,CB_ADDSTRING,0,(LPARAM)"Level & Mastery Limits");
+         SendDlgItemMessageA(window,IDC_SOURCE,CB_SETCURSEL,0,0);
+         SendDlgItemMessageA(window,IDC_NEW,EM_SETLIMITTEXT,11,0);
+         ListView_SetExtendedListViewStyle(Rows(),LVS_EX_FULLROWSELECT|LVS_EX_GRIDLINES);
+@@ -158,6 +319,8 @@
+             if(LOWORD(w)==IDC_SOURCE && HIWORD(w)==CBN_SELCHANGE) self->Clear();
+             else if(LOWORD(w)==IDC_CLEAR) self->Clear();
+             else if(LOWORD(w)==IDC_QUERY) self->Query();
++            else if(LOWORD(w)==IDC_LIMIT_SAVE) self->CommitLevels(false);
++            else if(LOWORD(w)==IDC_LIMIT_PUBLISH) self->CommitLevels(true);
+             else if(LOWORD(w)==IDC_UPDATE) self->Save();
+             else return FALSE;
+             return TRUE;
+@@ -165,7 +328,7 @@
+         return FALSE;
+     }
+ public:
+-    CSR_Config():window(NULL),arch(NULL),settings(NULL),first(0),limit(0),loaded(false){}
++    CSR_Config():window(NULL),arch(NULL),settings(NULL),first(0),limit(0),loaded(false),levels(false){}
+     virtual bool Create(sPluginCreateInfo* info)
+     {
+         if(window || !info || info->dwReserved || !info->pszName || !info->hPlugin ||
+@@ -173,6 +336,7 @@
+         arch=info->pArch;
+         settings=info->pSetting;
+         if(!Allowed()) return false;
++        directory=std::string(settings->szCurrentDir)+"\\..\\Server_Bin\\";
+         path=std::string(settings->szCurrentDir)+"\\..\\Server_Bin\\server.cfg";
+         INITCOMMONCONTROLSEX init={sizeof(init),ICC_LISTVIEW_CLASSES};
+         if(!InitCommonControlsEx(&init) ||
+diff --git a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.rc b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.rc
+--- a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.rc
++++ b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.rc
+@@ -7,7 +7,7 @@
+ FONT 9, "Tahoma"
+ BEGIN
+     LTEXT "Source", -1, 8, 10, 33, 10
+-    COMBOBOX IDC_SOURCE, 43, 7, 199, 55, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
++    COMBOBOX IDC_SOURCE, 43, 7, 199, 84, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+     PUSHBUTTON "Query", IDC_QUERY, 250, 6, 55, 16
+     PUSHBUTTON "Clear", IDC_CLEAR, 311, 6, 55, 16
+     CONTROL "", IDC_ROWS, "SysListView32", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | 0x000D, 8, 28, 453, 143
+@@ -16,6 +16,8 @@
+     LTEXT "New value", -1, 136, 183, 45, 10
+     EDITTEXT IDC_NEW, 184, 180, 80, 15, ES_NUMBER | ES_AUTOHSCROLL
+     PUSHBUTTON "Update", IDC_UPDATE, 273, 179, 65, 17
++    PUSHBUTTON "Save all", IDC_LIMIT_SAVE, 342, 179, 54, 17
++    PUSHBUTTON "Publish", IDC_LIMIT_PUBLISH, 401, 179, 60, 17
+     LTEXT "", IDC_HELP_TEXT, 8, 205, 451, 24
+     LTEXT "", IDC_STATUS, 8, 234, 451, 30
+ END
+diff --git a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/resource.h b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/resource.h
+--- a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/resource.h
++++ b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/resource.h
+@@ -8,3 +8,5 @@
+ #define IDC_CLEAR 1007
+ #define IDC_STATUS 1008
+ #define IDC_HELP_TEXT 1009
++#define IDC_LIMIT_SAVE 1010
++#define IDC_LIMIT_PUBLISH 1011
+diff --git a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserEdit/CharAttrWindow.cpp b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserEdit/CharAttrWindow.cpp
+--- a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserEdit/CharAttrWindow.cpp
++++ b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserEdit/CharAttrWindow.cpp
+@@ -1,3 +1,4 @@
++#include "../../../../../SilkroadOnline/Server/ServerCommon/LevelProfileFile.h"
+ #include "CharAttrWindow.h"
+ 
+ #include <commctrl.h>
+@@ -19,8 +20,7 @@
+     {
+         EDIT_DELETE_CHARACTER = 2,
+         EDIT_CHARACTER_STATS = 3,
+-        MAX_CHARACTER_NAME = 32,
+-        MAX_LEVEL = 140
++        MAX_CHARACTER_NAME = 32
+     };
+ }
+ 
+@@ -266,9 +266,9 @@
+ // 0x1000F1D0
+ bool CCharAttrWindow::ValidateAttributes(bool severe) const
+ {
+-    if (m_edited.currentLevel > MAX_LEVEL)
++    if (!m_edited.currentLevel || m_edited.currentLevel > LevelLimits::EditorLimit(LevelLimits::Player))
+         SMLog(SM_LOG_WARNING, "Invalid Current Level!");
+-    else if (m_edited.maximumLevel > MAX_LEVEL)
++    else if (m_edited.maximumLevel > LevelLimits::EditorLimit(LevelLimits::Player))
+         SMLog(SM_LOG_WARNING, "Invalid Max Level!");
+     else if (m_edited.currentLevel > m_edited.maximumLevel)
+         SMLog(SM_LOG_WARNING, "Current Level must be smaller than Max Level!");
+diff --git a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserEdit/CharTrijobWindow.cpp b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserEdit/CharTrijobWindow.cpp
+--- a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserEdit/CharTrijobWindow.cpp
++++ b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserEdit/CharTrijobWindow.cpp
+@@ -1,3 +1,4 @@
++#include "../../../../../SilkroadOnline/Server/ServerCommon/LevelProfileFile.h"
+ #include "CharTrijobWindow.h"
+ 
+ #include <string.h>
+@@ -84,7 +85,8 @@
+     SelectUserEditComboString(m_jobTypes, GetTrijobTypeName(0).c_str());
+ 
+     m_levels = GetItem(IDC_1085);
+-    for (BYTE level = 1; level <= 7; ++level)
++    const int maxJob = LevelLimits::EditorLimit(LevelLimits::Job);
++    for (BYTE level = 1; level <= maxJob; ++level)
+         AddUserEditComboItem(m_levels, GetTrijobLevelName(level).c_str(), level);
+     SelectUserEditComboString(m_levels, GetTrijobLevelName(1).c_str());
+ 
+diff --git a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserEdit/GuildWindow.cpp b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserEdit/GuildWindow.cpp
+--- a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserEdit/GuildWindow.cpp
++++ b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_UserEdit/GuildWindow.cpp
+@@ -1,3 +1,4 @@
++#include "../../../../../SilkroadOnline/Server/ServerCommon/LevelProfileFile.h"
+ #include "GuildWindow.h"
+ 
+ #include <stdio.h>
+@@ -42,7 +43,7 @@
+         return false;
+     }
+     long levelValue = atol(level.c_str());
+-    if (levelValue > 5 || !levelValue)
++    if (levelValue > LevelLimits::EditorLimit(LevelLimits::Guild) || !levelValue)
+     {
+         SMLog(SM_LOG_WARNING, "Invalid Guild Level!");
+         return false;
+diff --git a/SilkroadOnline/Client/client/Controls/CIFSlotWithHelp.cpp b/SilkroadOnline/Client/client/Controls/CIFSlotWithHelp.cpp
+--- a/SilkroadOnline/Client/client/Controls/CIFSlotWithHelp.cpp
++++ b/SilkroadOnline/Client/client/Controls/CIFSlotWithHelp.cpp
+@@ -1,3 +1,4 @@
++#include "../../../Server/ServerCommon/LevelLimits.h"
+ #include "NavMesh_new/RegionManagerBody.h"      // SNavCallBack (winsock2.h before windows.h)
+ #include "CIFCOSManager.h"
+ #include "CIFCOSStatus.h"
+@@ -1428,7 +1429,7 @@
+         pBubble->AddTextLine(strBonus, 0, kColorRequirement, 0, 1);
+     strBonus.assign(L"", (size_t)0);
+ 
+-    if ( byLevel < 120 )
++    if ( byLevel < LevelLimits::Current().MasteryLimit(120) )
+     {
+         // The next level's requirements.
+         strBonus.assign(1, L'\n');
+@@ -1444,7 +1445,11 @@
+ 
+         int nRequiredSp = 0;
+         if ( byLevel )
+-            nRequiredSp = g_GlobalDataManager.GetLevelData(byLevel)->nExp_M;
++        {
++            const SLevelRecord* cost=g_GlobalDataManager.GetLevelData(byLevel);
++            if (!cost) return;
++            nRequiredSp = cost->nExp_M;
++        }
+         dwColor = g_pLocalPlayer->m_dwSkillPoints < (DWORD)nRequiredSp ? kColorUnmet : kColorRequirement;
+         swprintf_s(szText, 2048, L"%s : %d", Text(L"PARAM_REQ_SP"), nRequiredSp);
+         strBonus.assign(szText, wcslen(szText));
+diff --git a/SilkroadOnline/Client/client/Core/CGame.cpp b/SilkroadOnline/Client/client/Core/CGame.cpp
+--- a/SilkroadOnline/Client/client/Core/CGame.cpp
++++ b/SilkroadOnline/Client/client/Core/CGame.cpp
+@@ -1,6 +1,8 @@
++#include "../../../Server/ServerCommon/LevelProfileFile.h"
+ #include "NavMesh_new/RegionManagerBody.h"      // g_pRegionManager (winsock2.h before windows.h)
+ #include "AnimationSetNames.h"            // g_aAnimationSetNames (0x00EC6280)
+ #include "CGame.h"
++#include "Data/LevelData.h"
+ #include "InstanceStream.h"
+ #include "PerformancePanel.h"
+ #include "NumberFormat.h"   // FormatUnsignedNumber (0xBAA2A0)
+@@ -2316,6 +2318,8 @@
+     // The data tables of Media.pk2, with the indexes built after the skills and the objects.
+     const LString& strMediaPath = m_settings.strMediaPath;
+     char szPath[512];
++    if (!LevelLimits::Read(LevelLimits::Directory(),LevelLimits::Current()))
++        LevelLimits::Current().revision=-1;
+     LoadDataTables(m_pMediaFM, strMediaPath, kSkillTables);
+     g_GlobalDataManager.BuildSkillAndMasteryIndexes();
+     LoadDataTables(m_pMediaFM, strMediaPath, kObjectTables);
+@@ -2337,6 +2341,23 @@
+     g_GlobalDataManager.LoadBinaryData(m_pMediaFM, szPath);
+ 
+     LoadDataTables(m_pMediaFM, strMediaPath, kWorldTables);
++    if (LevelLimits::Current().Custom())
++    {
++        int hash=0;
++        for (int i=1;i<=LevelLimits::Get(LevelLimits::Player);++i)
++        {
++            SLevelRecord* row=g_GlobalDataManager.GetLevelData((BYTE)i);
++            if (!row || row->byLvl!=i || row->nExp_C<=0 || row->nExp_M<0)
++            {
++                LevelLimits::Current().revision=-1;
++                break;
++            }
++            hash=LevelLimits::AddReference(hash,row->nExp_C,row->nExp_M);
++        }
++        if (hash!=LevelLimits::Current().reference) LevelLimits::Current().revision=-1;
++    }
++    if (LevelLimits::Current().revision<0)
++        MessageBoxA(NULL,"LevelLimits.dat or Media leveldata mismatch. Login blocked.","Level limits",MB_ICONERROR);
+ 
+     // The item option tables, the region codes and the sound tables.
+     g_GlobalEffectManager.LoadItemOptionAndTypeNumberTables();
+diff --git a/SilkroadOnline/Client/client/Core/SMasterySlotTable.cpp b/SilkroadOnline/Client/client/Core/SMasterySlotTable.cpp
+--- a/SilkroadOnline/Client/client/Core/SMasterySlotTable.cpp
++++ b/SilkroadOnline/Client/client/Core/SMasterySlotTable.cpp
+@@ -1,3 +1,4 @@
++#include "../../../Server/ServerCommon/LevelLimits.h"
+ #include "SMasterySlotTable.h"
+ 
+ #include "BSLib/BSDebug.h"                  // BSAssertDialog
+@@ -8,7 +9,7 @@
+ {
+     // The skill window rows: no slot for a row of 255; the skills above this mastery level stay out.
+     const DWORD SLOT_ROW_NONE      = 255;
+-    const BYTE  SLOT_MAX_MASTERY_LEVEL = 110;
++
+ }
+ 
+ // 0x93E9C0. The slots of the rows were allocated one by one by AddSlot; the list holds copies.
+@@ -50,8 +51,15 @@
+             return;
+         }
+     }
+-    if (g_GlobalDataManager.GetSkillData(dwSkillID)->abyReqCommonMasteryLevel[0] > SLOT_MAX_MASTERY_LEVEL)
+-        return;
++    const SSkillRecord* skill = g_GlobalDataManager.GetSkillData(dwSkillID);
++    if (!skill) return;
++    const LevelLimits::Profile& profile = LevelLimits::Current();
++    if (profile.LegacySkill())
++    {
++        if (skill->abyReqCommonMasteryLevel[0] > 110) return;
++    }
++    else for (int i=0;i<2;++i)
++        if (!profile.AllowsSkill(skill->adwReqCommonMastery[i],skill->abyReqCommonMasteryLevel[i])) return;
+ 
+     SMasterySkillSlot* pSlot = new SMasterySkillSlot;
+     pSlot->dwRow = dwRow;
+diff --git a/SilkroadOnline/Client/client/Environment/CPSQuickStart.cpp b/SilkroadOnline/Client/client/Environment/CPSQuickStart.cpp
+--- a/SilkroadOnline/Client/client/Environment/CPSQuickStart.cpp
++++ b/SilkroadOnline/Client/client/Environment/CPSQuickStart.cpp
+@@ -1,3 +1,4 @@
++#include "../../../Server/ServerCommon/LevelLimits.h"
+ #include "NavMesh_new/RegionManagerBody.h"   // (winsock2.h before windows.h, as the other window users)
+ #include "CPSQuickStart.h"
+ #include <new>                                  // placement new
+@@ -288,7 +289,7 @@
+                     break;
+                 }
+             }
+-            if ( nFound < 0 )
++            if ( nFound < 0 || !LevelLimits::Current().Valid() )
+             {
+                 // (The original traces "------Wrong Character Name------" through 0x49D620.)
+                 ChangeProcess(&g_CPSQuitRuntimeClass);
+@@ -296,7 +297,10 @@
+             else if ( BeginNetRequest(OPCODE_JOIN, FALSE) )
+             {
+                 CMsgStreamBuffer msg(OPCODE_JOIN);
+-                msg.WriteWideString(strName.c_str());
++                msg.WriteString(WideToLString(strName).c_str());
++                const LevelLimits::Profile& limits=LevelLimits::Current();
++                if (limits.Custom())
++                    msg << (DWORD)LevelLimits::Format << (DWORD)limits.revision << (DWORD)limits.Digest();
+                 SendNetMessage(&msg);
+             }
+             for ( int i = 0; i < nCount; ++i )
+diff --git a/SilkroadOnline/Client/client/Network/NetProcessInObject.cpp b/SilkroadOnline/Client/client/Network/NetProcessInObject.cpp
+--- a/SilkroadOnline/Client/client/Network/NetProcessInObject.cpp
++++ b/SilkroadOnline/Client/client/Network/NetProcessInObject.cpp
+@@ -1,5 +1,6 @@
+ // NetProcessInObject.cpp (D:\vss-od\Silkroad\Client\client\NetProcessInObject.cpp): the CNetProcessIn handlers
+ // of the object spawns and the multi-message transfers collected in the chunk stream.
++#include "../../../Server/ServerCommon/LevelLimits.h"
+ #include "Landscape/MapEngine/SWorld.h"   // g_World (accessor 0x9EDD60 inlined; first: winsock2.h)
+ #include "CIFCOSSetup.h"
+ #include "CIFSlotWithHelp.h"            // ResetAllSlotAlpha
+@@ -227,7 +228,7 @@
+     const BYTE  EXP_FLAG_CAMP_MEMBER    = 0x10;
+     const int   INTERFACE_MESSAGE_CAMP  = 8;        // CGInterface::SendMessageByType / HasState kind
+     const int   CONTROL_MAGIC_STATE_BOARD = 22;     // CGInterface panel: CIFMagicStateBoard (0x799860)
+-    const BYTE  LEVEL_MAX               = 110;
++
+     const BYTE  LEVEL_GUIDE_ICON_LIMIT  = 40;       // below it a level-up shows the guide icon
+     const DWORD SKILL_EXP_PER_POINT     = 400;
+ 
+@@ -1921,8 +1922,11 @@
+             BYTE byLevel = pPlayer->m_byLevel;
+             do
+             {
++                if (byLevel<=1) { n64Offset=0; break; }
++                SLevelRecord* previous=g_GlobalDataManager.GetLevelData(byLevel-1);
++                if (!previous || previous->nExp_C<=0) return;
+                 --byLevel;
+-                n64Offset += g_GlobalDataManager.GetLevelData(byLevel)->nExp_C;
++                n64Offset += previous->nExp_C;
+             }
+             while ( n64Offset < 0 );
+             pPlayer->m_byLevel = byLevel;
+@@ -1940,6 +1944,7 @@
+     {
+         SLevelRecord* pLevel = g_GlobalDataManager.GetLevelData(pPlayer->m_byLevel);
+         __int64 n64Offset = static_cast<__int64>(pPlayer->m_qwExpOffset) + n64Exp;
++        if (!pLevel || pLevel->nExp_C <= 0) return;
+         if ( pLevel->nExp_C > n64Offset )
+         {
+             pPlayer->m_qwExpOffset = n64Offset;
+@@ -1952,13 +1957,20 @@
+             bLevelUp = true;
+             while ( pLevel->nExp_C <= n64Offset )
+             {
+-                if ( byLevel == LEVEL_MAX )
++                if ( byLevel >= LevelLimits::Get(LevelLimits::Player) )
++                {
++                    n64Offset = pLevel->nExp_C - 1;
++                    break;
++                }
++                SLevelRecord* next = g_GlobalDataManager.GetLevelData(byLevel + 1);
++                if (!next || next->nExp_C <= 0)
+                 {
+                     n64Offset = pLevel->nExp_C - 1;
+                     break;
+                 }
+                 n64Offset -= pLevel->nExp_C;
+-                pLevel = g_GlobalDataManager.GetLevelData(++byLevel);
++                ++byLevel;
++                pLevel = next;
+             }
+             pPlayer->m_byLevel = byLevel;
+             pPlayer->UpdateMaxLevel();
+@@ -2080,6 +2092,7 @@
+         {
+             SLevelRecord* pLevel = g_GlobalDataManager.GetLevelData(pCos->byField12);
+             __int64 n64Offset = n64CosExp + n64Exp;
++            if (!pLevel || pLevel->nExp_C <= 0) return;
+             if ( pLevel->nExp_C > n64Offset )
+             {
+                 n64CosExp = n64Offset;
+@@ -2089,17 +2102,25 @@
+                 BYTE byLevel = pCos->byField12;
+                 do
+                 {
++                    SLevelRecord* next=byLevel<LevelLimits::Get(LevelLimits::Pet)
++                        ? g_GlobalDataManager.GetLevelData(byLevel+1) : NULL;
++                    if (!next || next->nExp_C<=0)
++                    {
++                        n64Offset=pLevel->nExp_C-1;
++                        break;
++                    }
+                     n64Offset -= pLevel->nExp_C;
+-                    pLevel = g_GlobalDataManager.GetLevelData(++byLevel);
++                    ++byLevel;
++                    pLevel=next;
+                 }
+                 while ( pLevel->nExp_C <= n64Offset );
++                bLevelUp = byLevel!=pCos->byField12;
+                 pCos->byField12 = byLevel;
+                 n64CosExp = n64Offset;
+                 // +0x58 the experience of the next level (QWORD)
+                 __int64 n64NextExp = g_GlobalDataManager.GetLevelData(byLevel)->nExp_C;
+                 pCos->dwField58 = static_cast<DWORD>(n64NextExp);
+                 pCos->dwField5C = static_cast<DWORD>(n64NextExp >> 32);
+-                bLevelUp = 1;
+             }
+             pCos->dwField50 = static_cast<DWORD>(n64CosExp);
+             pCos->dwField54 = static_cast<DWORD>(n64CosExp >> 32);
+diff --git a/SilkroadOnline/Client/client/Scenes/CPSCharacterSelect.cpp b/SilkroadOnline/Client/client/Scenes/CPSCharacterSelect.cpp
+--- a/SilkroadOnline/Client/client/Scenes/CPSCharacterSelect.cpp
++++ b/SilkroadOnline/Client/client/Scenes/CPSCharacterSelect.cpp
+@@ -1,3 +1,4 @@
++#include "../../../Server/ServerCommon/LevelLimits.h"
+ #include "NavMesh_new/RegionManagerBody.h"   // (winsock2.h before windows.h, as the other window users)
+ #include "CPSCharacterSelect.h"
+ #include "CPSCharacterSelect_SCharacterInfo.h"
+@@ -1830,6 +1831,7 @@
+ // 0x858770
+ void CPSCharacterSelect::SendJoinRequest()
+ {
++    if (!LevelLimits::Current().Valid()) return;
+     UINT nSelected = s_bySelectedCharacter;
+     LString strName = WideToLString(m_vecSorted.at(nSelected)->m_entry.strName);
+     SObjectDefinition* pObject = g_GlobalDataManager.FindObjectRecordById(m_vecSorted.at(nSelected)->m_entry.dwRefObjId);
+@@ -1845,6 +1847,9 @@
+     {
+         CMsgStreamBuffer msg(OPCODE_JOIN);
+         msg.WriteString(strName.c_str());
++        const LevelLimits::Profile& limits=LevelLimits::Current();
++        if (limits.Custom())
++            msg << (DWORD)LevelLimits::Format << (DWORD)limits.revision << (DWORD)limits.Digest();
+         SendNetMessage(&msg);
+     }
+     AdjustInputLockCount(1);
+diff --git a/SilkroadOnline/Client/client/Windows/CGInterface.cpp b/SilkroadOnline/Client/client/Windows/CGInterface.cpp
+--- a/SilkroadOnline/Client/client/Windows/CGInterface.cpp
++++ b/SilkroadOnline/Client/client/Windows/CGInterface.cpp
+@@ -1,3 +1,4 @@
++#include "../../../Server/ServerCommon/LevelLimits.h"
+ #include "NavMesh_new/RegionManagerBody.h"   // IRegionManager / g_pRegionManager (winsock2.h before windows.h)
+ #include "CAlramGuideMgrWnd.h"
+ #include "PerformancePanel.h"
+@@ -5446,7 +5447,7 @@
+     const BYTE  kTalkOptionShop       = 1;       // m_set4FC: the NPC sells (the inventory opens beside)
+     const BYTE  kCosTypeTradeCos      = 1;       // CIFCOSManager::SelectCOSByType
+     const int   CURSOR_NPC_TRADE      = 149;
+-    const BYTE  kLevelPvpFree         = 20;      // below it a player without a PVP cape cannot attack players
++    const BYTE  kLevelPvpFree         = LevelLimits::Get(LevelLimits::Pvp);      // below it a player without a PVP cape cannot attack players
+     const int   TEXT_PVP_LEVEL        = 12310;
+     const int   TEXT_COS_NOT_ATTACKABLE = 12323;
+     const int   SYSMSG_TYPE_ATTACK    = 4;
+@@ -6056,7 +6057,7 @@
+     const int   SYSMSG_TYPE_ITEM       = 1;
+     const int   SYSMSG_TYPE_STALL      = 18;
+ 
+-    const BYTE  kMaxLevelFreeRebirth   = 10;       // up to it the player may also revive in place
++    const BYTE  kMaxLevelFreeRebirth   = LevelLimits::Get(LevelLimits::Revive);       // up to it the player may also revive in place
+     const int   kCursorItemUse         = 166;      // the cursor of the silk-mall item use (SetCursor)
+     const size_t kCrestImageSize       = 0x100;    // 16 x 16 palette indices
+     const WORD  kTextGuildRefuse       = 0x4C16;
+diff --git a/SilkroadOnline/Client/client/Windows/CIFApprenticeShipSlot.cpp b/SilkroadOnline/Client/client/Windows/CIFApprenticeShipSlot.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFApprenticeShipSlot.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFApprenticeShipSlot.cpp
+@@ -1,3 +1,4 @@
++#include "../../../Server/ServerCommon/LevelLimits.h"
+ #include "CIFApprenticeShipSlot.h"
+ #include "CIFPlayerMiniInfo.h"                  // the face render target of window 11
+ #include "CIFStatic.h"
+@@ -60,8 +61,8 @@
+     const BYTE  STATUS_OFFLINE       = 1;           // STrainingCampMember::byValue74
+     // The level (byValue59) from which a member may graduate. The master's button offers it above the
+     // level, the member's own button from the level on.
+-    const BYTE  STUDENT_GRADUATION_LEVEL   = 40;
+-    const BYTE  ASSISTANT_GRADUATION_LEVEL = 60;
++
++
+ 
+     // The simple message box kinds (the box's "type" parameter).
+     const DWORD BOX_FORCE_GRADUATION = 100;         // the master graduates the member
+@@ -119,13 +120,13 @@
+     // The member may graduate: the master's view (above the level) / the member's own (from it on).
+     bool CanGraduateAbove(const STrainingCampMember* pMember)
+     {
+-        return (pMember->byValue44 == MEMBER_STUDENT && pMember->byValue59 > STUDENT_GRADUATION_LEVEL)
+-            || (pMember->byValue44 == MEMBER_ASSISTANT && pMember->byValue59 > ASSISTANT_GRADUATION_LEVEL);
++        return (pMember->byValue44 == MEMBER_STUDENT && pMember->byValue59 > LevelLimits::Get(LevelLimits::Graduate))
++            || (pMember->byValue44 == MEMBER_ASSISTANT && pMember->byValue59 > LevelLimits::Get(LevelLimits::Mentor));
+     }
+     bool CanGraduateFrom(const STrainingCampMember* pMember)
+     {
+-        return (pMember->byValue44 == MEMBER_STUDENT && pMember->byValue59 >= STUDENT_GRADUATION_LEVEL)
+-            || (pMember->byValue44 == MEMBER_ASSISTANT && pMember->byValue59 >= ASSISTANT_GRADUATION_LEVEL);
++        return (pMember->byValue44 == MEMBER_STUDENT && pMember->byValue59 >= LevelLimits::Get(LevelLimits::Graduate))
++            || (pMember->byValue44 == MEMBER_ASSISTANT && pMember->byValue59 >= LevelLimits::Get(LevelLimits::Mentor));
+     }
+ }
+ 
+@@ -301,12 +302,12 @@
+         // The member's own row: graduate (a student through the judge window) or leave the camp.
+         if ( !(m_pMember->strName == g_pLocalPlayer->GetCharName()) )   // 0x4E9530
+             return;
+-        if ( m_pMember->byValue44 == MEMBER_STUDENT && m_pMember->byValue59 >= STUDENT_GRADUATION_LEVEL )
++        if ( m_pMember->byValue44 == MEMBER_STUDENT && m_pMember->byValue59 >= LevelLimits::Get(LevelLimits::Graduate) )
+         {
+             g_pCGInterface->ShowApprenticeshipJudge(1);
+             return;
+         }
+-        if ( m_pMember->byValue44 == MEMBER_ASSISTANT && m_pMember->byValue59 >= ASSISTANT_GRADUATION_LEVEL )
++        if ( m_pMember->byValue44 == MEMBER_ASSISTANT && m_pMember->byValue59 >= LevelLimits::Get(LevelLimits::Mentor) )
+         {
+             pszTextKey = L"UIIT_STT_TC_GRADUATION";
+             dwBoxType  = BOX_GRADUATION;
+diff --git a/SilkroadOnline/Client/client/Windows/CIFMentorMatch.cpp b/SilkroadOnline/Client/client/Windows/CIFMentorMatch.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFMentorMatch.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFMentorMatch.cpp
+@@ -1,3 +1,4 @@
++#include "../../../Server/ServerCommon/LevelLimits.h"
+ #include "CIFMentorMatch.h"
+ #include "CIFMentorMatchSlot.h"
+ #include "CIFPartyJoinProgress.h"
+@@ -65,7 +66,7 @@
+     const int   HONOR_LEVELS          = 5;
+     const int   HONOR_ROWS            = 6;
+     const int   KIND_ROWS             = 3;
+-    const int   MASTER_MIN_LEVEL      = 60;         // a camp master; below it a character may join
++
+     const DWORD REFRESH_DELAY         = 2000;
+     const int   RESULT_OK             = 1;
+     const int   REGISTER_BOX_WIDTH    = 360;
+@@ -400,13 +401,13 @@
+ 
+     // Join: no registration, below the master level, camps listed.
+     EnableButton(m_resource.FindValueByKey(CONTROL_JOIN, true),
+-                 !own.dwRegId && pPlayer->m_byLevel < MASTER_MIN_LEVEL && !m_vecShownIds.empty());
++                 !own.dwRegId && pPlayer->m_byLevel < LevelLimits::Get(LevelLimits::Mentor) && !m_vecShownIds.empty());
+     EnableButton(m_resource.FindValueByKey(CONTROL_WHISPER, true), !m_vecShownIds.empty());
+ 
+     // Register: no registration, the master of a camp with room for a guardian or a student.
+     bool bCanRegister = false;
+     STrainingCampInfo* pCamp = g_charDependentData.GetTrainingCamp();
+-    if ( !own.dwRegId && pCamp->byValue20 && pPlayer->m_byLevel >= MASTER_MIN_LEVEL
++    if ( !own.dwRegId && pCamp->byValue20 && pPlayer->m_byLevel >= LevelLimits::Get(LevelLimits::Mentor)
+          && pCamp->strName == pPlayer->GetCharName() )                                // inlined 0x989D20
+         bCanRegister = !g_charDependentData.IsCategoryFull(GRADE_GUARDIAN)
+                        || !g_charDependentData.IsCategoryFull(GRADE_STUDENT);
+diff --git a/SilkroadOnline/Client/client/Windows/CIFPartyMatch.cpp b/SilkroadOnline/Client/client/Windows/CIFPartyMatch.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFPartyMatch.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFPartyMatch.cpp
+@@ -1,3 +1,4 @@
++#include "../../../Server/ServerCommon/LevelLimits.h"
+ #include "CIFPartyMatch.h"
+ #include "CIFChatViewer.h"
+ #include "CIFPartyJoinProgress.h"
+@@ -59,7 +60,7 @@
+     const char* const s_szLayout      = "resinfo\\ifpartymatch.txt";
+     const int   MESSAGE_TYPE_NOTICE   = 4;          // CGInterface::ShowSystemMessageByType
+     const int   DEFAULT_MIN_LEVEL     = 1;
+-    const int   DEFAULT_MAX_LEVEL     = 110;
++
+     const int   REGISTER_MIN_LEVEL    = 5;
+     const int   NAME_LENGTH           = 12;
+     const int   LEVEL_LENGTH          = 3;
+@@ -260,14 +261,14 @@
+ 
+     // The level range: three digits, numbers 1 .. 110 (clamped).
+     const int anLevelControls[2] = { CONTROL_MIN_LEVEL, CONTROL_MAX_LEVEL };
+-    const int anLevelDefaults[2] = { DEFAULT_MIN_LEVEL, DEFAULT_MAX_LEVEL };
++    const int anLevelDefaults[2] = { DEFAULT_MIN_LEVEL, LevelLimits::Get(LevelLimits::Player) };
+     for ( int i = 0; i < 2; ++i )
+     {
+         CIFEdit* pLevel = static_cast<CIFEdit*>(m_resource.FindValueByKey(anLevelControls[i], true));
+         pLevel->SetMaxLength(LEVEL_LENGTH);
+         pLevel->AddEditStyle(EDIT_STYLE_NUMBER);
+         pLevel->SetNumericLowerBound(DEFAULT_MIN_LEVEL);
+-        pLevel->SetMaxNumber(DEFAULT_MAX_LEVEL);
++        pLevel->SetMaxNumber(LevelLimits::Get(LevelLimits::Player));
+         pLevel->SetClampToMin(1);
+         pLevel->SetClampToMax(1);
+         pLevel->SetText(FormatToStaticWString(L"%d", anLevelDefaults[i]));
+@@ -793,7 +794,7 @@
+         nMinLevel = _wtol(m_resource.FindValueByKey(CONTROL_MIN_LEVEL, true)->GetText());
+     int nMaxLevel = _wtol(m_resource.FindValueByKey(CONTROL_MAX_LEVEL, true)->GetText());
+     if ( !nMaxLevel )
+-        nMaxLevel = DEFAULT_MAX_LEVEL;
++        nMaxLevel = LevelLimits::Get(LevelLimits::Player);
+     if ( nMinLevel > nMaxLevel )
+         return;
+ 
+diff --git a/SilkroadOnline/Client/client/Windows/CIFPartyMatchRegister.cpp b/SilkroadOnline/Client/client/Windows/CIFPartyMatchRegister.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFPartyMatchRegister.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFPartyMatchRegister.cpp
+@@ -1,3 +1,4 @@
++#include "../../../Server/ServerCommon/LevelLimits.h"
+ #include "CIFPartyMatchRegister.h"
+ #include "CIFPartyMatch.h"
+ #include "CIFRadioButton.h"
+@@ -48,7 +49,7 @@
+ 
+     const UINT  LEVEL_MAX_LENGTH     = 3;
+     const int   LEVEL_MIN            = 1;
+-    const int   LEVEL_MAX            = 110;
++
+     const UINT  TITLE_MAX_LENGTH     = 50;
+     const DWORD EDIT_STYLE_NUMERIC   = 1;
+     const DWORD EDIT_STYLE_TITLE     = 2;
+@@ -66,7 +67,7 @@
+         pEdit->SetMaxLength(LEVEL_MAX_LENGTH);
+         pEdit->AddEditStyle(EDIT_STYLE_NUMERIC);
+         pEdit->SetNumericLowerBound(LEVEL_MIN);
+-        pEdit->SetMaxNumber(LEVEL_MAX);
++        pEdit->SetMaxNumber(LevelLimits::Get(LevelLimits::Player));
+         pEdit->SetClampToMin(1);
+         pEdit->SetClampToMax(1);
+         pEdit->SetText(FormatToStaticWString(L"%d", nValue));
+@@ -170,7 +171,7 @@
+     }
+ 
+     SetupLevelEdit(static_cast<CIFEdit*>(m_resource.FindValueByKey(CONTROL_MIN_LEVEL, true)), LEVEL_MIN);
+-    SetupLevelEdit(static_cast<CIFEdit*>(m_resource.FindValueByKey(CONTROL_MAX_LEVEL, true)), LEVEL_MAX);
++    SetupLevelEdit(static_cast<CIFEdit*>(m_resource.FindValueByKey(CONTROL_MAX_LEVEL, true)), LevelLimits::Get(LevelLimits::Player));
+     OnPurposeChanged();
+     RefreshPartyModeTexts();
+     m_dwRegId = 0;
+diff --git a/SilkroadOnline/Client/client/Windows/CIFPrevJobInfo.cpp b/SilkroadOnline/Client/client/Windows/CIFPrevJobInfo.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFPrevJobInfo.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFPrevJobInfo.cpp
+@@ -1,3 +1,4 @@
++#include "../../../Server/ServerCommon/LevelLimits.h"
+ #include "CIFPrevJobInfo.h"
+ #include "CIFGauge.h"
+ #include "CGInterface.h"                        // g_pCGInterface
+@@ -29,7 +30,7 @@
+ 
+     const BYTE  COUNTRY_CHINESE   = 0;
+     const BYTE  COUNTRY_EUROPEAN  = 1;
+-    const BYTE  MAX_JOB_LEVEL     = 7;          // and above: a full gauge
++
+ 
+     const wchar_t* const s_szGradeFormat   = L"%d %s";             // 0xD955A4
+     const wchar_t* const s_szGradeKey      = L"UIIT_STT_GRADE";    // 0xDA1DF8
+@@ -80,7 +81,7 @@
+         swprintf_s(szClassKey, 256, row.pszEuropeanClass, byLevel);
+     pClass->SetText(g_TextStringManager.GetText(szClassKey)->c_str());
+ 
+-    if ( byLevel >= MAX_JOB_LEVEL )
++    if ( byLevel >= LevelLimits::Get(LevelLimits::Job) )
+     {
+         pPercent->SetText(s_szFullPercent);
+         pGauge->m_fTarget  = 1.0f;
+diff --git a/SilkroadOnline/Client/client/Windows/CIFSkill.cpp b/SilkroadOnline/Client/client/Windows/CIFSkill.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFSkill.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFSkill.cpp
+@@ -1,3 +1,4 @@
++#include "../../../Server/ServerCommon/LevelLimits.h"
+ #include "CIFSkill.h"
+ #include "CIFMainPopup.h"
+ #include "CIFInventory.h"
+@@ -41,8 +42,7 @@
+     // Mastery level limits: European characters twice their level (at most 240), Chinese ones 330.
+     const BYTE COUNTRY_CHINESE     = 0;
+     const BYTE COUNTRY_EUROPEAN    = 1;
+-    const int  EUROPEAN_LIMIT_MAX  = 240;
+-    const int  CHINESE_LIMIT       = 330;
++
+ 
+     // The manager rect {x, y, cx, cy} and the tab rect (62 pixels apart, above the window).
+     const int  MANAGER_X = 12, MANAGER_Y = 4, MANAGER_CX = 330, MANAGER_CY = 28;
+@@ -54,11 +54,10 @@
+     {
+         if ( g_pLocalPlayer->GetEffectiveReferenceData()->byCountry == COUNTRY_EUROPEAN )
+         {
+-            int nLimit = (int)((double)g_pLocalPlayer->m_byLevel + (double)g_pLocalPlayer->m_byLevel);
+-            return nLimit >= EUROPEAN_LIMIT_MAX ? EUROPEAN_LIMIT_MAX : nLimit;
++            return LevelLimits::Current().EuropeanLimit(g_pLocalPlayer->m_byLevel);
+         }
+         if ( g_pLocalPlayer->GetEffectiveReferenceData()->byCountry == COUNTRY_CHINESE )
+-            return CHINESE_LIMIT;
++            return LevelLimits::Get(LevelLimits::China);
+         return 0;
+     }
+ 
+diff --git a/SilkroadOnline/Client/client/Windows/CIFSkillBoard.cpp b/SilkroadOnline/Client/client/Windows/CIFSkillBoard.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFSkillBoard.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFSkillBoard.cpp
+@@ -1,3 +1,4 @@
++#include "../../../Server/ServerCommon/LevelLimits.h"
+ #include "CIFSkillBoard.h"
+ #include "CUIWindowSwitch.h"
+ #include "CIFSkillPracticeBox.h"
+@@ -48,7 +49,7 @@
+     const int         GROUP_LIST_TOP   = 3;
+     const int         GROUP_WIDTH      = 328;
+     const int         GROUP_HEIGHT     = 60;
+-    const BYTE        MASTERY_LEVEL_LIMIT = 120;
++
+ 
+     enum
+     {
+@@ -240,8 +241,9 @@
+     else if ( m_nMode == MODE_LEARN )
+     {
+         // The next level: within the character level, below 120, enough skill points.
+-        const bool bCanLearn = byLevel + 1 <= g_pLocalPlayer->m_byLevel && byLevel < MASTERY_LEVEL_LIMIT
+-            && (DWORD)g_GlobalDataManager.GetLevelData(byLevel)->nExp_M <= g_pLocalPlayer->m_dwSkillPoints;
++        const SLevelRecord* cost = g_GlobalDataManager.GetLevelData(byLevel);
++        const bool bCanLearn = cost && byLevel + 1 <= g_pLocalPlayer->m_byLevel && byLevel < LevelLimits::Current().MasteryLimit(120)
++            && (DWORD)cost->nExp_M <= g_pLocalPlayer->m_dwSkillPoints;
+         m_pButton->SetVisible(bCanLearn ? 1 : 0);
+     }
+     else if ( m_nMode == MODE_WITHDRAW )
+diff --git a/SilkroadOnline/Client/client/Windows/CIFSkillSlot.cpp b/SilkroadOnline/Client/client/Windows/CIFSkillSlot.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFSkillSlot.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFSkillSlot.cpp
+@@ -1,3 +1,4 @@
++#include "../../../Server/ServerCommon/LevelLimits.h"
+ #include "CIFSkillSlot.h"
+ #include "CIFSkillPracticeBox.h"
+ #include "CIFSkillRemovalBox.h"
+@@ -263,7 +264,18 @@
+ 
+     SPlayerSkillLists& lists = PlayerSkillLists();
+     SSkillRecord* pNextRecord = pNext->GetRecord();
+-    if ( lists.FindMastery(pNextRecord->adwReqCommonMastery[0])->byLevel < pNextRecord->abyReqCommonMasteryLevel[0] )
++    for (int i=0;i<2;++i)
++    {
++        DWORD id=pNextRecord->adwReqCommonMastery[i];
++        BYTE required=pNextRecord->abyReqCommonMasteryLevel[i];
++        if (id && (!LevelLimits::Current().AllowsSkill(id,required) ||
++            !lists.FindMastery(id) || lists.FindMastery(id)->byLevel<required))
++        {
++            m_pButton->SetVisible(0);
++            return;
++        }
++    }
++    if (!pNextRecord->adwReqCommonMastery[0] && !pNextRecord->adwReqCommonMastery[1])
+     {
+         m_pButton->SetVisible(0);
+         return;
+diff --git a/SilkroadOnline/Client/client/Windows/CNIFGuildWnd.cpp b/SilkroadOnline/Client/client/Windows/CNIFGuildWnd.cpp
+--- a/SilkroadOnline/Client/client/Windows/CNIFGuildWnd.cpp
++++ b/SilkroadOnline/Client/client/Windows/CNIFGuildWnd.cpp
+@@ -1,3 +1,4 @@
++#include "../../../Server/ServerCommon/LevelLimits.h"
+ #include "CNIFGuildWnd.h"
+ #include "CGuildManager.h"
+ #include "CNIFGuildUserSlot.h"
+@@ -91,7 +92,7 @@
+     const int kMemberCapByLevel[6] = { 0, 15, 20, 25, 35, 50 };
+     // 0xD92398: the guild points of the next level (level 5 is the last: 0).
+     const DWORD kLevelUpPointsByLevel[6] = { 50, 5400, 50400, 135000, 378000, 0 };
+-    enum { MAX_GUILD_LEVEL = 5 };
++
+ 
+     // The member buttons (m_apMemberButton, controls 37..41).
+     enum
+@@ -602,7 +603,7 @@
+             pNoticeToggle->SetNoticeTitle(pGuild->strNoticeTitle);
+         else
+             pNoticeToggle->SetNoticeTitle(LWString(Text(L"UIIT_MSG_GUILD_COMMON_NOTEXIST")));
+-        if ( pGuild->byLevel == MAX_GUILD_LEVEL )
++        if ( pGuild->byLevel >= LevelLimits::Get(LevelLimits::Guild) )
+         {
+             m_pPointGauge->m_fTarget  = 0.0f;
+             m_pPointGauge->m_fCurrent = 0.0f;
+@@ -829,7 +830,7 @@
+             static_cast<CIF_NPCWindow*>(g_pCGInterface->GetNpcWindow())->GetTalk()->ShowGuildSoldierAbilityMenu(&nIndex);
+         }
+     }
+-    if ( pGuild->byLevel == MAX_GUILD_LEVEL )
++    if ( pGuild->byLevel >= LevelLimits::Get(LevelLimits::Guild) )
+     {
+         m_pPointGauge->m_fTarget  = 0.0f;
+         m_pPointGauge->m_fCurrent = 0.0f;
+diff --git a/SilkroadOnline/Server/SR_GameServer/BattleArenaInfoFlag.cpp b/SilkroadOnline/Server/SR_GameServer/BattleArenaInfoFlag.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/BattleArenaInfoFlag.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/BattleArenaInfoFlag.cpp
+@@ -1,3 +1,4 @@
++#include "../ServerCommon/LevelLimits.h"
+ #include "SR_GameServer/ItemChest.h"
+ #include "SR_GameServer/BattleArena.h"
+ #include "SR_GameServer/BattleArenaInfoOccupy.h"
+@@ -2155,7 +2156,7 @@
+         return 0;
+     }
+     BYTE byMaxLevel = pPC->GetMaxLevel();
+-    if (byMaxLevel < 20)
++    if (byMaxLevel < LevelLimits::Get(LevelLimits::Arena))
+     {
+         BattleArena_SendNotify(pPC, 5);
+         pMsg->SkipRemaining();
+diff --git a/SilkroadOnline/Server/SR_GameServer/GObjCOS_Pet.cpp b/SilkroadOnline/Server/SR_GameServer/GObjCOS_Pet.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/GObjCOS_Pet.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/GObjCOS_Pet.cpp
+@@ -1,3 +1,4 @@
++#include "../ServerCommon/LevelLimits.h"
+ #include "SR_GameServer/TJ_CompositeItemKeeperForPet.h"
+ 
+ #include <string.h>
+@@ -939,7 +940,7 @@
+     const __int64 nOldOffset = pRecord->ExpOffset;
+     const BYTE byOldLevel = GetLevel();
+     const int nOwnerLevel = pOwner->GetLevel();
+-    const int nLevelCap = nOwnerLevel < 110 ? nOwnerLevel : 110;
++    const int nLevelCap = nOwnerLevel < LevelLimits::Get(LevelLimits::Pet) ? nOwnerLevel : LevelLimits::Get(LevelLimits::Pet);
+     int nLevel = byOldLevel;
+     const BYTE* pLevelData = m_pLevelData;
+     __int64 nNew = nOldOffset;
+diff --git a/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp b/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp
+@@ -1,3 +1,4 @@
++#include "../ServerCommon/LevelLimits.h"
+ #include "SR_GameServer/ConsignmentMgr.h"
+ #include "../../GoriExchange.h"
+ #include "SR_GameServer/GObjPC.h"
+@@ -574,7 +575,7 @@
+ const WORD PARAM_DEATH_PENALTY_REDUCE = 0x101;
+ 
+ // The level from which a death costs experience.
+-const BYTE DEATH_PENALTY_MIN_LEVEL = 10;
++
+ 
+ // The rates of the experience loss (doubles of float constants in the original).
+ const double RATE_LOSS_PVP          = (double)0.004f;   // dbl_B46100
+@@ -1715,11 +1716,11 @@
+ 
+ const BYTE  HWAN_COUNT_MAX          = 5;
+ 
+-const BYTE  LEVEL_CAP_EXP           = 110;      // the experience stops before the next level
++
+ 
+ const BYTE  LEVEL_NO_EXP            = 140;      // no experience change from this level
+ 
+-const BYTE  LEVEL_MASTERY_40        = 40;
++
+ 
+ const BYTE  LEVEL_AUTO_INVEST       = 19;
+ 
+@@ -1957,9 +1958,9 @@
+ // The job block of QB_IsBlocked, the levels without a fee, the cart distance.
+ const DWORD QB_BLOCK_TELEPORT = 0x40000;
+ 
+-const BYTE TELEPORT_FREE_LEVEL = 20;
+-
+-const BYTE TELEPORT_FREE_LEVEL2 = 10;
++
++
++
+ 
+ const double TELEPORT_MAX_CART_DISTANCE = 1000.0;
+ 
+@@ -4027,9 +4028,9 @@
+     case 8:
+         return CGObjPC::IsHostileGuild(pB, this);
+     case 0x10:
+-        if (GetLevel() < 20)
++        if (GetLevel() < LevelLimits::Get(LevelLimits::Pvp))
+             return FALSE;
+-        if (pB->GetLevel() < 20)
++        if (pB->GetLevel() < LevelLimits::Get(LevelLimits::Pvp))
+             return FALSE;
+         if (nFlag != 1)
+             return pB->m_pLifeState[PC_STATE_PK] == 2;
+@@ -4728,7 +4729,8 @@
+     SendMsgToPeer(AllocMsgForPeer(0x34A5));
+     SendBufferSplit(&g_PCDataBuffer, 0x3013);
+     CMsg* pEnd = AllocMsgForPeer(0x34A6);
+-    pEnd->WriteBytes(&LEVEL_CAP_EXP, sizeof(LEVEL_CAP_EXP));
++    const BYTE cap = (BYTE)LevelLimits::Get(LevelLimits::Player);
++    pEnd->WriteBytes(&cap, sizeof(cap));
+     SendMsgToPeer(pEnd);
+ }
+ 
+@@ -4993,7 +4995,7 @@
+         return 0x6808;
+     if (GetLifeState() != 1)
+         return 0x6807;
+-    if (GetLevel() < 60)
++    if (GetLevel() < LevelLimits::Get(LevelLimits::Mentor))
+         return 0x6809;
+     if (((CInstancePC*)m_pRecord)->RemainGold < 100000)
+         return 0x680A;
+@@ -5258,7 +5260,7 @@
+         CTrainingCamp::SendMemberChanged(m_pTrainingCamp, (DWORD)GetID64(), 6, byLevel);
+         if (byLevel > byMaxLevel)
+         {
+-            if (byLevel >= LEVEL_MASTERY_40)
++            if (byLevel >= LevelLimits::Get(LevelLimits::Graduate))
+                 Sub4E4170();
+             CTrainingCamp::SendMemberChanged(m_pTrainingCamp, (DWORD)GetID64(), 2,
+                                        byLevel);
+@@ -5377,7 +5379,7 @@
+     if (nSkillExp > 0)
+         nSkillExp = (__int64)((double)nSkillExp * fRate);
+ 
+-    if (nExp > 0 && PCRecord(this)->CurLevel > LEVEL_CAP_EXP)
++    if (nExp > 0 && PCRecord(this)->CurLevel > LevelLimits::Get(LevelLimits::Player))
+         nExp = 0;
+     if (!nExp && !nSkillExp)
+         return 0;
+@@ -5424,7 +5426,7 @@
+                     nUnapplied = 0;
+                     break;
+                 }
+-                const BYTE* pNextRow = nNewLevel < LEVEL_CAP_EXP
++                const BYTE* pNextRow = nNewLevel < LevelLimits::Get(LevelLimits::Player)
+                     ? GameReferenceData_GetLevelData(g_pGameReferenceData, nNewLevel + 1) : NULL;
+                 if (!pNextRow || LevelRow_GetExp(pNextRow) <= 0)
+                 {
+@@ -5965,7 +5967,7 @@
+         static_cast<CGObjPC*>(pKiller)->vf421((DWORD)this, (DWORD)nExp);
+     }
+ 
+-    if (GetLevel() > DEATH_PENALTY_MIN_LEVEL)
++    if (GetLevel() > LevelLimits::Get(LevelLimits::Death))
+     {
+         int nSkillLoss = 0;
+         if (pKiller)
+@@ -6064,7 +6066,7 @@
+         int nExp = g_pFormulae->CalcPCExp(this, pKiller);
+         static_cast<CGObjPC*>(pKiller)->vf421((DWORD)this, (DWORD)nExp);
+     }
+-    if (GetLevel() <= DEATH_PENALTY_MIN_LEVEL || !pKiller)
++    if (GetLevel() <= LevelLimits::Get(LevelLimits::Death) || !pKiller)
+         return;
+     const BYTE* pRow = (const BYTE*)m_dw1CB0;
+     int nLoss;
+@@ -11627,9 +11629,9 @@
+ 
+             // The fee: none up to level 20, plus the fortress tax of the teleport.
+             DWORD dwFee = pLink->Fee;
+-            if (GetMaxLevel() <= TELEPORT_FREE_LEVEL)
++            if (GetMaxLevel() <= LevelLimits::Get(LevelLimits::Teleport))
+                 dwFee = 0;
+-            if (GetMaxLevel() <= TELEPORT_FREE_LEVEL2)
++            if (GetMaxLevel() <= LevelLimits::Get(LevelLimits::Free))
+                 dwFee = 0;
+             if (pNPC->HasFortressID())
+             {
+@@ -11934,7 +11936,7 @@
+                 SendTeleportError(this, pMsg, TELEPORT_ERROR_HAS_CART);
+                 return;
+             }
+-            if (GetMaxLevel() > TELEPORT_FREE_LEVEL)
++            if (GetMaxLevel() > LevelLimits::Get(LevelLimits::Teleport))
+             {
+                 SendTeleportError(this, pMsg, TELEPORT_ERROR_LEVEL);
+                 return;
+diff --git a/SilkroadOnline/Server/SR_GameServer/GObjPC_2.cpp b/SilkroadOnline/Server/SR_GameServer/GObjPC_2.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/GObjPC_2.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/GObjPC_2.cpp
+@@ -1,3 +1,4 @@
++#include "../ServerCommon/LevelLimits.h"
+ #include "SR_GameServer/GObjPC_2.h"
+ 
+ #include "BSLib/BSDebug.h"
+@@ -1139,9 +1140,9 @@
+             return 1;
+         if (nArg2 & 1)
+             return 0;
+-        if (GetLevel() < 20)
++        if (GetLevel() < LevelLimits::Get(LevelLimits::Pvp))
+             return Refuse(pwError, 0x3016);
+-        if (pTarget->GetLevel() < 20)
++        if (pTarget->GetLevel() < LevelLimits::Get(LevelLimits::Pvp))
+             return Refuse(pwError, 0x3017);
+         CInstancePC* pRecord = (CInstancePC*)m_pRecord;
+         if (pRecord->PKPenaltyPoint >= 200000)
+@@ -1372,7 +1373,7 @@
+ int CGObjPC::vf403(DWORD dwArg1)
+ {
+     CGObjChar* pTarget = (CGObjChar*)dwArg1;
+-    if (GetLevel() >= 20 && pTarget->GetLevel() >= 20 && !IsSelfOrOwnCOS(pTarget))
++    if (GetLevel() >= LevelLimits::Get(LevelLimits::Pvp) && pTarget->GetLevel() >= LevelLimits::Get(LevelLimits::Pvp) && !IsSelfOrOwnCOS(pTarget))
+     {
+         if (pTarget->IsMonster())
+             return 1;
+diff --git a/SilkroadOnline/Server/SR_GameServer/GameServer.cpp b/SilkroadOnline/Server/SR_GameServer/GameServer.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/GameServer.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/GameServer.cpp
+@@ -1,5 +1,7 @@
++#include "../ServerCommon/LevelProfileFile.h"
+ #include "SR_GameServer/GameServer.h"
+ #include "SR_GameServer/GameLog.h"
++#include "SR_GameServer/GObjExtern.h"
+ 
+ #include <signal.h>
+ #include <stdlib.h>
+@@ -278,6 +280,32 @@
+         LogPrintf(0x2000001, "Failed To Load Reference Data");
+         return false;
+     }
++    if (!LevelLimits::Start())
++    {
++        LogPrintf(0x2000001, "LevelLimits: invalid profile or lock failure beside executable");
++        return false;
++    }
++    LogPrintf(0, "LevelLimits revision=%d player=%d digest=%08X", LevelLimits::Current().revision,
++              LevelLimits::Get(LevelLimits::Player), LevelLimits::Current().Digest());
++    if (LevelLimits::Current().Custom())
++    {
++        int hash=0;
++        for (int i=1;i<=LevelLimits::Get(LevelLimits::Player);++i)
++        {
++            const BYTE* row=GameReferenceData_GetLevelData(GetSingleton_CGameReferenceData(),i);
++            if (!row || row[0]!=i || *(const __int64*)(row+8)<=0 || *(const int*)(row+16)<0)
++            {
++                LogPrintf(0x2000001, "LevelLimits: invalid level data at %d",i);
++                return false;
++            }
++            hash=LevelLimits::AddReference(hash,*(const __int64*)(row+8),*(const int*)(row+16));
++        }
++        if (hash!=LevelLimits::Current().reference)
++        {
++            LogPrintf(0x2000001, "LevelLimits: reference mismatch");
++            return false;
++        }
++    }
+     GameLog_Write(GLOG_DB, "DB", "LoadReferenceData is Successful");
+     LogPrintf(0, "LoadReferenceData is Successful");
+     if (!GetSingleton_CShardDB()->RegisterInstanceTables())
+diff --git a/SilkroadOnline/Server/SR_GameServer/Guild.cpp b/SilkroadOnline/Server/SR_GameServer/Guild.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/Guild.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/Guild.cpp
+@@ -1,3 +1,4 @@
++#include "../ServerCommon/LevelLimits.h"
+ #include "SR_GameServer/Guild.h"
+ #include "../../GuildDonation.h"
+ #include <rpc.h>
+@@ -3837,7 +3838,7 @@
+     if (!pGuild->IsMemberMaster((DWORD)pPC->GetID64()))
+         return 0x4C1E;
+     BYTE byLevel = CGuild::GetLevelChecked(pGuild);
+-    if (byLevel >= 5)
++    if (byLevel >= LevelLimits::Get(LevelLimits::Guild))
+         return 0x4C21;
+     WORD wResult = CGuild::CheckLevelUpCost(pPC, byLevel);
+     if (wResult != 1)
+diff --git a/SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp b/SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/Object/GObjPC_MsgHandler.cpp
+@@ -1,3 +1,4 @@
++#include "../../ServerCommon/LevelLimits.h"
+ #include "SR_GameServer/ConsignmentMgr.h"
+ #include "../../../GoriExchange.h"
+ #include "SR_GameServer/Object/GObjPC_MsgHandler.h"
+@@ -321,7 +322,7 @@
+ 
+ const DWORD TARGET_FILTER_NPC       = 0x146;
+ 
+-const BYTE GUILD_MIN_LEVEL          = 20;
++
+ 
+ const __int64 GUILD_CREATE_GOLD     = 500000;
+ 
+@@ -529,7 +530,7 @@
+ 
+ const DWORD TARGET_FILTER_PARTY     = 38;
+ 
+-const BYTE PARTY_MIN_LEVEL          = 5;
++
+ 
+ // The life state of a living player, the job state without a job.
+ const BYTE LIFE_STATE_ALIVE         = 1;
+@@ -608,9 +609,9 @@
+ const BYTE NPC_INTERACTION_CAMP     = 3;
+ 
+ // The levels: a trainee up to 39 (graduates at 40), a mentor up to 59 (graduates at 60).
+-const BYTE CAMP_TRAINEE_MAX_LEVEL   = 0x27;
+-
+-const BYTE CAMP_MENTOR_MAX_LEVEL    = 0x3B;
++
++
++
+ 
+ // dword_ADE9A4: the value of the rating a graduating trainee gives (index 0 .. 4).
+ const int s_anTraineeRating[5] = { -3, -1, 1, 3, 5 };
+@@ -783,7 +784,7 @@
+ const WORD TRIJOB_ERR_QUEST         = 0x482E;
+ 
+ // The lowest level that may join a job; the fee is 5000 per level above it.
+-const BYTE TRIJOB_MIN_LEVEL         = 20;
++
+ 
+ const int  TRIJOB_JOIN_FEE          = 5000;
+ 
+@@ -876,7 +877,7 @@
+ const WORD MSG_ASSOCIATION_REP_ACK  = 0xB4E0;
+ 
+ // The level from which the AP icon and the association data are shown.
+-const BYTE ASSOCIATION_MIN_LEVEL    = 0x69;
++
+ 
+ // The temples whose game world shows the AP icon (INS_TEMPLE_SELK is compared first, with
+ // CompareStringA inline).
+@@ -1257,7 +1258,7 @@
+ const int  EVENT_RESURRECT          = 29;
+ 
+ // The maximum level that may resurrect at the place of death (option 2).
+-const BYTE RESURRECT_MAX_LEVEL      = 10;
++
+ 
+ void SendSelectError(CGObjPC* pPC, CMsg* pMsg)
+ {
+@@ -1530,9 +1531,9 @@
+ 
+ const DWORD TELEPORT_FILTER_OTHER = 0x30;
+ 
+-const BYTE TELEPORT_FREE_LEVEL = 20;
+-
+-const BYTE TELEPORT_FREE_LEVEL2 = 10;
++
++
++
+ 
+ // The inventory slot of the job suit; the move mode of a teleport.
+ const int INVENTORY_SLOT_JOB_SUIT = 8;
+@@ -3198,7 +3199,7 @@
+     }
+     if (byOption == 2)
+     {
+-        if (GetMaxLevel() <= RESURRECT_MAX_LEVEL)
++        if (GetMaxLevel() <= LevelLimits::Get(LevelLimits::Revive))
+             ResurrectWithRecovery(this);
+     }
+     else if (byOption == 1)
+@@ -4249,7 +4250,7 @@
+         SendError(MSG_TRIJOB_JOIN_ACK, TRIJOB_ERR_INTERACTION);
+         return;
+     }
+-    if (GetLevel() < TRIJOB_MIN_LEVEL)
++    if (GetLevel() < LevelLimits::Get(LevelLimits::JoinJob))
+     {
+         SendError(MSG_TRIJOB_JOIN_ACK, TRIJOB_ERR_LEVEL);
+         return;
+@@ -4260,7 +4261,7 @@
+         return;
+     }
+     CInstancePC* pRecord = (CInstancePC*)m_pRecord;
+-    if (pRecord->RemainGold < (__int64)(TRIJOB_JOIN_FEE * (GetLevel() - TRIJOB_MIN_LEVEL)))
++    if (pRecord->RemainGold < (__int64)(TRIJOB_JOIN_FEE * (GetLevel() - 20)))
+     {
+         SendError(MSG_TRIJOB_JOIN_ACK, TRIJOB_ERR_GOLD);
+         return;
+@@ -4737,9 +4738,9 @@
+                             break;
+                         }
+                         DWORD dwFee = pLink->Fee;
+-                        if (GetMaxLevel() <= TELEPORT_FREE_LEVEL)
++                        if (GetMaxLevel() <= LevelLimits::Get(LevelLimits::Teleport))
+                             dwFee = 0;
+-                        if (GetMaxLevel() <= TELEPORT_FREE_LEVEL2)
++                        if (GetMaxLevel() <= LevelLimits::Get(LevelLimits::Free))
+                             dwFee = 0;
+                         if (pNPC->HasFortressID())
+                         {
+@@ -4914,7 +4915,7 @@
+     BYTE byTrade = pState[7];
+     if (byTrade && byTrade != 4 && pState[6])
+         return PARTY_ERROR_STATE;
+-    if (GetLevel() < PARTY_MIN_LEVEL)
++    if (GetLevel() < LevelLimits::Get(LevelLimits::Party))
+         return PARTY_ERROR_LEVEL;
+     if (m_pParty)
+         BSAssertFail();
+@@ -4971,7 +4972,7 @@
+         if (GetJID() != pParty->GetMasterJID())
+             return PARTY_ERROR_NOT_MASTER;
+     }
+-    else if (GetLevel() < PARTY_MIN_LEVEL)
++    else if (GetLevel() < LevelLimits::Get(LevelLimits::Party))
+     {
+         return PARTY_ERROR_LEVEL;
+     }
+@@ -5176,7 +5177,7 @@
+         return GUILD_ERROR_STATE;
+     if (GetLifeState() != 1)
+         return GUILD_ERROR_DEAD;
+-    if (GetLevel() < GUILD_MIN_LEVEL)
++    if (GetLevel() < LevelLimits::Get(LevelLimits::CreateGuild))
+         return GUILD_ERROR_LEVEL;
+     if (((CInstancePC*)m_pRecord)->RemainGold < GUILD_CREATE_GOLD)
+         return GUILD_ERROR_GOLD;
+@@ -6592,9 +6593,9 @@
+         SendError(MSG_CAMP_INVITE_ACK, CAMP_ERROR_INVALID);
+         return;
+     }
+-    if (pTarget->GetLevel() > CAMP_TRAINEE_MAX_LEVEL)
+-    {
+-        if (pTarget->GetLevel() > CAMP_MENTOR_MAX_LEVEL)
++    if (pTarget->GetLevel() > (LevelLimits::Get(LevelLimits::Graduate) - 1))
++    {
++        if (pTarget->GetLevel() > (LevelLimits::Get(LevelLimits::Mentor) - 1))
+         {
+             SendError(MSG_CAMP_INVITE_ACK, CAMP_ERROR_INVALID);
+             return;
+@@ -6714,9 +6715,9 @@
+     BOOL bCheckLevel = TRUE;
+     BOOL bTooLow = FALSE;
+     if (pMember->IsTrainee())
+-        bTooLow = GetMaxLevel() < CAMP_TRAINEE_MAX_LEVEL + 1;
++        bTooLow = GetMaxLevel() < LevelLimits::Get(LevelLimits::Graduate);
+     else if (pMember->IsMentor())
+-        bTooLow = GetMaxLevel() < CAMP_MENTOR_MAX_LEVEL + 1;
++        bTooLow = GetMaxLevel() < LevelLimits::Get(LevelLimits::Mentor);
+     else
+         bCheckLevel = FALSE;
+     if (bCheckLevel && bTooLow)
+@@ -6771,8 +6772,8 @@
+     }
+     // The record is read before the class tests (which allow a member without record).
+     BYTE byMaxLevel = pMember->m_pRecord->CharMaxLevel;
+-    if ((pMember->IsTrainee() && byMaxLevel <= CAMP_TRAINEE_MAX_LEVEL + 1) ||
+-        (pMember->IsMentor() && byMaxLevel <= CAMP_MENTOR_MAX_LEVEL + 1))
++    if ((pMember->IsTrainee() && byMaxLevel <= LevelLimits::Get(LevelLimits::Graduate)) ||
++        (pMember->IsMentor() && byMaxLevel <= LevelLimits::Get(LevelLimits::Mentor)))
+     {
+         SendError(MSG_CAMP_GRADUATE2_ACK, CAMP_ERROR_GRADUATE);
+         return;
+@@ -7126,7 +7127,7 @@
+     if (g_pMainProcess->m_ShardInfo.bTeenage == 1)
+         return;
+     BYTE byStatus = 0;
+-    if (GetMaxLevel() < ASSOCIATION_MIN_LEVEL)
++    if (GetMaxLevel() < LevelLimits::Get(LevelLimits::Association))
+         return;
+     if (!g_pGameReferenceData)
+         BSAssertFail();
+@@ -7179,7 +7180,7 @@
+         SendAssociationFailure(this, pAck, 3);
+         return;
+     }
+-    if (GetMaxLevel() < ASSOCIATION_MIN_LEVEL)
++    if (GetMaxLevel() < LevelLimits::Get(LevelLimits::Association))
+     {
+         SendAssociationFailure(this, pAck, 4);
+         return;
+diff --git a/SilkroadOnline/Server/SR_GameServer/TriggeredActor.cpp b/SilkroadOnline/Server/SR_GameServer/TriggeredActor.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/TriggeredActor.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/TriggeredActor.cpp
+@@ -1,3 +1,4 @@
++#include "../ServerCommon/LevelLimits.h"
+ #include "SR_GameServer/ItemChest.h"
+ #include "SR_GameServer/TriggeredActor.h"
+ #include "SR_GameServer/GameLog.h"
+@@ -1798,7 +1799,7 @@
+     if (!pPC)
+         return 0;
+     BYTE byMaxLevel = pPC->GetMaxLevel();
+-    if (byMaxLevel < 20)
++    if (byMaxLevel < LevelLimits::Get(LevelLimits::Flag))
+     {
+         CMsg* pMsg = pPC->AllocMsgForPeer(0x34B1);
+         BYTE byFF = 0xFF;
+diff --git a/SilkroadOnline/Server/SR_GameServer/TrijobMgr.cpp b/SilkroadOnline/Server/SR_GameServer/TrijobMgr.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/TrijobMgr.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/TrijobMgr.cpp
+@@ -1,3 +1,4 @@
++#include "../ServerCommon/LevelLimits.h"
+ #include "SR_GameServer/TrijobMgr.h"
+ #include "EngineCommon/EngineMath.h"
+ 
+@@ -866,6 +867,7 @@
+     {
+         pRow = pRefData->m_vecLevel.at(nIndex);
+     }
++    if (!pRow) return 0;
+     DWORD dwJobExp = 0;
+     switch (m_pTrijob->JobType)
+     {
+@@ -889,7 +891,7 @@
+     int nNewExp;
+     if (nAmount > 0)
+     {
+-        if (wLevel < 7)
++        if (wLevel < LevelLimits::Get(LevelLimits::Job))
+         {
+             int nSum = nExp + nAmount;
+             if (nSum >= 0 && (DWORD)nSum >= dwJobExp)
+diff --git a/SilkroadOnline/Server/SR_GameServer/ZoeZoeRnd.cpp b/SilkroadOnline/Server/SR_GameServer/ZoeZoeRnd.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/ZoeZoeRnd.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/ZoeZoeRnd.cpp
+@@ -1,3 +1,4 @@
++#include "../ServerCommon/LevelLimits.h"
+ #include "SR_GameServer/ZoeZoeRnd.h"
+ 
+ #include <stdlib.h>
+@@ -5483,7 +5484,8 @@
+             BYTE* pEntry = FindMastery(pnMastery[i]);
+             if (!pEntry)
+                 return 0x3401;
+-            if (pbyMasteryLevel[i] > Mastery_Level(pEntry))
++            if (!LevelLimits::Current().AllowsSkill(pnMastery[i], pbyMasteryLevel[i]) ||
++                pbyMasteryLevel[i] > Mastery_Level(pEntry))
+                 return 0x3402;
+         }
+     }
+@@ -7859,7 +7861,7 @@
+     BYTE byCountry = GObj_Cast(m_pOwner)->m_pRecord->m_pRefObj->Country;
+     if (byCountry == 0)
+     {
+-        if (byAmount + SumMasteryLevels() > 330)
++        if (byAmount + SumMasteryLevels() > LevelLimits::Get(LevelLimits::China))
+         {
+             SendMasteryError(pOwner, 0x3805);
+             return 0;
+@@ -7868,7 +7870,7 @@
+     else if (byCountry == 1)
+     {
+         int nSum = byAmount + SumMasteryLevels();
+-        if ((double)nSum > 240.0)
++        if (nSum > LevelLimits::Get(LevelLimits::Europe))
+         {
+             SendMasteryError(pOwner, 0x3805);
+             return 0;
+@@ -7876,7 +7878,7 @@
+         nSum = byAmount + SumMasteryLevels();
+         double dSum = (double)nSum;
+         int nLevel = GObj_Cast(m_pOwner)->GetLevel();
+-        if ((double)nLevel + (double)nLevel < dSum)
++        if (LevelLimits::Current().EuropeanLimit(nLevel) < dSum)
+         {
+             SendMasteryError(pOwner, 0x3805);
+             return 0;
+@@ -7889,7 +7891,7 @@
+     }
+ 
+     CInstanceSkillMastery* pRecord = MasteryRecord(pEntry);
+-    if (byAmount + pRecord->Level > pOwner->GetLevel())
++    if (!pRecord || byAmount + pRecord->Level > LevelLimits::Current().MasteryLimit(pOwner->GetLevel()))
+     {
+         SendMasteryError(pOwner, 0x3804);
+         return 0;
+@@ -7904,9 +7906,17 @@
+             do
+             {
+                 if (nCur > 120)
+-                    break;
++                {
++                    SendMasteryError(pOwner, 0x3804);
++                    return 0;
++                }
+                 const BYTE* pLevelData =
+                     GameReferenceData_GetLevelData(GetSingleton_CGameReferenceData(), nCur);
++                if (!pLevelData || *(const int*)(pLevelData + 0x10) < 0)
++                {
++                    SendMasteryError(pOwner, 0x3804);
++                    return 0;
++                }
+                 nCost += *(const int*)(pLevelData + 0x10);
+                 ++nCur;
+             }
+diff --git a/SilkroadOnline/Server/SR_ShardManager/CharDataEditor.cpp b/SilkroadOnline/Server/SR_ShardManager/CharDataEditor.cpp
+--- a/SilkroadOnline/Server/SR_ShardManager/CharDataEditor.cpp
++++ b/SilkroadOnline/Server/SR_ShardManager/CharDataEditor.cpp
+@@ -1,3 +1,4 @@
++#include "../ServerCommon/LevelLimits.h"
+ #include "SR_ShardManager/CharDataEditor.h"
+ 
+ #include <stdarg.h>
+@@ -554,6 +555,8 @@
+           >> qwGold >> qwExpOffset;
+     if (!IsValidName(strName) || !CCharDataEditor::CheckNotInGame(pEditor, strName))
+         return false;
++    if (!byCurLevel || byCurLevel > byMaxLevel || byMaxLevel > (LevelLimits::Current().Custom() ? LevelLimits::Get(LevelLimits::Player) : 140))
++        return false;
+     text.Query("exec _EditCharStat '%s', %d, %d, %d, %d, %d, %d, %I64d, %I64d", strName.c_str(),
+                byCurLevel, byMaxLevel, wStrength, wIntellect, wStatPoint, dwSkillPoint, qwGold,
+                qwExpOffset);
+@@ -578,6 +581,7 @@
+         return false;
+     if (strNewName.compare(strGuild) == 0)
+     {
++        if (!byLevel || byLevel > LevelLimits::Get(LevelLimits::Guild)) return false;
+         text.Query("exec _EditGuildStat '%s', %d, %d, %d, %d", strGuild.c_str(), byLevel,
+                    dwGatheredSP, dwLastCrestRev, dwCurCrestRev);
+         text.Desc("Modifying Guild[%s] Stat", strGuild.c_str());
+@@ -621,6 +625,7 @@
+     *pMsg >> byJobType >> byLevel >> dwExp >> dwContribution >> dwReward;
+     if (!IsValidName(strName) || !CCharDataEditor::CheckNotInGame(pEditor, strName))
+         return false;
++    if (byLevel > LevelLimits::Get(LevelLimits::Job)) return false;
+     text.Query("exec _SMC_EDIT_TRIJOB '%s', %d, %d, %d, %d, %d", strName.c_str(), byJobType,
+                byLevel, dwExp, dwContribution, dwReward);
+     text.Desc("Modifying Character[%s] Trijob Data", strName.c_str());
+diff --git a/SilkroadOnline/Server/SR_ShardManager/Guild.cpp b/SilkroadOnline/Server/SR_ShardManager/Guild.cpp
+--- a/SilkroadOnline/Server/SR_ShardManager/Guild.cpp
++++ b/SilkroadOnline/Server/SR_ShardManager/Guild.cpp
+@@ -1,3 +1,4 @@
++#include "../ServerCommon/LevelLimits.h"
+ #include "SR_ShardManager/Guild.h"
+ #include "../../GuildDonation.h"
+ #include "SR_ShardManager/CrestUploader.h"
+@@ -426,7 +427,7 @@
+     if (!m_pRecord)
+         return GUILD_ERR_NO_RECORD;
+     BYTE bLevel = m_pRecord->Lvl;
+-    if (bLevel >= 5)
++    if (bLevel >= LevelLimits::Get(LevelLimits::Guild))
+         return GUILD_ERR_MAX_LEVEL;
+     if (bLevel < 1)
+         return GUILD_ERR_FAILED;
+diff --git a/SilkroadOnline/Server/SR_ShardManager/MainProcessUser.cpp b/SilkroadOnline/Server/SR_ShardManager/MainProcessUser.cpp
+--- a/SilkroadOnline/Server/SR_ShardManager/MainProcessUser.cpp
++++ b/SilkroadOnline/Server/SR_ShardManager/MainProcessUser.cpp
+@@ -1,6 +1,7 @@
+ // CMainProcess: the login sequence (agent server <-> shard manager <-> game server) and the
+ // character lobby (0x7007).
+ 
++#include "../ServerCommon/LevelLimits.h"
+ #include "SR_ShardManager/MainProcess.h"
+ 
+ #include "BSNet/IBSNet.h"
+@@ -156,7 +157,17 @@
+         CUser* pUser = GetSingleton_CClientManager()->FindUserByJID(dwJID);
+         if (pUser)
+         {
+-            if (GetSingleton_CShardDB()->CheckSqlInjection(strName, strFound) == 1)
++            const LevelLimits::Profile& profile=LevelLimits::Current();
++            const int bytes=pMsg->GetUnreadSize();
++            DWORD format=0,revision=0,digest=0;
++            if (bytes==LevelLimits::JoinBytes)
++                *pMsg >> format >> revision >> digest;
++            if (!profile.MatchesJoin(bytes,format,revision,digest))
++            {
++                LogPrintf(0x2000001,"LevelLimits: client profile mismatch, expected revision %d",profile.revision);
++                wResult=SHARD_ERR_BUSY;
++            }
++            else if (GetSingleton_CShardDB()->CheckSqlInjection(strName, strFound) == 1)
+             {
+                 LogPrintf(0x2000001,
+                           "Query injection attacker? JID: %d, Account: %s, CharName: %s, "
+diff --git a/SilkroadOnline/Server/SR_ShardManager/PartyManager.cpp b/SilkroadOnline/Server/SR_ShardManager/PartyManager.cpp
+--- a/SilkroadOnline/Server/SR_ShardManager/PartyManager.cpp
++++ b/SilkroadOnline/Server/SR_ShardManager/PartyManager.cpp
+@@ -1,3 +1,4 @@
++#include "../ServerCommon/LevelLimits.h"
+ #include "SR_ShardManager/PartyManager.h"
+ 
+ #include <algorithm>
+@@ -1143,6 +1144,8 @@
+ WORD CPartyManager::RegisterMatchEntryForParty(DWORD* pdwEntryID, CUser* pUser,
+                                                const PartyRegData* pSettings)
+ {
++    if (!pSettings || !LevelLimits::Current().PartyRange(pSettings->m_byMinLevel, pSettings->m_byMaxLevel))
++        return 2;
+     if (!pUser)
+         BSAssertFail();
+     DWORD dwPartyID = pUser->GetPartyMemberInfo().m_dwPartyID;
+@@ -1181,6 +1184,8 @@
+ WORD CPartyManager::AddMatchEntry(DWORD* pdwEntryID, const PartyRegData* pSettings,
+                                   CUser* pUser, const std::string& strName)
+ {
++    if (!pSettings || !LevelLimits::Current().PartyRange(pSettings->m_byMinLevel, pSettings->m_byMaxLevel))
++        return 2;
+     if (!pUser)
+         BSAssertFail();
+     *pdwEntryID = NextMatchSerial();
+@@ -1209,6 +1214,8 @@
+ 
+ WORD CPartyManager::ModifyMatchEntry(const PartyRegData* pSettings, CUser* pUser)
+ {
++    if (!pSettings || !LevelLimits::Current().PartyRange(pSettings->m_byMinLevel, pSettings->m_byMaxLevel))
++        return 2;
+     if (!pUser)
+         BSAssertFail();
+     PartyMatchMap::iterator it = m_mapMatchEntry.find(pSettings->m_dwID);
+diff --git a/SilkroadOnline/Server/SR_ShardManager/ShardManager.cpp b/SilkroadOnline/Server/SR_ShardManager/ShardManager.cpp
+--- a/SilkroadOnline/Server/SR_ShardManager/ShardManager.cpp
++++ b/SilkroadOnline/Server/SR_ShardManager/ShardManager.cpp
+@@ -1,3 +1,4 @@
++#include "../ServerCommon/LevelProfileFile.h"
+ #include "SR_ShardManager/ShardManager.h"
+ 
+ #include <signal.h>
+@@ -147,6 +148,13 @@
+     }
+     if (!GetSingleton_CShardDB()->RegisterRefTables())
+         return false;
++    if (!LevelLimits::Start())
++    {
++        LogPrintf(0x2000001, "LevelLimits: invalid profile or lock failure beside executable");
++        return false;
++    }
++    LogPrintf(0, "LevelLimits revision=%d player=%d digest=%08X", LevelLimits::Current().revision,
++              LevelLimits::Get(LevelLimits::Player), LevelLimits::Current().Digest());
+     if (!GetSingleton_CShardDB()->RegisterInstanceTables())
+         return false;
+     if (!g_pGameWorldMgr)
+diff --git a/SilkroadOnline/Server/SR_ShardManager/TrainingCamp.cpp b/SilkroadOnline/Server/SR_ShardManager/TrainingCamp.cpp
+--- a/SilkroadOnline/Server/SR_ShardManager/TrainingCamp.cpp
++++ b/SilkroadOnline/Server/SR_ShardManager/TrainingCamp.cpp
+@@ -1,3 +1,4 @@
++#include "../ServerCommon/LevelLimits.h"
+ #include "SR_ShardManager/TrainingCamp.h"
+ 
+ #include <stdlib.h>
+@@ -1384,7 +1385,7 @@
+                 BSAssertFail();
+             CUser* pLeader;
+             // Up to level 39 a trainee, 40..59 a mentor.
+-            if (pReq->m_byLevel <= 39)
++            if (pReq->m_byLevel < LevelLimits::Get(LevelLimits::Graduate))
+             {
+                 if (pReg->m_pCamp->IsTraineeFull())
+                     wResult = TRAINING_CAMP_ERR_TRAINEE_FULL;
+@@ -1393,7 +1394,7 @@
+                 else
+                     wResult = 1;
+             }
+-            else if (pReq->m_byLevel > 59)
++            else if (pReq->m_byLevel >= LevelLimits::Get(LevelLimits::Mentor))
+             {
+                 wResult = 3;
+             }
+diff --git a/SilkroadOnline/Server/ServerCommon/LevelLimits.h b/SilkroadOnline/Server/ServerCommon/LevelLimits.h
+new file mode 100644
+--- /dev/null
++++ b/SilkroadOnline/Server/ServerCommon/LevelLimits.h
+@@ -0,0 +1,95 @@
++#pragma once
++// V1. All participants use x86 DWORDs. Never serialize pointers or compiler padding.
++namespace LevelLimits
++{
++enum Key { Player, Mastery, Skill, Pet, China, Europe, Factor, Job, Guild, Party, CreateGuild, JoinJob, Graduate, Mentor, Pvp, Death, Revive, Teleport, Free, Arena, Flag, Association, Count };
++struct Spec { int initial, low, high; const char* label; };
++static const Spec specs[Count] = {
++    {110,1,120,"PlayerLevelCap"},
++    {110,1,120,"MasteryLevelCap"},
++    {110,1,120,"SkillLearnCap"},
++    {110,1,110,"PetLevelCap"},
++    {330,1,360,"ChineseMasteryTotal"},
++    {240,1,240,"EuropeanMasteryTotal"},
++    {2,1,3,"EuropeanFactor"},
++    {7,1,7,"JobLevelCap"},
++    {5,4,5,"GuildLevelCap"},
++    {5,1,120,"PartyMinLevel"},
++    {20,1,120,"GuildCreateMinLevel"},
++    {20,20,120,"JobJoinMinLevel"},
++    {40,31,119,"StudentGraduation"},
++    {60,32,120,"AssistantGraduation / founder"},
++    {20,1,120,"PvpMinLevel"},
++    {10,1,120,"DeathPenaltyAbove"},
++    {10,1,120,"FreeReviveThrough"},
++    {20,1,120,"TeleportUpperThreshold"},
++    {10,1,120,"TeleportLowerThreshold"},
++    {20,20,120,"BattleArenaMinLevel"},
++    {20,20,120,"FlagWorldMinLevel"},
++    {105,1,120,"AssociationMinLevel"},
++};
++enum { Format=0x314D4C53, JoinBytes=12 };
++struct Profile
++{
++    int revision;
++    int reference;
++    int value[Count];
++    Profile() : revision(0), reference(0)
++    {
++        for(int i=0;i<Count;++i) value[i]=specs[i].initial;
++    }
++    bool Custom() const
++    {
++        for(int i=0;i<Count;++i) if(value[i]!=specs[i].initial) return true;
++        return false;
++    }
++    bool Valid() const
++    {
++        for(int i=0;i<Count;++i)
++            if(value[i]<specs[i].low || value[i]>specs[i].high) return false;
++        return revision>=0 && value[Skill]<=value[Mastery] && value[Mastery]<=value[Player]
++            && value[Pet]<=value[Player] && value[Graduate]<value[Mentor]
++            && value[Free]<=value[Teleport];
++    }
++    int EuropeanLimit(int level) const
++    {
++        int scaled=level*value[Factor];
++        return scaled<value[Europe]?scaled:value[Europe];
++    }
++    bool LegacySkill() const
++    {
++        return value[Skill]==110 && value[Mastery]==110 && value[Player]==110;
++    }
++    bool AllowsSkill(int id, int required) const
++    {
++        return !id || LegacySkill()
++            || required<=value[Skill];
++    }
++    int MasteryLimit(int level) const
++    {
++        if(value[Mastery]==110 && value[Player]==110) return level;
++        return level<value[Mastery]?level:value[Mastery];
++    }
++    bool PartyRange(int low,int high) const
++    {
++        return low>0 && low<=high && high<=value[Player];
++    }
++    bool MatchesJoin(int bytes,unsigned int format,unsigned int version,unsigned int digest) const
++    {
++        if (!Custom()) return bytes==0;
++        return bytes==JoinBytes && format==Format && version==(unsigned int)revision && digest==Digest();
++    }
++    unsigned int Digest() const
++    {
++        unsigned int hash=2166136261u;
++        for(int i=0;i<Count;++i) hash=(hash^(unsigned int)value[i])*16777619u;
++        return ((hash^(unsigned int)revision)*16777619u ^ (unsigned int)reference)*16777619u;
++    }
++};
++inline int AddReference(int hash, __int64 exp, int cost)
++{
++    return (int)((hash*131i64 + exp%2147483647 + cost) % 2147483647);
++}
++inline Profile& Current() { static Profile profile; return profile; }
++inline int Get(Key k) { return Current().value[k]; }
++}
+diff --git a/SilkroadOnline/Server/ServerCommon/LevelProfileFile.h b/SilkroadOnline/Server/ServerCommon/LevelProfileFile.h
+new file mode 100644
+--- /dev/null
++++ b/SilkroadOnline/Server/ServerCommon/LevelProfileFile.h
+@@ -0,0 +1,91 @@
++#pragma once
++#include "LevelLimits.h"
++#include <winsock2.h>
++#include <windows.h>
++#include <string>
++namespace LevelLimits
++{
++inline std::string Directory()
++{
++    char file[MAX_PATH];
++    DWORD size=GetModuleFileNameA(NULL,file,MAX_PATH);
++    if (!size || size>=MAX_PATH) return "";
++    char* slash=strrchr(file,'\\');
++    if (!slash) return "";
++    slash[1]=0;
++    return file;
++}
++struct Image
++{
++    int format;
++    Profile profile;
++    unsigned int digest;
++};
++inline bool Read(const std::string& dir,Profile& p)
++{
++    if (dir.empty()) return false;
++    HANDLE f=CreateFileA((dir+"LevelLimits.dat").c_str(),GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
++    if (f==INVALID_HANDLE_VALUE)
++    {
++        if (GetLastError()!=ERROR_FILE_NOT_FOUND) return false;
++        p=Profile();
++        return true;
++    }
++    Image data;
++    DWORD bytes=0,high=0;
++    bool ok=GetFileSize(f,&high)==sizeof(data) && !high &&
++        ReadFile(f,&data,sizeof(data),&bytes,NULL) && bytes==sizeof(data);
++    CloseHandle(f);
++    if (!ok || data.format!=Format || !data.profile.Valid() || data.profile.revision<=0 ||
++        data.profile.reference<0 || data.digest!=data.profile.Digest()) return false;
++    p=data.profile;
++    return true;
++}
++class Guard
++{
++    HANDLE handle;
++    Guard(const Guard&);
++    Guard& operator=(const Guard&);
++public:
++    Guard():handle(INVALID_HANDLE_VALUE){}
++    ~Guard(){ if(handle!=INVALID_HANDLE_VALUE) CloseHandle(handle); }
++    bool Open(const std::string& dir,bool publish)
++    {
++        if(dir.empty() || handle!=INVALID_HANDLE_VALUE) return false;
++        handle=CreateFileA((dir+"LevelLimits.lock").c_str(),GENERIC_READ,
++            publish?0:FILE_SHARE_READ,NULL,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
++        return handle!=INVALID_HANDLE_VALUE;
++    }
++};
++inline bool Start()
++{
++    static Guard running;
++    std::string dir=Directory();
++    return running.Open(dir,false) && Read(dir,Current());
++}
++inline bool Publish(const std::string& dir,const Profile& p)
++{
++    if(dir.empty() || !p.Valid() || p.revision<=0 || p.reference<0) return false;
++    std::string path=dir+"LevelLimits.dat", tmp=path+".new";
++    HANDLE f=CreateFileA(tmp.c_str(),GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
++    if(f==INVALID_HANDLE_VALUE) return false;
++    Image data={Format,p,p.Digest()};
++    DWORD bytes=0;
++    bool ok=WriteFile(f,&data,sizeof(data),&bytes,NULL) && bytes==sizeof(data) && FlushFileBuffers(f);
++    CloseHandle(f);
++    if(!ok || !MoveFileExA(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
++    {
++        DeleteFileA(tmp.c_str());
++        return false;
++    }
++    Profile check;
++    return Read(dir,check) && check.Digest()==p.Digest();
++}
++inline int EditorLimit(Key key)
++{
++    Profile p;
++    std::string dir=Directory();
++    if(dir.empty() || !Read(dir+"..\\Server_Bin\\",p)) return 0;
++    return key==Player && !p.Custom()?140:p.value[key];
++}
++}

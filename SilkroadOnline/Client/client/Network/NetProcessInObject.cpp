@@ -1,5 +1,6 @@
 // NetProcessInObject.cpp (D:\vss-od\Silkroad\Client\client\NetProcessInObject.cpp): the CNetProcessIn handlers
 // of the object spawns and the multi-message transfers collected in the chunk stream.
+#include "../../../Server/ServerCommon/LevelLimits.h"
 #include "Landscape/MapEngine/SWorld.h"   // g_World (accessor 0x9EDD60 inlined; first: winsock2.h)
 #include "CIFCOSSetup.h"
 #include "CIFSlotWithHelp.h"            // ResetAllSlotAlpha
@@ -227,7 +228,7 @@ namespace
     const BYTE  EXP_FLAG_CAMP_MEMBER    = 0x10;
     const int   INTERFACE_MESSAGE_CAMP  = 8;        // CGInterface::SendMessageByType / HasState kind
     const int   CONTROL_MAGIC_STATE_BOARD = 22;     // CGInterface panel: CIFMagicStateBoard (0x799860)
-    const BYTE  LEVEL_MAX               = 110;
+
     const BYTE  LEVEL_GUIDE_ICON_LIMIT  = 40;       // below it a level-up shows the guide icon
     const DWORD SKILL_EXP_PER_POINT     = 400;
 
@@ -1921,8 +1922,11 @@ void CNetProcessIn::OnExperienceGain(CMsgStreamBuffer* pMsg)
             BYTE byLevel = pPlayer->m_byLevel;
             do
             {
+                if (byLevel<=1) { n64Offset=0; break; }
+                SLevelRecord* previous=g_GlobalDataManager.GetLevelData(byLevel-1);
+                if (!previous || previous->nExp_C<=0) return;
                 --byLevel;
-                n64Offset += g_GlobalDataManager.GetLevelData(byLevel)->nExp_C;
+                n64Offset += previous->nExp_C;
             }
             while ( n64Offset < 0 );
             pPlayer->m_byLevel = byLevel;
@@ -1940,6 +1944,7 @@ void CNetProcessIn::OnExperienceGain(CMsgStreamBuffer* pMsg)
     {
         SLevelRecord* pLevel = g_GlobalDataManager.GetLevelData(pPlayer->m_byLevel);
         __int64 n64Offset = static_cast<__int64>(pPlayer->m_qwExpOffset) + n64Exp;
+        if (!pLevel || pLevel->nExp_C <= 0) return;
         if ( pLevel->nExp_C > n64Offset )
         {
             pPlayer->m_qwExpOffset = n64Offset;
@@ -1952,13 +1957,20 @@ void CNetProcessIn::OnExperienceGain(CMsgStreamBuffer* pMsg)
             bLevelUp = true;
             while ( pLevel->nExp_C <= n64Offset )
             {
-                if ( byLevel == LEVEL_MAX )
+                if ( byLevel >= LevelLimits::Get(LevelLimits::Player) )
+                {
+                    n64Offset = pLevel->nExp_C - 1;
+                    break;
+                }
+                SLevelRecord* next = g_GlobalDataManager.GetLevelData(byLevel + 1);
+                if (!next || next->nExp_C <= 0)
                 {
                     n64Offset = pLevel->nExp_C - 1;
                     break;
                 }
                 n64Offset -= pLevel->nExp_C;
-                pLevel = g_GlobalDataManager.GetLevelData(++byLevel);
+                ++byLevel;
+                pLevel = next;
             }
             pPlayer->m_byLevel = byLevel;
             pPlayer->UpdateMaxLevel();
@@ -2080,6 +2092,7 @@ void CNetProcessIn::OnCosUpdate(CMsgStreamBuffer* pMsg)
         {
             SLevelRecord* pLevel = g_GlobalDataManager.GetLevelData(pCos->byField12);
             __int64 n64Offset = n64CosExp + n64Exp;
+            if (!pLevel || pLevel->nExp_C <= 0) return;
             if ( pLevel->nExp_C > n64Offset )
             {
                 n64CosExp = n64Offset;
@@ -2089,17 +2102,25 @@ void CNetProcessIn::OnCosUpdate(CMsgStreamBuffer* pMsg)
                 BYTE byLevel = pCos->byField12;
                 do
                 {
+                    SLevelRecord* next=byLevel<LevelLimits::Get(LevelLimits::Pet)
+                        ? g_GlobalDataManager.GetLevelData(byLevel+1) : NULL;
+                    if (!next || next->nExp_C<=0)
+                    {
+                        n64Offset=pLevel->nExp_C-1;
+                        break;
+                    }
                     n64Offset -= pLevel->nExp_C;
-                    pLevel = g_GlobalDataManager.GetLevelData(++byLevel);
+                    ++byLevel;
+                    pLevel=next;
                 }
                 while ( pLevel->nExp_C <= n64Offset );
+                bLevelUp = byLevel!=pCos->byField12;
                 pCos->byField12 = byLevel;
                 n64CosExp = n64Offset;
                 // +0x58 the experience of the next level (QWORD)
                 __int64 n64NextExp = g_GlobalDataManager.GetLevelData(byLevel)->nExp_C;
                 pCos->dwField58 = static_cast<DWORD>(n64NextExp);
                 pCos->dwField5C = static_cast<DWORD>(n64NextExp >> 32);
-                bLevelUp = 1;
             }
             pCos->dwField50 = static_cast<DWORD>(n64CosExp);
             pCos->dwField54 = static_cast<DWORD>(n64CosExp >> 32);

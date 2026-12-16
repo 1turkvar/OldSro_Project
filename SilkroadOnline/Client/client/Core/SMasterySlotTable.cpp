@@ -1,3 +1,4 @@
+#include "../../../Server/ServerCommon/LevelLimits.h"
 #include "SMasterySlotTable.h"
 
 #include "BSLib/BSDebug.h"                  // BSAssertDialog
@@ -8,7 +9,7 @@ namespace
 {
     // The skill window rows: no slot for a row of 255; the skills above this mastery level stay out.
     const DWORD SLOT_ROW_NONE      = 255;
-    const BYTE  SLOT_MAX_MASTERY_LEVEL = 110;
+
 }
 
 // 0x93E9C0. The slots of the rows were allocated one by one by AddSlot; the list holds copies.
@@ -50,8 +51,15 @@ void SMasterySlotTable::AddSlot(DWORD dwRow, DWORD dwColumn, DWORD dwSkillID, BY
             return;
         }
     }
-    if (g_GlobalDataManager.GetSkillData(dwSkillID)->abyReqCommonMasteryLevel[0] > SLOT_MAX_MASTERY_LEVEL)
-        return;
+    const SSkillRecord* skill = g_GlobalDataManager.GetSkillData(dwSkillID);
+    if (!skill) return;
+    const LevelLimits::Profile& profile = LevelLimits::Current();
+    if (profile.LegacySkill())
+    {
+        if (skill->abyReqCommonMasteryLevel[0] > 110) return;
+    }
+    else for (int i=0;i<2;++i)
+        if (!profile.AllowsSkill(skill->adwReqCommonMastery[i],skill->abyReqCommonMasteryLevel[i])) return;
 
     SMasterySkillSlot* pSlot = new SMasterySkillSlot;
     pSlot->dwRow = dwRow;

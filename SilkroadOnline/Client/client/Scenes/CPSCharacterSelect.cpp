@@ -1,3 +1,4 @@
+#include "../../../Server/ServerCommon/LevelLimits.h"
 #include "NavMesh_new/RegionManagerBody.h"   // (winsock2.h before windows.h, as the other window users)
 #include "CPSCharacterSelect.h"
 #include "CPSCharacterSelect_SCharacterInfo.h"
@@ -1830,6 +1831,7 @@ int CPSCharacterSelect::OnFadeNotify(int /*wParam*/, int /*lParam*/)
 // 0x858770
 void CPSCharacterSelect::SendJoinRequest()
 {
+    if (!LevelLimits::Current().Valid()) return;
     UINT nSelected = s_bySelectedCharacter;
     LString strName = WideToLString(m_vecSorted.at(nSelected)->m_entry.strName);
     SObjectDefinition* pObject = g_GlobalDataManager.FindObjectRecordById(m_vecSorted.at(nSelected)->m_entry.dwRefObjId);
@@ -1845,6 +1847,9 @@ void CPSCharacterSelect::SendJoinRequest()
     {
         CMsgStreamBuffer msg(OPCODE_JOIN);
         msg.WriteString(strName.c_str());
+        const LevelLimits::Profile& limits=LevelLimits::Current();
+        if (limits.Custom())
+            msg << (DWORD)LevelLimits::Format << (DWORD)limits.revision << (DWORD)limits.Digest();
         SendNetMessage(&msg);
     }
     AdjustInputLockCount(1);

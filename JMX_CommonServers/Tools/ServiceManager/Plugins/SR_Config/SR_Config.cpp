@@ -1,3 +1,4 @@
+#include "../../../../../SilkroadOnline/Server/ServerCommon/LevelProfileFile.h"
 #include "Tools/ServiceManager/Framework/ISMPlugin.h"
 #include <commctrl.h>
 #include "ConfigStore.h"
@@ -14,6 +15,148 @@ class CSR_Config : public ISMPlugin
     Snapshot data;
     int first,limit;
     bool loaded;
+    bool levels;
+    LevelLimits::Profile saved,draft,active;
+    std::string directory;
+    bool LevelAllowed() const { return Allowed() && settings->bySecurityGroup==1; }
+    bool Dirty() const
+    {
+        return memcmp(saved.value,draft.value,sizeof(saved.value))!=0;
+    }
+    void RenderLevel(int i)
+    {
+        char current[48],details[150];
+        const LevelLimits::Spec& spec=LevelLimits::specs[i];
+        sprintf_s(current,sizeof(current),"%d -> %d",saved.value[i],draft.value[i]);
+        sprintf_s(details,sizeof(details),"Published %d   |   range %d - %d   |   default %d",
+            active.value[i],spec.low,spec.high,spec.initial);
+        ListView_SetItemText(Rows(),i,1,current);
+        ListView_SetItemText(Rows(),i,2,details);
+    }
+    void LevelState()
+    {
+        EnableWindow(GetDlgItem(window,IDC_LIMIT_SAVE),loaded && Dirty() && draft.Valid());
+        EnableWindow(GetDlgItem(window,IDC_LIMIT_PUBLISH),loaded && !Dirty() && saved.revision>0 && saved.revision>=active.revision &&
+            saved.Digest()!=active.Digest());
+        char status[512];
+        sprintf_s(status,sizeof(status),"SQL v%d -> draft   |   Published v%d   |   EU at cap %d   |   %s%s",
+            saved.revision,active.revision,draft.EuropeanLimit(draft.value[LevelLimits::Player]),
+            !draft.Valid()?"Check skill <= mastery <= player, pet, academy and teleport ranges.":
+            Dirty()?"Preview with Save all.":saved.revision && saved.Digest()!=active.Digest()?"Offline publish required.":"Restart both servers after publishing.",
+            draft.value[LevelLimits::Association]>draft.value[LevelLimits::Player]?" Association unreachable.":"");
+        Text(IDC_STATUS,status);
+    }
+    bool QueryLevels()
+    {
+        Database db;
+        int impact[6];
+        if(!LevelAllowed() || !LevelLimits::Read(directory,active))
+        {
+            Text(IDC_STATUS,"Check group 1 and Server_Bin profile integrity.");
+            return false;
+        }
+        const bool editable=db.Open() && db.Levels(0,saved,impact);
+        if(!editable) saved=active;
+        draft=saved;
+        first=0;
+        limit=LevelLimits::Count;
+        for(int i=0;i<limit;++i)
+        {
+            LVITEMA row={0};
+            row.mask=LVIF_TEXT;
+            row.iItem=i;
+            row.pszText=const_cast<char*>(LevelLimits::specs[i].label);
+            if(ListView_InsertItem(Rows(),&row)!=i){ Clear(); return false; }
+            RenderLevel(i);
+        }
+        const char* fixed[][3]={
+            {"EXP technical ceiling","140","Reference only. Player profiles stop at 120."},
+            {"Guild mail","3 / 4","Guild level, member / general mail"},
+            {"Academy honor","30","Entry level, independent of graduation"},
+            {"Trade cargo","20 - 140","Historical level used for cargo calculation"},
+            {"Job fee base","20","Independent of job admission"},
+            {"COS / mercenary","5 / 3","Owner / guild requirement, type dependent"},
+            {"Event limits","110","Winter 2009 / summon scroll rules"},
+            {"Gate / quest / item","Per data","Content-specific requirements stay unchanged"}
+        };
+        for(int j=0;j<(int)(sizeof(fixed)/sizeof(fixed[0]));++j)
+        {
+            LVITEMA row={0};
+            row.mask=LVIF_TEXT;
+            row.iItem=limit+j;
+            row.pszText=const_cast<char*>(fixed[j][0]);
+            int item=ListView_InsertItem(Rows(),&row);
+            if(item<0) break;
+            ListView_SetItemText(Rows(),item,1,const_cast<char*>(fixed[j][1]));
+            ListView_SetItemText(Rows(),item,2,const_cast<char*>(fixed[j][2]));
+        }
+        loaded=editable;
+        if(editable) LevelState();
+        else Text(IDC_STATUS,"Published values only. Check Windows SQL access, references and LevelLimits.sql installation.");
+        return editable;
+    }
+    void Stage(int i,const char* text)
+    {
+        int n;
+        const LevelLimits::Spec& spec=LevelLimits::specs[i];
+        if(!LevelAllowed() || !Number(text,n) || n<spec.low || n>spec.high)
+        {
+            Text(IDC_STATUS,"Invalid number, range or permission.");
+            return;
+        }
+        draft.value[i]=n;
+        RenderLevel(i);
+        Select();
+        LevelState();
+    }
+    void CommitLevels(bool publish)
+    {
+        if(!loaded || !levels || !LevelAllowed() || !draft.Valid() || publish==Dirty() ||
+           (publish && (saved.revision<=0 || saved.revision<active.revision))) return;
+        Database db;
+        int counts[6];
+        LevelLimits::Profile proposal=draft;
+        if(!db.Open() || !db.Levels(1,proposal,counts))
+        {
+            Text(IDC_STATUS,"Preview failed. Check SQL data, permissions and revision. Query again.");
+            return;
+        }
+        char prompt[2304];
+        int used=sprintf_s(prompt,sizeof(prompt),"%s v%d\n",publish?"Publish saved":"Save changes based on",saved.revision);
+        for(int i=0;i<LevelLimits::Count;++i)
+        {
+            int before=publish?active.value[i]:saved.value[i];
+            if(before!=proposal.value[i])
+                used+=sprintf_s(prompt+used,sizeof(prompt)-used,"%s   %d -> %d\n",
+                    LevelLimits::specs[i].label,before,proposal.value[i]);
+        }
+        sprintf_s(prompt+used,sizeof(prompt)-used,
+            "\nAbove limits: characters %d, mastery rows %d, COS (all) %d, skill references %d, jobs %d, guilds %d.\n"
+            "No character data will be changed.\n%s",counts[0],counts[1],counts[2],counts[3],counts[4],counts[5],
+            publish?"Stop both servers first. Distribute Server_Bin\\LevelLimits.dat with the matching client before restart.":"Save to SQL history only?");
+        if(MessageBoxA(window,prompt,"Level & Mastery Limits",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES) return;
+        if(!loaded || !levels || !LevelAllowed() || proposal.revision!=draft.revision ||
+           memcmp(proposal.value,draft.value,sizeof(draft.value))!=0) return;
+        LevelLimits::Guard guard;
+        LevelLimits::Profile check;
+        if(publish && (!guard.Open(directory,true) || !LevelLimits::Read(directory,check) ||
+            check.Digest()!=active.Digest()))
+        {
+            Text(IDC_STATUS,"Profile locked or changed. Stop GameServer and ShardManager and query again.");
+            return;
+        }
+        int verified[6];
+        if(!db.Levels(publish?3:2,proposal,verified) ||
+           memcmp(proposal.value,draft.value,sizeof(draft.value))!=0 ||
+           (publish && (proposal.Digest()!=draft.Digest() || memcmp(counts,verified,sizeof(counts))!=0 ||
+            !LevelLimits::Publish(directory,proposal))))
+        {
+            Text(IDC_STATUS,"Not confirmed. Check revision, references, characters above cap and file access. Query again.");
+            return;
+        }
+        if(Query() && publish)
+            Text(IDC_STATUS,"Published. Distribute LevelLimits.dat with the client, then restart ShardManager and GameServer.");
+    }
     bool Allowed() const
     {
         return settings && settings->bLoggedIn && arch && arch->HasPermission("SMC_Plugin_SR_Config");
@@ -28,6 +171,15 @@ class CSR_Config : public ISMPlugin
     void Select()
     {
         int i=Selected();
+        if(levels && i>=0)
+        {
+            SetDlgItemInt(window,IDC_CURRENT,draft.value[i],FALSE);
+            Text(IDC_NEW,"");
+            EnableWindow(GetDlgItem(window,IDC_UPDATE),TRUE);
+            EnableWindow(GetDlgItem(window,IDC_NEW),TRUE);
+            Text(IDC_HELP_TEXT,"Saved -> draft. Stage each field, then Save all. Query or Clear discards unsaved values.");
+            return;
+        }
         Text(IDC_CURRENT,i<0?"":data.value[i].c_str());
         Text(IDC_NEW,"");
         EnableWindow(GetDlgItem(window,IDC_UPDATE),i>=0);
@@ -41,6 +193,12 @@ class CSR_Config : public ISMPlugin
     void Clear()
     {
         loaded=false;
+        levels=SendDlgItemMessageA(window,IDC_SOURCE,CB_GETCURSEL,0,0)==2;
+        ShowWindow(GetDlgItem(window,IDC_LIMIT_SAVE),levels?SW_SHOW:SW_HIDE);
+        ShowWindow(GetDlgItem(window,IDC_LIMIT_PUBLISH),levels?SW_SHOW:SW_HIDE);
+        EnableWindow(GetDlgItem(window,IDC_LIMIT_SAVE),FALSE);
+        EnableWindow(GetDlgItem(window,IDC_LIMIT_PUBLISH),FALSE);
+        Text(IDC_UPDATE,levels?"Stage":"Update");
         ListView_DeleteAllItems(Rows());
         data=Snapshot();
         Select();
@@ -50,6 +208,7 @@ class CSR_Config : public ISMPlugin
     {
         Clear();
         if(!Allowed()){Text(IDC_STATUS,"Permission denied.");return false;}
+        if(levels) return QueryLevels();
         const bool sql=SendDlgItemMessageA(window,IDC_SOURCE,CB_GETCURSEL,0,0)==0;
         first=sql?0:SQL_COUNT;
         limit=sql?SQL_COUNT:COUNT;
@@ -87,6 +246,7 @@ class CSR_Config : public ISMPlugin
         if(index<0 || !Allowed()) return;
         char text[32];
         GetDlgItemTextA(window,IDC_NEW,text,sizeof(text));
+        if(levels){Stage(index,text);return;}
         if(!Valid(data,index,text))
         {
             Text(IDC_STATUS,"Invalid integer or range. Trade scale limits must increase from 1 to 5.");
@@ -119,6 +279,7 @@ class CSR_Config : public ISMPlugin
     {
         SendDlgItemMessageA(window,IDC_SOURCE,CB_ADDSTRING,0,(LPARAM)"Local shard - Trade (SQL)");
         SendDlgItemMessageA(window,IDC_SOURCE,CB_ADDSTRING,0,(LPARAM)"Local GameServer - Rates (file)");
+        SendDlgItemMessageA(window,IDC_SOURCE,CB_ADDSTRING,0,(LPARAM)"Level & Mastery Limits");
         SendDlgItemMessageA(window,IDC_SOURCE,CB_SETCURSEL,0,0);
         SendDlgItemMessageA(window,IDC_NEW,EM_SETLIMITTEXT,11,0);
         ListView_SetExtendedListViewStyle(Rows(),LVS_EX_FULLROWSELECT|LVS_EX_GRIDLINES);
@@ -158,6 +319,8 @@ class CSR_Config : public ISMPlugin
             if(LOWORD(w)==IDC_SOURCE && HIWORD(w)==CBN_SELCHANGE) self->Clear();
             else if(LOWORD(w)==IDC_CLEAR) self->Clear();
             else if(LOWORD(w)==IDC_QUERY) self->Query();
+            else if(LOWORD(w)==IDC_LIMIT_SAVE) self->CommitLevels(false);
+            else if(LOWORD(w)==IDC_LIMIT_PUBLISH) self->CommitLevels(true);
             else if(LOWORD(w)==IDC_UPDATE) self->Save();
             else return FALSE;
             return TRUE;
@@ -165,7 +328,7 @@ class CSR_Config : public ISMPlugin
         return FALSE;
     }
 public:
-    CSR_Config():window(NULL),arch(NULL),settings(NULL),first(0),limit(0),loaded(false){}
+    CSR_Config():window(NULL),arch(NULL),settings(NULL),first(0),limit(0),loaded(false),levels(false){}
     virtual bool Create(sPluginCreateInfo* info)
     {
         if(window || !info || info->dwReserved || !info->pszName || !info->hPlugin ||
@@ -173,6 +336,7 @@ public:
         arch=info->pArch;
         settings=info->pSetting;
         if(!Allowed()) return false;
+        directory=std::string(settings->szCurrentDir)+"\\..\\Server_Bin\\";
         path=std::string(settings->szCurrentDir)+"\\..\\Server_Bin\\server.cfg";
         INITCOMMONCONTROLSEX init={sizeof(init),ICC_LISTVIEW_CLASSES};
         if(!InitCommonControlsEx(&init) ||

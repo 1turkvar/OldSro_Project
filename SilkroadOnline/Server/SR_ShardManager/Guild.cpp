@@ -1,3 +1,4 @@
+#include "../ServerCommon/LevelLimits.h"
 #include "SR_ShardManager/Guild.h"
 #include "../../GuildDonation.h"
 #include "SR_ShardManager/CrestUploader.h"
@@ -426,7 +427,7 @@ WORD CGuild::LevelUp()
     if (!m_pRecord)
         return GUILD_ERR_NO_RECORD;
     BYTE bLevel = m_pRecord->Lvl;
-    if (bLevel >= 5)
+    if (bLevel >= LevelLimits::Get(LevelLimits::Guild))
         return GUILD_ERR_MAX_LEVEL;
     if (bLevel < 1)
         return GUILD_ERR_FAILED;

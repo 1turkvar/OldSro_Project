@@ -1,3 +1,4 @@
+#include "../../../../../SilkroadOnline/Server/ServerCommon/LevelProfileFile.h"
 #include "GuildWindow.h"
 
 #include <stdio.h>
@@ -42,7 +43,7 @@ static bool ValidateGuildValues(const std::string& level, const std::string& new
         return false;
     }
     long levelValue = atol(level.c_str());
-    if (levelValue > 5 || !levelValue)
+    if (levelValue > LevelLimits::EditorLimit(LevelLimits::Guild) || !levelValue)
     {
         SMLog(SM_LOG_WARNING, "Invalid Guild Level!");
         return false;

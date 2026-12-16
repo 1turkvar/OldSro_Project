@@ -1,3 +1,4 @@
+#include "../ServerCommon/LevelLimits.h"
 #include "SR_GameServer/ItemChest.h"
 #include "SR_GameServer/TriggeredActor.h"
 #include "SR_GameServer/GameLog.h"
@@ -1798,7 +1799,7 @@ int CFlagWorldManager::RequestParticipation(DWORD dwJID)
     if (!pPC)
         return 0;
     BYTE byMaxLevel = pPC->GetMaxLevel();
-    if (byMaxLevel < 20)
+    if (byMaxLevel < LevelLimits::Get(LevelLimits::Flag))
     {
         CMsg* pMsg = pPC->AllocMsgForPeer(0x34B1);
         BYTE byFF = 0xFF;

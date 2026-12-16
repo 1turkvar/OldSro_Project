@@ -1,5 +1,7 @@
+#include "../ServerCommon/LevelProfileFile.h"
 #include "SR_GameServer/GameServer.h"
 #include "SR_GameServer/GameLog.h"
+#include "SR_GameServer/GObjExtern.h"
 
 #include <signal.h>
 #include <stdlib.h>
@@ -277,6 +279,32 @@ bool CGameServer::OnLocalDataInitialized()
         GameLog_Write(GLOG_ERR, "DB", "Failed To Load Reference Data");
         LogPrintf(0x2000001, "Failed To Load Reference Data");
         return false;
+    }
+    if (!LevelLimits::Start())
+    {
+        LogPrintf(0x2000001, "LevelLimits: invalid profile or lock failure beside executable");
+        return false;
+    }
+    LogPrintf(0, "LevelLimits revision=%d player=%d digest=%08X", LevelLimits::Current().revision,
+              LevelLimits::Get(LevelLimits::Player), LevelLimits::Current().Digest());
+    if (LevelLimits::Current().Custom())
+    {
+        int hash=0;
+        for (int i=1;i<=LevelLimits::Get(LevelLimits::Player);++i)
+        {
+            const BYTE* row=GameReferenceData_GetLevelData(GetSingleton_CGameReferenceData(),i);
+            if (!row || row[0]!=i || *(const __int64*)(row+8)<=0 || *(const int*)(row+16)<0)
+            {
+                LogPrintf(0x2000001, "LevelLimits: invalid level data at %d",i);
+                return false;
+            }
+            hash=LevelLimits::AddReference(hash,*(const __int64*)(row+8),*(const int*)(row+16));
+        }
+        if (hash!=LevelLimits::Current().reference)
+        {
+            LogPrintf(0x2000001, "LevelLimits: reference mismatch");
+            return false;
+        }
     }
     GameLog_Write(GLOG_DB, "DB", "LoadReferenceData is Successful");
     LogPrintf(0, "LoadReferenceData is Successful");

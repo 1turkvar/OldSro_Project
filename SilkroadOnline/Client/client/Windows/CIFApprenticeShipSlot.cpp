@@ -1,3 +1,4 @@
+#include "../../../Server/ServerCommon/LevelLimits.h"
 #include "CIFApprenticeShipSlot.h"
 #include "CIFPlayerMiniInfo.h"                  // the face render target of window 11
 #include "CIFStatic.h"
@@ -60,8 +61,8 @@ namespace
     const BYTE  STATUS_OFFLINE       = 1;           // STrainingCampMember::byValue74
     // The level (byValue59) from which a member may graduate. The master's button offers it above the
     // level, the member's own button from the level on.
-    const BYTE  STUDENT_GRADUATION_LEVEL   = 40;
-    const BYTE  ASSISTANT_GRADUATION_LEVEL = 60;
+
+
 
     // The simple message box kinds (the box's "type" parameter).
     const DWORD BOX_FORCE_GRADUATION = 100;         // the master graduates the member
@@ -119,13 +120,13 @@ namespace
     // The member may graduate: the master's view (above the level) / the member's own (from it on).
     bool CanGraduateAbove(const STrainingCampMember* pMember)
     {
-        return (pMember->byValue44 == MEMBER_STUDENT && pMember->byValue59 > STUDENT_GRADUATION_LEVEL)
-            || (pMember->byValue44 == MEMBER_ASSISTANT && pMember->byValue59 > ASSISTANT_GRADUATION_LEVEL);
+        return (pMember->byValue44 == MEMBER_STUDENT && pMember->byValue59 > LevelLimits::Get(LevelLimits::Graduate))
+            || (pMember->byValue44 == MEMBER_ASSISTANT && pMember->byValue59 > LevelLimits::Get(LevelLimits::Mentor));
     }
     bool CanGraduateFrom(const STrainingCampMember* pMember)
     {
-        return (pMember->byValue44 == MEMBER_STUDENT && pMember->byValue59 >= STUDENT_GRADUATION_LEVEL)
-            || (pMember->byValue44 == MEMBER_ASSISTANT && pMember->byValue59 >= ASSISTANT_GRADUATION_LEVEL);
+        return (pMember->byValue44 == MEMBER_STUDENT && pMember->byValue59 >= LevelLimits::Get(LevelLimits::Graduate))
+            || (pMember->byValue44 == MEMBER_ASSISTANT && pMember->byValue59 >= LevelLimits::Get(LevelLimits::Mentor));
     }
 }
 
@@ -301,12 +302,12 @@ void CIFApprenticeShipSlot::OnClickAction()
         // The member's own row: graduate (a student through the judge window) or leave the camp.
         if ( !(m_pMember->strName == g_pLocalPlayer->GetCharName()) )   // 0x4E9530
             return;
-        if ( m_pMember->byValue44 == MEMBER_STUDENT && m_pMember->byValue59 >= STUDENT_GRADUATION_LEVEL )
+        if ( m_pMember->byValue44 == MEMBER_STUDENT && m_pMember->byValue59 >= LevelLimits::Get(LevelLimits::Graduate) )
         {
             g_pCGInterface->ShowApprenticeshipJudge(1);
             return;
         }
-        if ( m_pMember->byValue44 == MEMBER_ASSISTANT && m_pMember->byValue59 >= ASSISTANT_GRADUATION_LEVEL )
+        if ( m_pMember->byValue44 == MEMBER_ASSISTANT && m_pMember->byValue59 >= LevelLimits::Get(LevelLimits::Mentor) )
         {
             pszTextKey = L"UIIT_STT_TC_GRADUATION";
             dwBoxType  = BOX_GRADUATION;

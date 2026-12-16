@@ -1,3 +1,4 @@
+#include "../../../Server/ServerCommon/LevelLimits.h"
 #include "CIFSkill.h"
 #include "CIFMainPopup.h"
 #include "CIFInventory.h"
@@ -41,8 +42,7 @@ namespace
     // Mastery level limits: European characters twice their level (at most 240), Chinese ones 330.
     const BYTE COUNTRY_CHINESE     = 0;
     const BYTE COUNTRY_EUROPEAN    = 1;
-    const int  EUROPEAN_LIMIT_MAX  = 240;
-    const int  CHINESE_LIMIT       = 330;
+
 
     // The manager rect {x, y, cx, cy} and the tab rect (62 pixels apart, above the window).
     const int  MANAGER_X = 12, MANAGER_Y = 4, MANAGER_CX = 330, MANAGER_CY = 28;
@@ -54,11 +54,10 @@ namespace
     {
         if ( g_pLocalPlayer->GetEffectiveReferenceData()->byCountry == COUNTRY_EUROPEAN )
         {
-            int nLimit = (int)((double)g_pLocalPlayer->m_byLevel + (double)g_pLocalPlayer->m_byLevel);
-            return nLimit >= EUROPEAN_LIMIT_MAX ? EUROPEAN_LIMIT_MAX : nLimit;
+            return LevelLimits::Current().EuropeanLimit(g_pLocalPlayer->m_byLevel);
         }
         if ( g_pLocalPlayer->GetEffectiveReferenceData()->byCountry == COUNTRY_CHINESE )
-            return CHINESE_LIMIT;
+            return LevelLimits::Get(LevelLimits::China);
         return 0;
     }
 

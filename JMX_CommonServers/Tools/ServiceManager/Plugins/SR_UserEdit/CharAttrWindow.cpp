@@ -1,3 +1,4 @@
+#include "../../../../../SilkroadOnline/Server/ServerCommon/LevelProfileFile.h"
 #include "CharAttrWindow.h"
 
 #include <commctrl.h>
@@ -19,8 +20,7 @@ namespace
     {
         EDIT_DELETE_CHARACTER = 2,
         EDIT_CHARACTER_STATS = 3,
-        MAX_CHARACTER_NAME = 32,
-        MAX_LEVEL = 140
+        MAX_CHARACTER_NAME = 32
     };
 }
 
@@ -266,9 +266,9 @@ bool CCharAttrWindow::ValidateExperience()
 // 0x1000F1D0
 bool CCharAttrWindow::ValidateAttributes(bool severe) const
 {
-    if (m_edited.currentLevel > MAX_LEVEL)
+    if (!m_edited.currentLevel || m_edited.currentLevel > LevelLimits::EditorLimit(LevelLimits::Player))
         SMLog(SM_LOG_WARNING, "Invalid Current Level!");
-    else if (m_edited.maximumLevel > MAX_LEVEL)
+    else if (m_edited.maximumLevel > LevelLimits::EditorLimit(LevelLimits::Player))
         SMLog(SM_LOG_WARNING, "Invalid Max Level!");
     else if (m_edited.currentLevel > m_edited.maximumLevel)
         SMLog(SM_LOG_WARNING, "Current Level must be smaller than Max Level!");

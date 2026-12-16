@@ -1,6 +1,7 @@
 // CMainProcess: the login sequence (agent server <-> shard manager <-> game server) and the
 // character lobby (0x7007).
 
+#include "../ServerCommon/LevelLimits.h"
 #include "SR_ShardManager/MainProcess.h"
 
 #include "BSNet/IBSNet.h"
@@ -156,7 +157,17 @@ void CMainProcess::OnMsg_7001(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
         CUser* pUser = GetSingleton_CClientManager()->FindUserByJID(dwJID);
         if (pUser)
         {
-            if (GetSingleton_CShardDB()->CheckSqlInjection(strName, strFound) == 1)
+            const LevelLimits::Profile& profile=LevelLimits::Current();
+            const int bytes=pMsg->GetUnreadSize();
+            DWORD format=0,revision=0,digest=0;
+            if (bytes==LevelLimits::JoinBytes)
+                *pMsg >> format >> revision >> digest;
+            if (!profile.MatchesJoin(bytes,format,revision,digest))
+            {
+                LogPrintf(0x2000001,"LevelLimits: client profile mismatch, expected revision %d",profile.revision);
+                wResult=SHARD_ERR_BUSY;
+            }
+            else if (GetSingleton_CShardDB()->CheckSqlInjection(strName, strFound) == 1)
             {
                 LogPrintf(0x2000001,
                           "Query injection attacker? JID: %d, Account: %s, CharName: %s, "

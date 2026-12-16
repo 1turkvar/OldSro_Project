@@ -1,3 +1,4 @@
+#include "../ServerCommon/LevelLimits.h"
 #include "SR_ShardManager/TrainingCamp.h"
 
 #include <stdlib.h>
@@ -1384,7 +1385,7 @@ WORD CTrainingCampManager::OnApplyToRecruit(DWORD dwJID, DWORD dwOpcode, CMsg* p
                 BSAssertFail();
             CUser* pLeader;
             // Up to level 39 a trainee, 40..59 a mentor.
-            if (pReq->m_byLevel <= 39)
+            if (pReq->m_byLevel < LevelLimits::Get(LevelLimits::Graduate))
             {
                 if (pReg->m_pCamp->IsTraineeFull())
                     wResult = TRAINING_CAMP_ERR_TRAINEE_FULL;
@@ -1393,7 +1394,7 @@ WORD CTrainingCampManager::OnApplyToRecruit(DWORD dwJID, DWORD dwOpcode, CMsg* p
                 else
                     wResult = 1;
             }
-            else if (pReq->m_byLevel > 59)
+            else if (pReq->m_byLevel >= LevelLimits::Get(LevelLimits::Mentor))
             {
                 wResult = 3;
             }

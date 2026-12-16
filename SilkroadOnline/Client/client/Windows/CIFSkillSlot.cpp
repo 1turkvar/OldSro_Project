@@ -1,3 +1,4 @@
+#include "../../../Server/ServerCommon/LevelLimits.h"
 #include "CIFSkillSlot.h"
 #include "CIFSkillPracticeBox.h"
 #include "CIFSkillRemovalBox.h"
@@ -263,7 +264,18 @@ void CIFSkillSlot::UpdateUpgradeButton()
 
     SPlayerSkillLists& lists = PlayerSkillLists();
     SSkillRecord* pNextRecord = pNext->GetRecord();
-    if ( lists.FindMastery(pNextRecord->adwReqCommonMastery[0])->byLevel < pNextRecord->abyReqCommonMasteryLevel[0] )
+    for (int i=0;i<2;++i)
+    {
+        DWORD id=pNextRecord->adwReqCommonMastery[i];
+        BYTE required=pNextRecord->abyReqCommonMasteryLevel[i];
+        if (id && (!LevelLimits::Current().AllowsSkill(id,required) ||
+            !lists.FindMastery(id) || lists.FindMastery(id)->byLevel<required))
+        {
+            m_pButton->SetVisible(0);
+            return;
+        }
+    }
+    if (!pNextRecord->adwReqCommonMastery[0] && !pNextRecord->adwReqCommonMastery[1])
     {
         m_pButton->SetVisible(0);
         return;

@@ -1,3 +1,4 @@
+#include "../ServerCommon/LevelLimits.h"
 #include "SR_GameServer/TrijobMgr.h"
 #include "EngineCommon/EngineMath.h"
 
@@ -866,6 +867,7 @@ BYTE PC_TRIJOB_BLOCK::AddExp(int nAmount)
     {
         pRow = pRefData->m_vecLevel.at(nIndex);
     }
+    if (!pRow) return 0;
     DWORD dwJobExp = 0;
     switch (m_pTrijob->JobType)
     {
@@ -889,7 +891,7 @@ BYTE PC_TRIJOB_BLOCK::AddExp(int nAmount)
     int nNewExp;
     if (nAmount > 0)
     {
-        if (wLevel < 7)
+        if (wLevel < LevelLimits::Get(LevelLimits::Job))
         {
             int nSum = nExp + nAmount;
             if (nSum >= 0 && (DWORD)nSum >= dwJobExp)

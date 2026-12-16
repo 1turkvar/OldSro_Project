@@ -1,3 +1,4 @@
+#include "../ServerCommon/LevelLimits.h"
 #include "SR_GameServer/GObjPC_2.h"
 
 #include "BSLib/BSDebug.h"
@@ -1139,9 +1140,9 @@ int CGObjPC::CheckAttackableDefault(int nArg1, int nArg2, int nArg3)
             return 1;
         if (nArg2 & 1)
             return 0;
-        if (GetLevel() < 20)
+        if (GetLevel() < LevelLimits::Get(LevelLimits::Pvp))
             return Refuse(pwError, 0x3016);
-        if (pTarget->GetLevel() < 20)
+        if (pTarget->GetLevel() < LevelLimits::Get(LevelLimits::Pvp))
             return Refuse(pwError, 0x3017);
         CInstancePC* pRecord = (CInstancePC*)m_pRecord;
         if (pRecord->PKPenaltyPoint >= 200000)
@@ -1372,7 +1373,7 @@ int CGObjPC::vf402(DWORD dwArg1, DWORD dwArg2)
 int CGObjPC::vf403(DWORD dwArg1)
 {
     CGObjChar* pTarget = (CGObjChar*)dwArg1;
-    if (GetLevel() >= 20 && pTarget->GetLevel() >= 20 && !IsSelfOrOwnCOS(pTarget))
+    if (GetLevel() >= LevelLimits::Get(LevelLimits::Pvp) && pTarget->GetLevel() >= LevelLimits::Get(LevelLimits::Pvp) && !IsSelfOrOwnCOS(pTarget))
     {
         if (pTarget->IsMonster())
             return 1;

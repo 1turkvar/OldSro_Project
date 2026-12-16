@@ -1,3 +1,4 @@
+#include "../../../Server/ServerCommon/LevelLimits.h"
 #include "NavMesh_new/RegionManagerBody.h"   // IRegionManager / g_pRegionManager (winsock2.h before windows.h)
 #include "CAlramGuideMgrWnd.h"
 #include "PerformancePanel.h"
@@ -5386,7 +5387,7 @@ namespace
     const BYTE  kTalkOptionShop       = 1;       // m_set4FC: the NPC sells (the inventory opens beside)
     const BYTE  kCosTypeTradeCos      = 1;       // CIFCOSManager::SelectCOSByType
     const int   CURSOR_NPC_TRADE      = 149;
-    const BYTE  kLevelPvpFree         = 20;      // below it a player without a PVP cape cannot attack players
+    const BYTE  kLevelPvpFree         = LevelLimits::Get(LevelLimits::Pvp);      // below it a player without a PVP cape cannot attack players
     const int   TEXT_PVP_LEVEL        = 12310;
     const int   TEXT_COS_NOT_ATTACKABLE = 12323;
     const int   SYSMSG_TYPE_ATTACK    = 4;
@@ -5996,7 +5997,7 @@ namespace
     const int   SYSMSG_TYPE_ITEM       = 1;
     const int   SYSMSG_TYPE_STALL      = 18;
 
-    const BYTE  kMaxLevelFreeRebirth   = 10;       // up to it the player may also revive in place
+    const BYTE  kMaxLevelFreeRebirth   = LevelLimits::Get(LevelLimits::Revive);       // up to it the player may also revive in place
     const int   kCursorItemUse         = 166;      // the cursor of the silk-mall item use (SetCursor)
     const size_t kCrestImageSize       = 0x100;    // 16 x 16 palette indices
     const WORD  kTextGuildRefuse       = 0x4C16;
