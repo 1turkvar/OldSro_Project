@@ -472,6 +472,29 @@ namespace
         return 0;
     }
 
+    // Saved IDs refer to individual levels. Keep the slot when the learned level changes.
+    void ResolveSkillOrder(DWORD* order,int expected)
+    {
+        SPlayerSkillLists* list=LearnedSkills();
+        if (!list || list->skills.empty()) return;
+        for (int i=0;i<CNIFMacroWnd::ORDER_SIZE;++i)
+        {
+            const DWORD id=order[i];
+            if (!id || list->skills.find(id)!=list->skills.end()) continue;
+            CSkillData* old=g_GlobalDataManager.FindSkillDataOnDemand(id);
+            if (!old || !old->GetRecord()->dwGroupID) continue;
+            const DWORD current=list->FindSkillByGroup(old->GetRecord()->dwGroupID);
+            if (current && SkillKind(current)==expected)
+                order[i]=current;
+        }
+    }
+
+    void ResolveClassOrders(HuntRules& rules)
+    {
+        for (int i=0;i<HuntRules::CLASSES;++i)
+            ResolveSkillOrder(rules.skills[i],GRID_ATTACK);
+    }
+
     enum { MACRO_HOVER_ENTER = 0x4009, MACRO_HOVER_LEAVE = 0x400A, ICON_DRAG_THRESHOLD = 3 };
 
     class CNIFMacroDragCell : public CNIFStatic
@@ -3934,12 +3957,27 @@ void CNIFMacroWnd::LoadSkillOrders()
     CopyMemory(m_order,m_savedOrder,sizeof(m_order));
 }
 
+void CNIFMacroWnd::OnLearnedSkillsChanged()
+{
+    CGWnd* wnd=g_pCGInterface ? g_pCGInterface->GetChildById(WINDOW_ID) : NULL;
+    if (!wnd || !wnd->IsKindOf(&g_CNIFMacroWndRuntimeClass)) return;
+    CNIFMacroWnd* macro=static_cast<CNIFMacroWnd*>(wnd);
+    if (!g_pLocalPlayer || macro->m_gridOwner!=g_pLocalPlayer->m_dwGID) return;
+    macro->RefreshSkillGrid();
+    ResolveClassOrders(macro->m_activePreferences.rules);
+}
+
 void CNIFMacroWnd::RefreshSkillGrid()
 {
     if (!m_gridReady)
         return;
     const bool visible = !m_showMenu && m_nPage == PAGE_SKILL;
     LoadSkillOrders();
+    ResolveSkillOrder(m_savedOrder[ATTACK_ORDER],GRID_ATTACK);
+    ResolveSkillOrder(m_savedOrder[BUFF_ORDER],GRID_BUFF);
+    ResolveSkillOrder(m_order[ATTACK_ORDER],GRID_ATTACK);
+    ResolveSkillOrder(m_order[BUFF_ORDER],GRID_BUFF);
+    if (m_editClass>=0) ResolveSkillOrder(m_editOrder,GRID_ATTACK);
     const DWORD* order=EditOrder();
     const int expectedKind=m_buffCatalog ? GRID_BUFF : GRID_ATTACK;
     std::vector<DWORD> ids;
@@ -4182,7 +4220,11 @@ void CNIFMacroWnd::StartMacro(int page)
 
     const int order=page==PAGE_SKILL ? BUFF_ORDER : ATTACK_ORDER;
     if (m_gridReady)
+    {
         LoadSkillOrders();
+        ResolveSkillOrder(m_savedOrder[ATTACK_ORDER],GRID_ATTACK);
+        ResolveSkillOrder(m_savedOrder[BUFF_ORDER],GRID_BUFF);
+    }
     if (page==PAGE_HUNTING && !m_buffEnabled)
     {
         SetMacroStatus(page,MacroText(L"UIIT_OLDSRO_MACRO_ENABLE_SKILLS_FIRST",L"Avdan \u00f6nce Beceri modunu a\u00e7\u0131n."),true);
@@ -4264,6 +4306,7 @@ void CNIFMacroWnd::StartMacro(int page)
         m_hits.Reset();
         ZeroMemory(m_classCursor,sizeof(m_classCursor));
         m_activePreferences=m_preferences;
+        ResolveClassOrders(m_activePreferences.rules);
         if (!m_activePreferences.usePolygon) m_activePreferences.polygon.Clear();
         ZeroMemory(m_huntHistory,sizeof(m_huntHistory));
         ZeroMemory(&m_session,sizeof(m_session));

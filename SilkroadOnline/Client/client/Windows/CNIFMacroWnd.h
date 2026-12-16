@@ -49,6 +49,7 @@ public:
     void OnHuntMapAction();
     void OnRuleAction();
     static void NoteHuntHit(CICharactor* caster,DWORD victim);
+    static void OnLearnedSkillsChanged();
     void OnAreaAction();
     void OnTrip();
     void OnSession();

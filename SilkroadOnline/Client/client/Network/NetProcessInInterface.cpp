@@ -99,6 +99,7 @@
 #include "CNIFEventWord.h"
 #include "CIFVerticalScroll.h"
 #include "CIFSkill.h"
+#include "CNIFMacroWnd.h"
 #include "CIFQuickPartyWnd.h"
 #include "SInstanceEnterRequest.h"
 #include "SGuildRecord.h"
@@ -4320,6 +4321,7 @@ void CNetProcessIn::OnSkillLearned(CMsgStreamBuffer* pMsg)
                                 "!m_pGInterface->GetMainPopup()->GetSkillAddress()->GetLearnedSkill()->IsLearnedSkill(dwSkillID)") )
             __debugbreak();
         g_pCGInterface->GetMainPopup()->GetSkillWnd()->m_skillLists.LearnSkill(dwSkillId);
+        CNIFMacroWnd::OnLearnedSkillsChanged();
         g_pCGInterface->RefreshHudAfterAction();
         if ( CUIWindowSwitch::Instance().bOldUnderBar )
         {
@@ -4382,6 +4384,7 @@ void CNetProcessIn::OnSkillWithdrawn(CMsgStreamBuffer* pMsg)
             g_pCGInterface->GetMainPopup()->GetSkillWnd()->m_skillLists.ReplaceSkill(dwLearnedSkillId, 0);
         else
             g_pCGInterface->GetMainPopup()->GetSkillWnd()->m_skillLists.ReplaceSkill(dwLearnedSkillId, dwSkillId);
+        CNIFMacroWnd::OnLearnedSkillsChanged();
         g_pCGInterface->RefreshHudAfterAction();
         if ( CUIWindowSwitch::Instance().bOldUnderBar )
         {
