@@ -1,4 +1,8 @@
 #include "CNetProcessIn.h"
+#include "SilkroadOnline/LiveTooltip.h"
+#include "CUIWindowSwitch.h"
+#include "CIFSlotWithHelp.h"
+#include "CIFHelperBubbleWindow.h"
 #include "SilkroadOnline/ItemLinkCommon.h"
 #include "MsgStreamBuffer.h"
 #include "CGame.h"                      // BeginNetRequest / SendNetMessage
@@ -34,6 +38,7 @@ namespace
         { 0x3055, &CNetProcessIn::OnResetClient },
         { 0xB005, &CNetProcessIn::OnLogoutCountdown },
         { 0xB006, &CNetProcessIn::OnActionCancelAck },  // 0x86DBD0
+        { LiveTooltip::MessageId, &CNetProcessIn::OnLiveTooltip },
         { 0x300A, &CNetProcessIn::OnLeaveGame },
         { 0x3405, &CNetProcessIn::OnGmPunishment },
         { 0x34B5, &CNetProcessIn::OnResetClientRequest },
@@ -88,6 +93,9 @@ namespace
         { ItemLinkCommon::OpcodeChatAck, &CNetProcessIn::OnItemLinkInfoAnswer },
         { 0xB590, &CNetProcessIn::OnItemLinkCreateAnswer },
         { ItemLinkCommon::OpcodeInfoAck, &CNetProcessIn::OnItemLinkInfoAnswer },
+        { 0xB602, &CNetProcessIn::OnTitleAchievementAnswer },
+        { 0x3601, &CNetProcessIn::OnTitleAchievementAnswer },
+        { 0x3612, &CNetProcessIn::OnTitleAchievementAnswer },
         { 0x3026, &CNetProcessIn::OnChatMessage },  // 0x877810
         { 0x3091, &CNetProcessIn::OnObjectActionState },
         { 0x302D, &CNetProcessIn::OnChatCooldown },
@@ -253,7 +261,7 @@ namespace
         { 0xB05E, &CNetProcessIn::OnFortressAnswer },
         { 0x3078, &CNetProcessIn::OnItemRemainTime },
     };
-    C_ASSERT(sizeof(kPacketHandlers) / sizeof(kPacketHandlers[0]) == 226);
+    C_ASSERT(sizeof(kPacketHandlers) / sizeof(kPacketHandlers[0]) == 230);
 }
 
 // 0x871800
@@ -328,9 +336,25 @@ void CNetProcessIn::OnIgnore(CMsgStreamBuffer* /*pMsg*/)
 {
 }
 
+void CNetProcessIn::OnLiveTooltip(CMsgStreamBuffer* msg)
+{
+    if(msg->m_nWritten - msg->m_nRead != 2) { msg->SkipRemaining(); return; }
+    BYTE version=0,value=0;
+    *msg >> version >> value;
+    if(!LiveTooltip::Apply(version,value,CUIWindowSwitch::Instance().bOldTooltip)) return;
+    if(!g_pCGInterface || !g_pCGInterface->m_pHelperBubble) return;
+    CIFHelperBubbleWindow* bubble=g_pCGInterface->m_pHelperBubble;
+    CGWnd* hover=CGWnd::GetHoverWindow();
+    if(!hover || bubble->m_pTargetWnd!=hover || !bubble->IsVisible() ||
+       !hover->IsKindOf(&g_CIFSlotWithHelpRuntimeClass) || !g_pCGInterface->GetWindow103()) return;
+    CIFSlotWithHelp* slot=static_cast<CIFSlotWithHelp*>(hover);
+    if(slot->IsVisible() && !slot->m_bRelatedTooltipShown) slot->ShowTooltip();
+}
+
 // 0x86D550
 void CNetProcessIn::OnLeaveGame(CMsgStreamBuffer* /*pMsg*/)
 {
+    CUIWindowSwitch::Instance().bOldTooltip=LiveTooltip::DefaultOld!=0;
     g_pCGInterface->LeaveGame();
 }
 

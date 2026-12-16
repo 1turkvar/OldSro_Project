@@ -312,6 +312,7 @@ public:
     virtual int OnChatRequest(CMsg* pMsg);                  // 382 the chat request
     int OnItemLinkCreateRequest(CMsg* pMsg);                // 0x7505 chat item link create
     int OnItemLinkInfoRequest(CMsg* pMsg);                  // 0x7591 chat item link lookup
+    int OnTitleAchievementRequest(CMsg* pMsg);              // 0x7602 title & achievement system
     virtual int OnSkillRequest(CMsg* pMsg);                 // 383
     virtual int OnEmotionRequest(CMsg* pMsg);               // 384
     virtual int OnAutoCommandRequest(CMsg* pMsg);           // 385

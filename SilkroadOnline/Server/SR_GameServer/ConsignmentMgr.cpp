@@ -1,5 +1,6 @@
-﻿#include "SR_GameServer/ConsignmentFormation.h"
+#include "SR_GameServer/ConsignmentFormation.h"
 #include "SR_GameServer/ConsignmentMgr.h"
+#include "SR_GameServer/TitleAchievementManager.h"
 #include "SR_GameServer/AsyncQuery_LogWriter.h"
 #include "BSLib/DB/Database.h"
 #include "BSNet/Msg.h"
@@ -136,7 +137,9 @@ static bool Post(int op,int id,int side,CGObjPC* pc,int arg=0,__int64 item=0,int
         }
         StringCchPrintfA(buf,256,"UPDATE CT.Payout SET Applied=GETUTCDATE() WHERE ID=%d AND CharID=%u AND Reserved IS NOT NULL AND Applied IS NULL; ",id,q->actor);
         batch+=buf;
-        batch+="IF @@ROWCOUNT<>1 THROW 51021,'CT invalid reservation',1; COMMIT; END TRY BEGIN CATCH IF @@TRANCOUNT>0 ROLLBACK; THROW; END CATCH; SELECT 1,0,0,0,0,0,0,0;";
+        batch+="IF @@ROWCOUNT<>1 THROW 51021,'CT invalid reservation',1; COMMIT; END TRY BEGIN CATCH IF @@TRANCOUNT>0 ROLLBACK; THROW; END CATCH; ";
+        StringCchPrintfA(buf,256,"SELECT 1,CASE WHEN Side=Job THEN 1 ELSE 0 END,0,0,0,0,0,0 FROM CT.Payout WHERE ID=%d AND CharID=%u;",id,q->actor);
+        batch+=buf;
         q->query.swap(batch);
     }
     if (GameDBJob_Post(q,1)) return true;
@@ -496,6 +499,7 @@ bool AQ_Consignment::OnComplete()
     else if (op==Paid)
     {
         OnUnpost();
+        if (pc && rows[0].n[1]==1) Titles::Post(pc,TitleAchievementCommon::Investment);
         ReplyTo(pc,7);
     }
     return true;

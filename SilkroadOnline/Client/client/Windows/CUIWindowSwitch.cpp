@@ -1,6 +1,8 @@
 #include "CUIWindowSwitch.h"
+#include "SilkroadOnline/LiveTooltip.h"
 #include "SilkroadOnline/OldCapeOptions.h"
 #include "SilkroadOnline/ItemLinkCommon.h"
+#include "SilkroadOnline/TitleAchievementCommon.h"
 
 CUIWindowSwitch::CUIWindowSwitch()
     : bOldMainPopupTabs(true),
@@ -15,7 +17,7 @@ CUIWindowSwitch::CUIWindowSwitch()
       bDisableTargetMenu(true),
       bOldCombatLog(true),
       bOldExchange(true),
-      bOldTooltip(true),
+      bOldTooltip(LiveTooltip::DefaultOld!=0),
       bOldSkillName(true),
       bOldTarget(true),
       bOldCape(OldCapeOptions::Enabled),
@@ -23,7 +25,8 @@ CUIWindowSwitch::CUIWindowSwitch()
       bOldLogin(true),
       bNewExtQuickSlot(true),
       bSroMacroBot(true),
-      bItemLinking(ItemLinkCommon::Enabled)
+      bItemLinking(ItemLinkCommon::Enabled),
+      bAchievementTitleSystem(TitleAchievementCommon::Enabled)
 {
 }
 

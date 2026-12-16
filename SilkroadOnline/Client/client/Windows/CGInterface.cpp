@@ -1,6 +1,7 @@
 #include "../Core/CClientLevelLimits.h"
 #include "NavMesh_new/RegionManagerBody.h"   // IRegionManager / g_pRegionManager (winsock2.h before windows.h)
 #include "CAlramGuideMgrWnd.h"
+#include "SilkroadOnline/ItemLinkCommon.h"
 #include "PerformancePanel.h"
 #include "CIFGuildMasterElection.h"
 #include "CIFCOSManager.h"
@@ -189,6 +190,8 @@
 #include "CIFEventGuide.h"                      // ShowGameGuideOrIcon
 #include "CIFExtQuickSlot.h"
 #include "CIFExtQuickSlotSecond.h"
+#include "CIFTitleWnd.h"
+#include "CIFEdit.h"
 #include <strsafe.h>                            // StringCchPrintfA (last: it deprecates the unsafe CRT names)
 #include "NavPlaceMath.h"                // the free navigation helpers (0x9EC850 .. 0x9ED850)
 #include "IndexedBitmap.h"                   // BmpToPaletteIndices
@@ -351,6 +354,7 @@ namespace
     const int   WND_GUILD_SUMMON_REQ       = 132;
     const int   WND_EXT_QUICK_SLOT         = 133;
     const int   WND_EXT_QUICK_SLOT_SECOND  = 134;
+    const int   WND_TITLE_ACHIEVEMENT      = 0x7A30;  // OldSro programmatic Title/Achievement wnd
     const int   WND_AUTO_POTION            = 135;
     const int   WND_MACRO                  = CNIFMacroWnd::WINDOW_ID;  // OldSro programmatic control id
     const int   WND_GHACHA                 = 140;
@@ -716,6 +720,51 @@ CIFWnd* CGInterface::GetExtQuickSlotSecondWnd()
     return NULL;
 }
 
+CIFWnd* CGInterface::GetTitleWnd()
+{
+    CGWnd* pWnd = GetChildById(WND_TITLE_ACHIEVEMENT);
+    if ( pWnd && pWnd->IsKindOf(&g_CIFTitleWndRuntimeClass) )
+        return static_cast<CIFWnd*>(pWnd);
+    return NULL;
+}
+
+void CGInterface::ToggleTitleWnd(bool bOpen)
+{
+    if ( !bOpen || !CUIWindowSwitch::Instance().bAchievementTitleSystem )
+    {
+        if ( CIFWnd* pWnd = GetTitleWnd() )
+        {
+            pWnd->SetVisible(0);
+            OnWndToggled(pWnd);
+            static_cast<CIFTitleWnd*>(pWnd)->ClosePopup();
+        }
+        return;
+    }
+
+    if ( CIFWnd* pWnd = GetTitleWnd() )
+    {
+        pWnd->SetVisible(1);
+        pWnd->AddToTopLevelList();
+        static_cast<CIFTitleWnd*>(pWnd)->RefreshUI();
+        CIFTitleWnd::RequestSync();
+        return;
+    }
+
+    const int nW = CIFTitleWnd::WINDOW_WIDTH;
+    const int nH = CIFTitleWnd::WINDOW_HEIGHT;
+    const int nX = (GetCurrentDisplayConfig()->nScreenWidth - nW) / 2;
+    const int nY = (GetCurrentDisplayConfig()->nScreenHeight - nH) / 2;
+    RECT rc = { nX > 0 ? nX : 0, nY > 0 ? nY : 0, nW, nH };
+    CIFWnd* pWnd = static_cast<CIFWnd*>(
+        CGWnd::CreateWnd(this, &g_CIFTitleWndRuntimeClass, &rc, WND_TITLE_ACHIEVEMENT, 0));
+    if ( pWnd )
+    {
+        pWnd->SetVisible(1);
+        pWnd->AddToTopLevelList();
+        OnWndToggled(pWnd);
+    }
+}
+
 // 0x799900
 CGWnd* CGInterface::GetAlarmGuideManager()
 {
@@ -757,7 +806,8 @@ BYTE CGInterface::SetWindowReference(CGWnd* pWnd, BYTE byIndex)
 // 0x7787E0
 void CGInterface::ClearMessageBoxReference(CObj* pWnd)
 {
-    if ( pWnd->IsKindOf(&g_CIFMessageBoxRuntimeClass) )
+    extern SGWndRuntimeClass g_CIFPracticeRuntimeClass;
+    if ( pWnd && pWnd->IsKindOf(&g_CIFPracticeRuntimeClass) )
         m_pMessageBox = NULL;
 }
 
@@ -4163,9 +4213,11 @@ void CGInterface::SendItemBuyBack(BYTE byRestoreIndex)
 // 0x7901C0
 char CGInterface::UseGlobalChatItem(int nSlot, LWString strMessage)
 {
+    if (!GetMainPopup() || nSlot < 0 || nSlot + kEquipmentSlotCount > 255 || strMessage.empty())
+        return 0;
     CIFInventory* pInventory = GetMainPopup()->GetInventory();
-    CSOItem* pItem = pInventory->GetItemAt(nSlot);
-    if ( !pItem->m_bValid )
+    CSOItem* pItem = pInventory ? pInventory->GetItemAt(nSlot) : NULL;
+    if (!pItem || !pItem->IsValid() || !pItem->GetRefObjData() || !pItem->GetOverlapCount())
         return 0;
 
     SItemRecord* pRecord = pItem->GetRefObjData();
@@ -4173,16 +4225,24 @@ char CGInterface::UseGlobalChatItem(int nSlot, LWString strMessage)
          || pRecord->GetTID3() != 3 || pRecord->GetTID4() != 5 )
         return 0;
 
+    char encoded[ItemLinkCommon::MaxChatBytes];
+    const int bytes = WideCharToMultiByte(CP_ACP, 0, strMessage.c_str(), (int)strMessage.size(),
+                                           encoded, sizeof(encoded), NULL, NULL);
+    if (bytes <= 0 || memchr(encoded, 0, bytes))
+        return 0;
+
     if ( BeginNetRequest(kOpUseItem, FALSE) )
     {
         CMsgStreamBuffer msg(kOpUseItem);
         msg.BeginWrite();
         BYTE bySlot = (BYTE)(nSlot + kEquipmentSlotCount);
-        msg << bySlot << pItem->GetRefObjData()->wTypeBits << WideToLString(strMessage);
+        msg << bySlot << pRecord->wTypeBits << (WORD)bytes;
+        msg.WriteBytes(encoded, bytes);
         msg.BeginRead();
         SendNetMessage(&msg);
+        return 1;
     }
-    return 1;
+    return 0;
 }
 
 // 0x787BD0
@@ -6723,6 +6783,8 @@ int CGInterface::TranslateHotkeyToCommand(int* pnKey, const DWORD* pdwKeyData)
         if ( m_adwPrimaryKeyBinding[i] == (DWORD)nKey )
             return s_anHotkeyCommands[i];
     }
+    if ( nKey == 'D' && !m_bCameraFlag3CE && CUIWindowSwitch::Instance().bAchievementTitleSystem )
+        return 0x8022;
     if ( nKey == 'F' && !m_bCameraFlag3CE && CUIWindowSwitch::Instance().bOldStallNetwork )
         return 'F';
     return -1;
@@ -7023,6 +7085,8 @@ int CGInterface::OnMouseWheel(int nKeys, int nDelta, int x, int y)
         return 1;
     if ( m_nTargetingMode )
         return HandleTargetingMouseWheel(nKeys, nDelta, x, y);
+    CIFTitleWnd* titles=static_cast<CIFTitleWnd*>(GetTitleWnd());
+    if(titles && titles->IsVisible() && titles->Scroll((short)nDelta,x,y)) return 1;
     ZoomInterfaceCamera(this, (short)nDelta);
     return 1;
 }
@@ -7684,6 +7748,7 @@ void CGInterface::InitializeGameWindows()
     }
     m_pAutoPotion->ApplyPackedSettings(g_wPlayerUnknownEF1B70, g_wPlayerUnknownEF1B72, g_wPlayerUnknownEF1B74,
                                        g_byPlayerUnknownEF1B76);
+    CIFTitleWnd::SyncVisibility();
     if ( CUIWindowSwitch::Instance().bSroMacroBot )
     {
         LoadPetPotionSettings();
@@ -7816,6 +7881,9 @@ void CGInterface::CloseInterfaceWindows()
         ToggleAutoPotionWnd(0);
     ToggleMacroWnd(false);
     CIFChatViewer::ClearPendingItemLinks();
+    ToggleTitleWnd(false);
+    if(CIFWnd* title=GetTitleWnd()) CGWnd::DestroyWnd(title);
+    CIFTitleWnd::ClearCache();
     if ( GetExtQuickSlotWnd() )
         static_cast<CIFExtQuickSlot*>(GetExtQuickSlotWnd())->ClearLinkedSlotTextures();
     if ( GetExtQuickSlotSecondWnd() )
@@ -8311,6 +8379,12 @@ int CGInterface::OnKeyDown(int nChar, int nRepCnt, DWORD dwFlags)
         return 1;
     }
 
+    if ( nChar==VK_ESCAPE && GetTitleWnd() && GetTitleWnd()->IsVisible() )
+    {
+        if(static_cast<CIFTitleWnd*>(GetTitleWnd())->ClosePopup()) return 1;
+        ToggleTitleWnd(false);
+        return 1;
+    }
     if ( CUIWindowSwitch::Instance().bSroMacroBot &&
          nChar == VK_F7 && (GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000) )
     {
@@ -8406,6 +8480,13 @@ int CGInterface::OnKeyDown(int nChar, int nRepCnt, DWORD dwFlags)
     const int nCommand = TranslateHotkeyToCommand(&nChar, &dwFlags);
     switch ( nCommand )
     {
+    case 0x8022:
+        if ( CIFChatViewer* viewer=static_cast<CIFChatViewer*>(GetChatViewer()) )
+            if(viewer->GetInputEdit() && viewer->GetInputEdit()->IsFocused()) return 0;
+        if ( !(HIWORD(dwFlags)&KF_REPEAT) && g_pLocalPlayer &&
+             (!IsUiBlockingInput(1) || (GetTitleWnd() && GetTitleWnd()->IsVisible())) )
+            ToggleTitleWnd(!GetTitleWnd() || !GetTitleWnd()->IsVisible());
+        return 1;
     case COMMAND_HWAN:
         ReleaseHwanIfFull();
         break;

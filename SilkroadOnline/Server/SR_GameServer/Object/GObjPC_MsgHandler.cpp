@@ -8,6 +8,8 @@
 #include "SR_GameServer/UsedItemLimit.h"         // CUsedObjectLimit (service objects)
 
 #include "Common/SroMacro.h"
+#include "SR_GameServer/AsyncQuery_LogWriter.h"
+#include "BSLib/DB/Database.h"
 #include <map>
 #include <hash_map>
 #include <string>
@@ -28,6 +30,9 @@
 #include "SR_GameServer/GameServerExtern.h"
 #include "SR_GameServer/GameWorldExtern.h"
 #include "SR_GameServer/AssociationReputationMgr.h"
+#include "SR_GameServer/GlobalItemLink.h"
+#include "SR_GameServer/GameLog.h"
+#include "SR_GameServer/ItemLinkManager.h"
 #include "SR_GameServer/GItemExpendable.h"     // GObjServiceSet_HasEntry, CGuild::GetLevelChecked, ...
 #include "SR_GameServer/GObjChar.h"
 #include "SR_GameServer/GObjNPCNPC.h"
@@ -1787,12 +1792,13 @@ namespace
 {
     struct MacroSession
     {
-        DWORD owner, huntChanged;
+        DWORD owner, huntChanged, gid;
+        bool busy[SroMacro::EndArea];
         BYTE active;
         bool loaded;
         BYTE version;
         SroMacro::Profile profile;
-        MacroSession() : owner(0),huntChanged(GetTickCount()-3000U),active(0),loaded(false),version(0) { ZeroMemory(&profile,sizeof(profile)); }
+        MacroSession() : owner(0),gid(0),huntChanged(GetTickCount()-3000U),active(0),loaded(false),version(0) { ZeroMemory(busy,sizeof(busy)); ZeroMemory(&profile,sizeof(profile)); }
     };
     std::map<CGObjPC*,MacroSession> macroPlayers;
 
@@ -1810,23 +1816,7 @@ namespace
         return sprintf_s(path,capacity,"%s\\%lu.v%d",directory,owner,legacy ? 1 : 2)>0;
     }
 
-    bool WriteMacroProfile(const char* path,const SroMacro::Profile& profile,BYTE potionEnabled)
-    {
-        char temp[MAX_PATH];
-        if (sprintf_s(temp,sizeof(temp),"%s.%lu.tmp",path,GetCurrentProcessId())<0)
-            return false;
-        HANDLE file=CreateFileA(temp,GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
-        if (file==INVALID_HANDLE_VALUE) return false;
-        DWORD written=0;
-        bool ok=WriteFile(file,&profile,sizeof(profile),&written,NULL) &&
-                written==sizeof(profile) && WriteFile(file,&potionEnabled,sizeof(potionEnabled),&written,NULL) &&
-                written==sizeof(potionEnabled) && FlushFileBuffers(file);
-        CloseHandle(file);
-        if (ok && MoveFileExA(temp,path,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
-            return true;
-        DeleteFileA(temp);
-        return false;
-    }
+    #include "MacroSettings.inl"
 
     bool LoadMacroProfile(MacroSession& session,const SroMacro::Profile& seed)
     {
@@ -1845,8 +1835,7 @@ namespace
         BYTE potionEnabled=0;
         if (file==INVALID_HANDLE_VALUE)
         {
-            if (GetLastError()!=ERROR_FILE_NOT_FOUND || !SroMacro::Valid(seed) ||
-                !WriteMacroProfile(path,seed,potionEnabled)) return false;
+            if (GetLastError()!=ERROR_FILE_NOT_FOUND || !SroMacro::Valid(seed)) return false;
             profile=seed;
         }
         else
@@ -1888,9 +1877,22 @@ namespace
         DWORD owner=pc->GetCharID();
         if (!owner || msg->GetUnreadSize()<2) { msg->SkipRemaining(); return 0; }
         BYTE op=msg->ReadForwardOnly<BYTE>(), feature=msg->ReadForwardOnly<BYTE>();
-        if (op>Sync || feature>Hunt) { msg->SkipRemaining(); return 0; }
+        if (op>StoreSetting || (op<=Sync && feature>Hunt)) { msg->SkipRemaining(); return 0; }
         MacroSession& session=macroPlayers[pc];
-        if (session.owner!=owner) {session=MacroSession(); session.owner=owner;}
+        if (session.owner!=owner || session.gid!=pc->GetGameID())
+        { session=MacroSession(); session.owner=owner; session.gid=pc->GetGameID(); }
+        if(op>=SeedSetting)
+        {
+            SettingRow r={0};
+            r.key=feature;
+            if(!feature || feature>=EndArea || (feature!=Visibility && !session.loaded) ||
+               msg->GetUnreadSize()>sizeof(r.data)) {msg->SkipRemaining();return 0;}
+            r.size=(WORD)msg->GetUnreadSize();
+            if(r.size) msg->ReadBytes(r.data,r.size);
+            if(!QueueSetting(pc,session,op,feature,r)) SettingsReply(pc,session,op,feature,false,NULL);
+            return 1;
+        }
+        if(session.busy[0]) {msg->SkipRemaining();SettingsReply(pc,session,op,feature,false,NULL);return 1;}
         bool ok=false;
         BYTE state=0;
         if (op==Sync && feature==Potion && msg->GetUnreadSize()>0)
@@ -1902,25 +1904,34 @@ namespace
                 LegacyProfile old;
                 msg->ReadBytes(&old,sizeof(old));
                 Upgrade(seed,old);
-                ok=session.loaded || LoadMacroProfile(session,seed);
+                ok=true;
             }
             else if (version==Version && msg->GetUnreadSize()==sizeof(Profile))
             {
                 msg->ReadBytes(&seed,sizeof(seed));
-                ok=session.loaded || LoadMacroProfile(session,seed);
+                ok=true;
             }
-            if (ok) session.version=version;
+            if (ok)
+            {
+                session.version=version;
+                MacroSession initial=session;
+                if(!initial.loaded && !LoadMacroProfile(initial,seed))
+                { initial.profile=seed; initial.active=0; }
+                if(QueueProfile(pc,session,op,feature,initial.profile,initial.active&1)) return 1;
+                ok=false;
+            }
         }
         const unsigned length=session.version==1 && feature==Potion ? sizeof(LegacyPotion) : SectionSize(feature);
-        if (op==Save && session.loaded && msg->GetUnreadSize()==1+length &&
+        if (op==Save && session.loaded && (msg->GetUnreadSize()==1+length ||
+            (feature==Hunt && msg->GetUnreadSize()==1+length+876)) &&
             msg->ReadForwardOnly<BYTE>()==session.version)
         {
             Profile candidate=session.profile;
             msg->ReadBytes(Section(candidate,feature),(WORD)length);
-            char path[MAX_PATH];
-            ok=Valid(candidate) && (memcmp(&candidate,&session.profile,sizeof(candidate))==0 ||
-                (MacroPath(owner,path,sizeof(path)) && WriteMacroProfile(path,candidate,session.active & 1)));
-            if (ok) session.profile=candidate;
+            BYTE map[876];
+            const bool hasMap=msg->GetUnreadSize()==sizeof(map);
+            if(hasMap) msg->ReadBytes(map,sizeof(map));
+            if(Valid(candidate) && QueueProfile(pc,session,op,feature,candidate,session.active&1,hasMap?map:NULL)) return 1;
         }
         if (op==Toggle && session.loaded && msg->GetUnreadSize()==1)
         {
@@ -1933,8 +1944,8 @@ namespace
                  !(feature==Hunt && state && (!(session.active&2) || GetTickCount()-session.huntChanged<3000U))));
             if (ok && current!=(state!=0) && feature==Potion)
             {
-                char path[MAX_PATH];
-                ok=MacroPath(owner,path,sizeof(path)) && WriteMacroProfile(path,session.profile,state);
+                if(QueueProfile(pc,session,op,feature,session.profile,state)) return 1;
+                ok=false;
             }
             if (ok && current!=(state!=0))
             {
@@ -3414,8 +3425,94 @@ void CGObjPC::TerminateMenuReq()
 // (DoJob) while it is locked. The answer is {1, slot, count left, TypeID}; 0x305C {player ID,
 // RefObjID} goes to the region and the cool time of the item starts. A handler that takes one of
 // the use events answers the error with the result so far (1 for the first event).
+namespace
+{
+    // Keep the relay private until the stack update or last-item deletion succeeds.
+    struct GlobalRelay
+    {
+        CMsg* msg;
+        const char* stage;
+        GlobalRelay() : msg(NULL), stage("state") {}
+        ~GlobalRelay() { if (msg) g_pBSNet->ReleaseMsg(msg); }
+
+        bool Prepare(CGObjPC* pc, CMsg* request)
+        {
+            using namespace ItemLinkCommon;
+            stage = "shard";
+            if (!g_dwShardManagerSession)
+                return false;
+            stage = "blocked";
+            if (pc->NotifyIfBlocked(0))
+                return false;
+            stage = "length";
+            if (request->GetUnreadSize() < 2)
+                return false;
+            WORD len;
+            request->Read(len);
+            if (!len || len > MaxChatBytes || request->GetUnreadSize() != len)
+                return false;
+            std::string text(len, ' ');
+            request->ReadBytes(&text[0], len);
+            stage = "name";
+            const std::string name(pc->GetCharName());
+            if (name.empty() || name.size() > 64)
+                return false;
+            Serial ids[MaxLinksPerMessage];
+            BYTE count;
+            CItemLinkManager& cache = CItemLinkManager::Instance();
+            stage = "text-or-ownership";
+            if (!GlobalItemLink::Validate(pc, cache, text, ids, count))
+                return false;
+            stage = "allocation";
+            msg = PC_AllocNetMsg();
+            if (!msg)
+                return false;
+            const BYTE channel = 6;
+            if (count)
+            {
+                stage = "snapshot-capacity";
+                GlobalRelay body;
+                body.msg = PC_AllocNetMsg();
+                if (!body.msg || body.msg->m_nCapacity - body.msg->m_wWritePos < GlobalItemLink::MaxBody)
+                    return false;
+                stage = "snapshot";
+                body.msg->WriteBytes(&count, 1);
+                for (int i = 0; i < count; ++i)
+                {
+                    WORD pos = body.msg->m_wWritePos;
+                    cache.WriteLinkInfo(ids[i], body.msg);
+                    if (body.msg->m_pData[pos] != 1)
+                        return false;
+                }
+                body.msg->WriteBytes(&channel, 1);
+                *body.msg << name << text;
+                text = GlobalItemLink::Encode(body.msg->m_pData + body.msg->m_wReadPos,
+                                               body.msg->GetUnreadSize());
+            }
+            stage = "relay-capacity";
+            if (name.size() + text.size() + 7 > size_t(msg->m_nCapacity - msg->m_wWritePos))
+                return false;
+            msg->SetOpcode(0x7808);
+            const WORD opcode = 0x7025;
+            msg->WriteBytes(&opcode, 2);
+            msg->WriteBytes(&channel, 1);
+            *msg << name << text;
+            return true;
+        }
+    };
+}
+
 void CGObjPC::OnUseItemReq(CMsg* pMsg)
 {
+    if (pMsg->GetUnreadSize() >= 3)
+    {
+        const BYTE* data = pMsg->m_pData + pMsg->m_wReadPos;
+        WORD type;
+        memcpy(&type, data + 1, sizeof(type));
+        if (TypeID_Is(type, FALSE, 3, 3, 3, 5))
+            GameLog_Write(GLOG_INFO, "GlobalChat", "request char=%lu slot=%u bytes=%u encrypted=%d",
+                          (DWORD)GetCharID(), data[0], pMsg->GetUnreadSize(), !!(*pMsg->m_pSize & 0x8000));
+    }
     if (m_SkillBlock.m_pStoneBuff)
     {
         SendError(MSG_USE_ITEM_ACK, (WORD)USE_ITEM_ERR_CANT_USE);
@@ -3571,9 +3668,28 @@ void CGObjPC::OnUseItemReq(CMsg* pMsg)
     __int64 nSerial = pItem->GetSerial();
     DWORD dwTID = *GObj_Cast(pItem)->GetTID(&wTID);
     wTypeID = (WORD)dwTID;
-    pItem->SetItemLock(1);
-    dwResult = pItem->DoJob(&nCount, pMsg, (DWORD)&dwSourceID);
-    pItem->SetItemLock(0);
+    GlobalRelay relay;
+    const bool global = TypeID_Is(wTypeID, FALSE, 3, 3, 3, 5) != FALSE;
+    if (global)
+    {
+        if (!(*pMsg->m_pSize & 0x8000) || m_pLifeState[0x11] != 1 ||
+            !pItem->IsExpendables() || pItem->GetStockCount() <= 0 || !relay.Prepare(this, pMsg))
+        {
+            GameLog_Write(GLOG_WARN, "GlobalChat", "reject char=%lu slot=%u stage=%s state=%u unread=%u",
+                          (DWORD)GetCharID(), bySlot, relay.stage, m_pLifeState[0x11], pMsg->GetUnreadSize());
+            SendUseItemError(this, pMsg, USE_ITEM_ERR_CANT_USE);
+            return;
+        }
+        // CheckReqLevel leaves its error output set even on success. Global skips DoJob.
+        dwResult = 1;
+        nCount = pItem->GetStockCount() - 1;
+    }
+    else
+    {
+        pItem->SetItemLock(1);
+        dwResult = pItem->DoJob(&nCount, pMsg, (DWORD)&dwSourceID);
+        pItem->SetItemLock(0);
+    }
     if (!m_EventHandlers.IsEventBlocked(2, EVENT_USE_ITEM) &&
         FireUseItemEvent(this, 2, pItem))
     {
@@ -3607,6 +3723,13 @@ void CGObjPC::OnUseItemReq(CMsg* pMsg)
     {
         SendUseItemError(this, pMsg, dwResult);
         return;
+    }
+
+    if (relay.msg)
+    {
+        GameLog_Write(GLOG_INFO, "GlobalChat", "dispatch char=%lu slot=%u left=%d bytes=%u",
+                      (DWORD)GetCharID(), bySlot, nCount, relay.msg->GetUnreadSize());
+        g_pBSNet->SendMsg(g_dwShardManagerSession, relay.msg);
     }
 
     CMsg* pAck = AllocMsgForPeer(MSG_USE_ITEM_ACK);

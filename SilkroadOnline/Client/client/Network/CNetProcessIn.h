@@ -74,6 +74,7 @@ public:
     void OnRollBookAck(CMsgStreamBuffer* msg);
     void OnItemChestResponse(CMsgStreamBuffer* pMsg);
     // 0x86D550 [0x300A]: leave the game (CGInterface::LeaveGame).
+    void OnLiveTooltip(CMsgStreamBuffer* pMsg);
     void OnLeaveGame(CMsgStreamBuffer* pMsg);
     // 0x86DAB0 [0x3055]: the client is reset to the region of the message: interaction and interface
     // windows closed, the loading screen of the region, the object lists and the chunk stream emptied.
@@ -158,6 +159,7 @@ public:
     void OnChatAnswer(CMsgStreamBuffer* pMsg);
     void OnItemLinkCreateAnswer(CMsgStreamBuffer* pMsg);
     void OnItemLinkInfoAnswer(CMsgStreamBuffer* pMsg);
+    void OnTitleAchievementAnswer(CMsgStreamBuffer* pMsg);
     // 0x877810 [0x3026]: a chat line of another character (or a text key, 13), shown unless it is the
     // local player's own.
     void OnChatMessage(CMsgStreamBuffer* pMsg);

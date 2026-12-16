@@ -1054,6 +1054,7 @@ GS = files(r"""
     SilkroadOnline\Server\SR_GameServer\GCharAutoCommandActor.cpp
     SilkroadOnline\Server\SR_GameServer\GObjChar_2.cpp
     SilkroadOnline\Server\SR_GameServer\ItemLinkManager.cpp
+    SilkroadOnline\Server\SR_GameServer\TitleAchievementManager.cpp
     SilkroadOnline\Server\SR_GameServer\GParamKeeper.cpp
     SilkroadOnline\Server\SR_GameServer\ParamKeeper.cpp
     SilkroadOnline\Server\SR_GameServer\GStorage.cpp
@@ -1908,6 +1909,7 @@ CLIENT = files(r"""
     SilkroadOnline\Client\client\Windows\CIFExtQuickSlotOption.cpp
     SilkroadOnline\Client\client\Windows\CIFExtQuickSlotSecond.cpp
     SilkroadOnline\Client\client\Windows\CIFExtQuickSlotSlot.cpp
+    SilkroadOnline\Client\client\Windows\CIFTitleWnd.cpp
     SilkroadOnline\Client\client\Controls\CIFCheckBox.cpp
     SilkroadOnline\Client\client\Windows\CIFCloseButton.cpp
     SilkroadOnline\Client\client\Controls\CIFComboBox.cpp

@@ -70,6 +70,7 @@
 #include "CICMonster.h"                 // g_CICMonsterRuntimeClass
 #include "CICCos.h"                     // g_CICCosRuntimeClass
 #include "CIFChatViewer.h"
+#include "CIFTitleWnd.h"
 #include "CSOItem.h"
 #include "SilkroadOnline/ItemLinkCommon.h"              // RememberWhisperTarget
 #include "CNIFWnd.h"
@@ -5590,22 +5591,40 @@ void CNetProcessIn::OnItemLinkInfoAnswer(CMsgStreamBuffer* pMsg)
     if (!chat)
         return;
 
-    // Only a bounded 3026 region body can follow the snapshots.
-    int left = pMsg->m_nWritten - pMsg->m_nRead;
-    if (left < 7 || left > MaxChatBytes + 7)
+    // Region uses a GID, Global uses a length-prefixed character name.
+    const int maxName = 64;
+    const int left = pMsg->m_nWritten - pMsg->m_nRead;
+    BYTE body[MaxChatBytes + maxName + 5];
+    if (left < 6 || left > (int)sizeof(body))
     {
         pMsg->SkipRemaining();
         return;
     }
-    BYTE body[MaxChatBytes + 7];
     pMsg->ReadBytes(body, left);
-    if ((body[0] != 1 && body[0] != 3) || body[5] + body[6] * 256 != left - 7)
+    int offset = 5;
+    if (body[0] == 6)
+    {
+        const int nameLength = body[1] + body[2] * 256;
+        if (!nameLength || nameLength > maxName || left < 5 + nameLength ||
+            memchr(body + 3, 0, nameLength))
+            return;
+        offset = 3 + nameLength;
+    }
+    else if (body[0] != 1 && body[0] != 3)
+        return;
+    if (left < offset + 2 || left - offset - 2 > MaxChatBytes ||
+        body[offset] + body[offset + 1] * 256 != left - offset - 2)
         return;
     // Commit only after all snapshots and the complete chat body have arrived.
     for (int j = 0; j < count; ++j)
         CIFChatViewer::CacheItemLink(ids[j], snapshots[j], sizes[j]);
     CMsgStreamBuffer region(0x3026, body, left, 1);
     OnChatMessage(&region);
+}
+
+void CNetProcessIn::OnTitleAchievementAnswer(CMsgStreamBuffer* pMsg)
+{
+    CIFTitleWnd::HandleServerAnswer(pMsg);
 }
 
 // 0x877340 [0xB025]

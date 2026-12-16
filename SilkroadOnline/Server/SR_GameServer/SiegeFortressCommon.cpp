@@ -24,6 +24,7 @@
 #include "SR_GameServer/AsyncQuery.h"                   // GS_FormatTimestamp
 #include "SR_GameServer/AsyncQuery_Siege.h"             // AQ_Siege
 #include "SR_GameServer/AsyncQuery_CharDataLoader.h"          // CGObjPC::GetGuildID
+#include "SR_GameServer/TitleAchievementManager.h"
 #include "SR_GameServer/Game.h"                // CGame::GetGameServerIDByIndex
 #include "SR_GameServer/GameExtern.h"          // GetSingleton_CGuildManager
 #include "SR_GameServer/GObjRelationMgr.h"
@@ -4963,6 +4964,16 @@ void CSiegeFortress::OnSiegeFinishQueryDone(AQ_Siege* pJob)
         pMsg->WriteBytes(&byResult, 1);
         pMsg->WriteBytes(&dwGuildID, 4);
         pMsg->WriteBytes(&dwValue, 4);
+        // Only battle participants currently in the confirmed winning guild.
+        if (pGuild && dwGuildID)
+        {
+            for (BattleRecordMap::iterator it=m_mapBattleRecord.begin();it!=m_mapBattleRecord.end();++it)
+            {
+                CGObjPC* member=CGame::FindPCByCharID(it->first);
+                if (member && member->GetGuildID()==dwGuildID)
+                    Titles::Post(member,TitleAchievementCommon::Fortress);
+            }
+        }
         if (pGuild)
             GiveRewards(pGuild);                                            // sub_626BD0
     }

@@ -30,7 +30,9 @@
 #include "SR_GameServer/Party.h"
 #include "SR_GameServer/WhisperManager.h"
 #include "SR_GameServer/ItemLinkManager.h"
+#include "SR_GameServer/TitleAchievementManager.h"
 #include "SilkroadOnline/ItemLinkCommon.h"
+#include "SilkroadOnline/TitleAchievementCommon.h"
 
 // GObjCharMsg.cpp: the message slots of CGObjChar (376 .. 385; 0x4B0D70 .. 0x4B22A2, with the
 // chat text reader sub_4B16A0), the scheduler callbacks the constructor registers (0x4AC6B0 ..
@@ -106,6 +108,7 @@ struct CHAR_MSG_TABLE_INIT
         RegisterCharMsgHandler(0x7074, &CGObjChar::OnAutoCommandRequest);   // slot 385 0x4B2400
         RegisterCharMsgHandler(ItemLinkCommon::OpcodeCreateReq, &CGObjChar::OnItemLinkCreateRequest);
         RegisterCharMsgHandler(ItemLinkCommon::OpcodeInfoReq, &CGObjChar::OnItemLinkInfoRequest);
+        RegisterCharMsgHandler(TitleAchievementCommon::OpcodeReq, &CGObjChar::OnTitleAchievementRequest);
     }
 };
 
@@ -472,6 +475,24 @@ static bool ReadLinkedChat(CGObjPC* pc, CMsg* msg, BYTE& count, ItemLinkCommon::
             return false;
     }
     return n == count;
+}
+
+int CGObjChar::OnTitleAchievementRequest(CMsg* pMsg)
+{
+    if(!pMsg) return 0;
+    if(!IsPC() || !pMsg->GetUnreadSize()){pMsg->SkipRemaining();return 0;}
+    BYTE op=0;
+    pMsg->Read(op);
+    CGObjPC* pc=static_cast<CGObjPC*>(this);
+    if(op==0 && !pMsg->GetUnreadSize()) return Titles::Post(pc,TitleAchievementCommon::Sync);
+    if(op==1 && pMsg->GetUnreadSize()==4)
+    {
+        DWORD id=0;
+        pMsg->Read(id);
+        return id<=196 && Titles::Post(pc,TitleAchievementCommon::Equip,(int)id);
+    }
+    pMsg->SkipRemaining();
+    return 0;
 }
 
 // CGObjChar::vf382 (0x4B1750): the chat request 0x7025 (type BYTE, index BYTE, then the texts of

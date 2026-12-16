@@ -1321,7 +1321,8 @@ void CNetProcessIn::OnItemUseResult(CMsgStreamBuffer* pMsg)
             break;
         case 5:
             if ( CIFWnd* pWholeChat = g_pCGInterface->m_windows.FindValueByKey(CONTROL_WHOLE_CHAT, true) )
-                static_cast<CIFWholeChat*>(pWholeChat)->UpdateRemainingCount(wCount);
+                if (static_cast<CIFWholeChat*>(pWholeChat)->GetInventorySlot() == nSlot)
+                    static_cast<CIFWholeChat*>(pWholeChat)->UpdateRemainingCount(wCount);
             break;
         case 8:
             pInventory->GetItemAt(nSlot);       // no effect

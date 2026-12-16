@@ -1,5 +1,6 @@
 #include "../ServerCommon/LevelLimits.h"
 #include "SR_GameServer/ItemChest.h"
+#include "SR_GameServer/TitleAchievementManager.h"
 #include "SR_GameServer/BattleArena.h"
 #include "SR_GameServer/BattleArenaInfoOccupy.h"
 #include "SR_GameServer/BattleArenaInfoPoint.h"
@@ -1443,6 +1444,7 @@ void CBattleArenaManager::FinishArenas(BYTE byKind)
                 byValue = 1;
                 pMsg->WriteBytes(&byValue, 1);
                 BattleArena_GiveReward(GObj_Cast(pPC), pArena, 0, pMsg);
+                Titles::Post(pPC,TitleAchievementCommon::Arena);
             }
             else if (byWinner == 0 || byWinner == 1)
             {

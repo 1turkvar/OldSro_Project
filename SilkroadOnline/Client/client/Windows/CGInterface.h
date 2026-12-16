@@ -103,6 +103,7 @@ public:
     CIFItemMall*      GetOldItemMallWnd();                  // old item mall (child 167 or id 50)
     CIFWnd*           GetExtQuickSlotWnd();                 // 0x799840 (id 133, CIFExtQuickSlot)
     CIFWnd*           GetExtQuickSlotSecondWnd();           // id 134, CIFExtQuickSlotSecond
+    CIFWnd*           GetTitleWnd();                        // id 0x7A30, CIFTitleWnd
     CGWnd*            GetAlarmGuideManager();               // 0x799900
     CGWnd*            GetWorldMapWnd();                     // 0x799920
     // 0x7999C0: an item move waits for its answer (the item operation lock 0xEE9B10; timer 10 ends
@@ -144,7 +145,7 @@ public:
     // 0x778A10: the chat module remembered in reference slot byIndex (1: the stall chat) appends pszText
     // in dwColor.
     void  AppendWindowRefChat(BYTE byIndex, const wchar_t* pszText, DWORD dwColor);
-    // 0x7787E0: forget the message box when pWnd is one (CObj::IsKindOf CIFMessageBox).
+    // 0x7787E0: forget the message box when pWnd is a practice box (CObj::IsKindOf CIFPractice).
     void  ClearMessageBoxReference(CObj* pWnd);
     // 0x779340: the pending item record becomes the item of the code name pszCodeName unless one is
     // pending or the name is empty; 1 when taken.
@@ -451,6 +452,7 @@ public:
     void  ToggleSystemMenu();                                               // 0x79DB50 (98)
     void  ToggleExtQuickSlotWnd(BYTE bOpen);                                // 0x79C600 (133)
     void  ToggleExtQuickSlotSecondWnd(BYTE bOpen);                          // (134)
+    void  ToggleTitleWnd(bool bOpen);                                       // (0x7A30, 'D')
     // 0x799330: the fortress war application window is shown (m_by7B7).
     void  SetFortressWarApplyShown(BYTE bShown) { m_by7B7 = bShown; }
 private:

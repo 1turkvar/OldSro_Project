@@ -1,5 +1,6 @@
 #include "../ServerCommon/LevelLimits.h"
 #include "SR_GameServer/ConsignmentMgr.h"
+#include "SR_GameServer/TitleAchievementManager.h"
 #include "../../GoriExchange.h"
 #include "SR_GameServer/GObjPC.h"
 #include "SR_GameServer/GameRates.h"
@@ -4734,6 +4735,7 @@ void CGObjPC::PrepareEnterWorld()
 }
 
 // sub_4E3EB0 (player in ebx): 0x3020 with the game ID and the game time (day, hour, minute).
+extern void SendLiveTooltip(CGObjPC* pc);
 void CGObjPC::SendEnterWorldData()
 {
     CMsg* pMsg = AllocMsgForPeer(0x3020);
@@ -4743,6 +4745,8 @@ void CGObjPC::SendEnterWorldData()
     pMsg->WriteBytes(&pTime->m_byHour, 1);
     pMsg->WriteBytes(&pTime->m_byMinute, 1);
     SendMsgToPeer(pMsg);
+    SendLiveTooltip(this);
+    Titles::Post(this,TitleAchievementCommon::Sync);
 }
 
 // CGObjPC::vf313 (0x4E3F30): the vital change of CGObjChar's slot 313 also goes to the client
@@ -5151,7 +5155,9 @@ BOOL CGObjPC::OffsetGold(__int64 nAmount, int nReason, int nArg3, int nArg4)
     nGold += nAmount;
     if (nGold < 0)
         nGold = 0;
+    __int64 delta=nGold-pRecord->RemainGold;
     DBRecord_SetColumn(pRecord, CInstancePC::s_TableInfo, pRecord->RemainGold, nGold, 3);
+    if(delta) Titles::Post(this,delta>0?TitleAchievementCommon::GoldGain:TitleAchievementCommon::GoldUse,0,delta>0?delta:-delta);
     if (nArg3 == 1)
         SendStatUpdate(1, (DWORD)nArg4);
     BYTE byReason = (BYTE)nReason;
@@ -5271,6 +5277,7 @@ void CGObjPC::SetLevel(BYTE byOldLevel, BYTE byLevel)
     {
         int nGained = nLevel - byMaxLevel;
         PCRecord(this)->SetColumn(&InstancePCData::MaxLevel, byLevel);
+        Titles::Post(this,TitleAchievementCommon::Level);
         if (wStatPoint >= 0xFFFA)
             BSAssertFail();
         PCRecord(this)->SetColumn(&InstancePCData::RemainStatPoint,
@@ -5605,6 +5612,7 @@ void CGObjPC::WriteToStream(CByteStream* pStream, int nMode)
     if (nMode != 1 && nMode != 2)
         BSAssertFail();
     m_pRecord->Write(pStream, nMode);
+    if(nMode==2 && TitleAchievementCommon::Enabled) pStream->Write<DWORD>(Titles::ActiveId(this));
     pStream->Write<BYTE>(m_byFreeBattleTeam);
     if (nMode == 2)
         pStream->Write<BYTE>(((CInstancePC*)m_pRecord)->AutoInvestExp);

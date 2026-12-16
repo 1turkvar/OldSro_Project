@@ -1,4 +1,5 @@
 #include "SR_GameServer/GObjNPC.h"
+#include "SR_GameServer/TitleAchievementManager.h"
 #include "SR_GameServer/GameRates.h"
 
 #include <string.h>
@@ -386,6 +387,8 @@ void CGObjNPC::OnDeath(DWORD dwArg1)
     if (GetLifeState() != 2)
         return;
     CGObjChar* pKiller = DistributeExp(dwArg1);                         // slot 399
+    if (pKiller && pKiller->IsPC() && IsMob())
+        Titles::Post(static_cast<CGObjPC*>(pKiller),TitleAchievementCommon::Monster,GetRefID());
     if (pKiller && pKiller->IsPC())
         // sub_4EB6B0
         static_cast<CGObjPC*>(pKiller)->OnKillNPC(this);

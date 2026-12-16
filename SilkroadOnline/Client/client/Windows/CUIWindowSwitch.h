@@ -30,6 +30,7 @@ public:
     bool bNewExtQuickSlot;    // Enable VSRO274 multi-page ExtQuickSlot (F5..F8, 41..80) + ExtQuickSlotSecond (81..120)
     bool bSroMacroBot;        // Enable SRO Macro and route AutoPotion to its potion tab
     bool bItemLinking;        // Enable CTRL+LMB item linking in chat windows
+    bool bAchievementTitleSystem; // Enable Achievement & Title window (D hotkey)
 
 private:
     CUIWindowSwitch();

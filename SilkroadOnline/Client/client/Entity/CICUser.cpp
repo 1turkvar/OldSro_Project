@@ -1,4 +1,7 @@
 #include "CICUser.h"
+#include "CIFTitleWnd.h"
+#include "SilkroadOnline/TitleAchievementCommon.h"
+static DWORD s_spawnTitle=0;
 #include "CUIWindowSwitch.h"
 #include "CCObjCharacter.h"               // the character model (m_pAnimation)
 #include "AnimationSetNames.h"            // g_aAnimationSetNames (0x00EC6280)
@@ -267,6 +270,7 @@ CICUser::CICUser()
 // 0x9DC120; scalar deleting dtor 0x9DC380.
 CICUser::~CICUser()
 {
+    CIFTitleWnd::Forget(this);
     SetRideGid(NULL);
     if (m_pStallModel)
     {
@@ -656,6 +660,9 @@ void CICUser::LoadReferenceData(CMsgStreamBuffer* pMsg)
     // The local character's reference block ends here.
     if (!IsExactKindOf(&g_CICPlayerRuntimeClass))
         pMsg->ReadBytes(&s_bySpawnHwanLevel, 1);
+    s_spawnTitle=0;
+    if(TitleAchievementCommon::Enabled && !IsExactKindOf(&g_CICPlayerRuntimeClass))
+        pMsg->ReadBytes(&s_spawnTitle,4);
     if (!IsExactKindOf(&g_CICPlayerRuntimeClass))
         pMsg->ReadBytes(&m_byPvpCape, 1);
     if (!IsExactKindOf(&g_CICPlayerRuntimeClass))
@@ -878,6 +885,8 @@ void CICUser::ApplySpawnPosition()
         RefreshModel();
     }
     SetHwanMode(s_bySpawnHwanLevel);
+    if(!IsExactKindOf(&g_CICPlayerRuntimeClass))
+        CIFTitleWnd::ApplyName(this,s_spawnTitle);
     CICharactor::ApplySpawnPosition();
 }
 
