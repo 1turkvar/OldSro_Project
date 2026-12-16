@@ -1,4 +1,5 @@
 #include "SR_GameServer/ConsignmentMgr.h"
+#include "../ServerCommon/LiveTooltipFile.h"
 #include "SR_GameServer/TitleAchievementManager.h"
 #include "SR_GameServer/Game.h"
 #include "SR_GameServer/GlobalItemLink.h"
@@ -3120,6 +3121,34 @@ void GameTickStat_End(GAME_TICK_STAT* pStat)
     }
 }
 
+namespace
+{
+    LiveTooltip::Profile s_tooltip;
+    bool s_tooltipReady=false;
+
+    bool RefreshTooltipProfile()
+    {
+        static const std::string dir=LevelLimits::Directory();
+        LiveTooltip::Profile next;
+        // A fresh file can restart at revision 1. Only a validated, published image replaces the cache.
+        if(!LiveTooltip::Read(dir,next) || !next.revision) return false;
+        bool changed=!s_tooltip.revision || next.old!=s_tooltip.old;
+        s_tooltip=next;
+        return changed;
+    }
+}
+
+void SendLiveTooltip(CGObjPC* pc)
+{
+    if(!s_tooltipReady) { RefreshTooltipProfile(); s_tooltipReady=true; }
+    if(!pc || !s_tooltip.revision || !pc->GetClientContext()) return;
+    CMsg* msg=pc->AllocMsgForPeer(LiveTooltip::MessageId);
+    if(!msg) return;
+    BYTE payload[]={LiveTooltip::Version,(BYTE)s_tooltip.old};
+    msg->WriteBytes(payload,sizeof(payload));
+    pc->SendMsgToPeer(msg);
+}
+
 // sub_414140
 void CGame::OnTimer_1s()
 {
@@ -3142,6 +3171,9 @@ void CGame::OnTimer_1s()
     m_OverlappedJobMgr.Update();
     Consignment::Tick();
     Titles::Tick();
+    if(RefreshTooltipProfile())
+        for(GamePCMap::iterator it=m_mapPCByJID.begin();it!=m_mapPCByJID.end();++it)
+            SendLiveTooltip(it->second);
 }
 
 // 0x414100

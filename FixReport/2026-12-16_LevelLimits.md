@@ -93,3 +93,32 @@ build.cmd otomatik BinOut eşitlemesi yapar. Son kontrolde kilidi kalkmış iki 
 | SMPlugins/SR_Config.pdb | Release | 766D1887B5197F11CAF7E71E2FFFDF896EF5CC98D0295E66CA302EB260F58D57 |
 | SMPlugins/SR_UserEdit.dll | Release | FD7D47156A378EF84AD8E73BDEA109482DC11DEA700F5A7265A2235EE97342FD |
 | SMPlugins/SR_UserEdit.pdb | Release | 6A2AE0CC037BDB5FA3AF124D8D4EC5B376C21BEC56C3008C7D3240C025FA081A |
+
+
+## 16 Aralık 2026 · Save all engel listesi ve SQL hataları
+
+[Çözüm kodları · 08d4d2e üzerine yedi dosyalık yama](LevelLimits_SaveAll.patch) · [Güncel prosedür](LevelLimits.sql) · [ODBC testi](../tools/tests/LevelLimits.cpp) · [LocalDB testi](../tools/tests/LevelLimits.ps1)
+
+Önceki kurulum ve dosya özetleri tarihsel kayıttır. Bu güncellemede yalnız SR_Config ve mevcut prosedür değişti. Oyun sunucularını veya istemciyi yeniden derlemek gerekmedi.
+
+### Kullanım ve hata ayrımı
+
+- Grup 1 ve SMC_Plugin_SR_Config kontrolünden sonra Save all veya Publish önce mod 1 ile etkiyi okur. Pozitif karakter sayısında onay penceresi açılmaz. Taslak korunur. Profil yazılmaz ve dosya yayınlanmaz.
+- Pencere CharID, CharName16, CurLevel, MaxLevel, Deleted ve aşım nedenini gösterir. 50 satırlık sayfalar CharID sırasındadır. Sonraki sayfa için bir ek satır okunur. Silinmiş kayıtlar da mevcut SQL kuralına dahildir. Liste o anki veriyi okur. Sayfa geçişinde profil sürümü değişirse sorgu reddedilir.
+- Öngörülen engelde ekranda 51005 kuralı belirtilir. SQL hatası oluşturmak amacıyla yazma çağrısı yapılmaz. Onaydan sonra yeni bir engel çıkarsa mod 2 ve 3 aynı kuralı tekrar kontrol eder. SQL hatasında SQLGetDiagRecW ile işlem aşaması, SQLSTATE, yerel hata numarası ve sürücü açıklaması alınır. Dosya kilidi ve yazma hataları ayrıca gösterilir.
+- _LevelLimits mod 4 sadece engelleyici karakterlerin beş alanını okur. Doğrudan _Char erişim izni eklenmedi. Prosedürü çalıştırabilen SQL hesapları bu modu da çağırabilir. SMC grup denetimi eklenti tarafındadır. Adlar ve kimlikler rapora ve dosya loglarına aktarılmadı.
+
+### Uygulama ve doğrulama
+
+Kurulu prosedürün önceki gövdesi 08d4d2e ile karşılaştırıldı. SRO_VT_SHARD üzerinde yalnız ALTER PROCEDURE uygulandı ve işlem içinde doğrulandı. Kurulum betiğinin yeni SHA-256 özeti `2300A7454CD4EED7EFFC7603D6DF350FE0C8953DBA2D515A9320EF909F4A9D18`. Bağımsız x86 ODBC okumasında mod 0, 1 ve 4 sonucu sürüm 0, mevcut tavan 110, öneri 60, önizleme ve liste birer karakter. Üretim karakterlerine ve profil geçmişine yazılmadı.
+
+VC++ 2005 SP1 ile `smc_srconfig` hedefi build/fast/build.ninja ve build/build.ninja üzerinden başarıyla derlendi. Kilitsiz DLL ve PDB önce build/SRConfigBackup-20261216130148 dizinine yedeklendi. Release ile BinOut/SMC_Bin/SMPlugins aynı SHA-256 değerlerini verdi.
+
+| Dosya | SHA-256 |
+|---|---|
+| SR_Config.dll | DB92524A1F277DE4A08DD8014A36C10EF24FB53E730FF0EF689A2EAE470A661C |
+| SR_Config.pdb | A42CB003DB18F6B72F0F8E728A8A8949C9382B2DE376092DBD7F63D684021D83 |
+
+LocalDB uyumluluk 100 ve gerçek VC8 ODBC koduyla 52 yapay karakterden 51 engel, 50+1 sayfalama, tam sınır, tarihsel aşım, mevcut aşım, çift aşım, 64 karakterlik ad, boş liste, 51002, 51005 ve hata sonrası tekrar okuma geçti. EXECUTE yetkisiyle liste okunurken tabloya doğrudan erişim reddedildi. Önceki kayıt, geri alma ve eşzamanlı oturum testleri de geçti. Yama ters uygulama kontrolü başarılı.
+
+**Canlı SMC ekran testi bekliyor.** Yeni oturumda dört alanı 60 yapıp Save all ile listeyi açın. Kapatınca taslağın korunduğunu kontrol edin. Listeyi görmek için Publish gerekmez. Geri dönüş gerekirse önce eski eklentiyi yedekten geri yükleyin. Eski prosedür için 08d4d2e sürümündeki LevelLimits.sql dosyasının yalnız ALTER PROCEDURE bölümünü kullanın.

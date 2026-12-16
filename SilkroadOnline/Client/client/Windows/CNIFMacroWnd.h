@@ -232,7 +232,9 @@ private:
     CNIFComboBox* m_filter;
     CNIFComboBox* m_search;
     HuntPreferences m_preferences, m_pendingPreferences, m_activePreferences;
-    bool SavePreferences() const;
+    void EncodePreferences(const HuntPreferences& prefs,void* buffer) const;
+    void ReceiveSetting(BYTE op,BYTE key,bool ok,CMsgStreamBuffer& msg);
+    void ImportSettings();
     CNIFButton* m_pStart;
     CNIFButton* m_pStop;
     int m_nPage;

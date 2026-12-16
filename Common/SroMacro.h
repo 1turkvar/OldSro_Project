@@ -4,7 +4,8 @@
 // Profile v1 carries OldSro's inventory references and two 24-slot orders.
 namespace SroMacro
 {
-    enum { Request=0x7554, Answer=0xB554, Toggle=0, Save=1, Sync=2,
+    enum { Request=0x7554, Answer=0xB554, Toggle=0, Save=1, Sync=2, SeedSetting=3, StoreSetting=4,
+           Visibility=1, MapSettings=2, FilterSettings=3, FirstArea=4, EndArea=36,
            Potion=0, Skill=1, Hunt=2, Version=2 };
     struct LegacyPotion
     {

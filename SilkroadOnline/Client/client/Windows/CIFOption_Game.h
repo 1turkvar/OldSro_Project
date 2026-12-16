@@ -31,7 +31,7 @@ public:
     };
     enum
     {
-        VIEW_SLOT_COUNT         = 11,
+        VIEW_SLOT_COUNT         = 13,
         GAME_SLOT_COUNT         = 16,
     };
     // The rows of the view list (m_ppViewSlots).
@@ -39,6 +39,7 @@ public:
     {
         VIEW_OWN_NAME = 0, VIEW_PLAYER_NAMES, VIEW_MONSTER_NAMES, VIEW_NPC_NAMES, VIEW_GUILD_NAMES,
         VIEW_BEGINNER_MARK, VIEW_SIEGE_ICONS, VIEW_OWN_BARS, VIEW_COS_BARS, VIEW_PARTY_BARS, VIEW_TARGET_BARS,
+        VIEW_SELF_TITLE, VIEW_OTHER_TITLE,
     };
     // The rows of the game list (m_ppGameSlots; 13 .. 15 are made but not used).
     enum

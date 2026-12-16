@@ -152,12 +152,67 @@ static bool SaveFile(const char* path,const Snapshot& data,int index,const std::
     return false;
 }
 
+struct LevelBlocker
+{
+    int id, current, maximum, deleted;
+    wchar_t name[65];
+    const wchar_t* Reason(int cap) const
+    {
+        if(current>cap && maximum>cap) return L"CurLevel + MaxLevel";
+        return current>cap ? L"CurLevel" : L"MaxLevel";
+    }
+};
+
+struct BlockerPage
+{
+    enum { Size=50 };
+    LevelBlocker rows[Size];
+    int count;
+    bool more;
+    BlockerPage():count(0),more(false){}
+};
+
 class Database
 {
     SQLHENV env;
     SQLHDBC dbc;
     SQLHSTMT stmt;
     bool connected,transaction;
+    std::wstring error;
+    bool Diagnostic(SQLSMALLINT type,SQLHANDLE handle,const wchar_t* fallback)
+    {
+        error=fallback;
+        if(handle) for(SQLSMALLINT i=1;i<=8;++i)
+        {
+            SQLWCHAR state[6]={0},message[2048]={0};
+            SQLINTEGER code=0;
+            SQLSMALLINT length=0;
+            if(!SQL_SUCCEEDED(SQLGetDiagRecW(type,handle,i,state,&code,message,2048,&length))) break;
+            wchar_t prefix[80];
+            swprintf_s(prefix,80,L"\r\n\r\nSQLSTATE %s | SQL %ld\r\n",state,(long)code);
+            error+=prefix;
+            error+=message;
+        }
+        return false;
+    }
+    bool StatementError(const wchar_t* fallback)
+    {
+        bool result=Diagnostic(SQL_HANDLE_STMT,stmt,fallback);
+        if(stmt) SQLFreeStmt(stmt,SQL_CLOSE);
+        return result;
+    }
+    bool ReadInt(int column,int& value)
+    {
+        SQLLEN bytes=0;
+        return SQLGetData(stmt,(SQLUSMALLINT)column,SQL_C_SLONG,&value,sizeof(value),&bytes)==SQL_SUCCESS &&
+               bytes==sizeof(value);
+    }
+    bool Finish()
+    {
+        if(SQLMoreResults(stmt)!=SQL_NO_DATA) return StatementError(L"Unexpected SQL result or late error.");
+        SQLFreeStmt(stmt,SQL_CLOSE);
+        return true;
+    }
     Database(const Database&);
     Database& operator=(const Database&);
 public:
@@ -170,31 +225,58 @@ public:
         if(dbc) SQLFreeHandle(SQL_HANDLE_DBC,dbc);
         if(env) SQLFreeHandle(SQL_HANDLE_ENV,env);
     }
+    const wchar_t* Error() const {return error.c_str();}
+    bool Blockers(int revision,int cap,int page,BlockerPage& out)
+    {
+        out.count=0;
+        out.more=false;
+        error.clear();
+        if(!stmt || revision<0 || cap<1 || cap>120 || page<0 || page>42949672)
+            return StatementError(L"Invalid blocker request.");
+        char sql[160];
+        sprintf_s(sql,sizeof(sql),"EXEC dbo._LevelLimits @Mode=4,@Expected=%d,@Player=%d,@Page=%d",
+            revision,cap,page);
+        if(!SQL_SUCCEEDED(SQLExecDirectA(stmt,(SQLCHAR*)sql,SQL_NTS)))
+            return StatementError(L"Cannot query blocking characters.");
+        SQLRETURN rc;
+        while((rc=SQLFetch(stmt))!=SQL_NO_DATA)
+        {
+            if(rc!=SQL_SUCCESS) return StatementError(L"Cannot fetch blocking characters.");
+            if(out.count==BlockerPage::Size){out.more=true; continue;}
+            LevelBlocker& row=out.rows[out.count];
+            SQLLEN bytes=0;
+            if(!ReadInt(1,row.id) ||
+               SQLGetData(stmt,2,SQL_C_WCHAR,row.name,sizeof(row.name),&bytes)!=SQL_SUCCESS ||
+               bytes<0 || bytes>=(SQLLEN)sizeof(row.name) ||
+               !ReadInt(3,row.current) || !ReadInt(4,row.maximum) || !ReadInt(5,row.deleted))
+                return StatementError(L"Invalid character result.");
+            ++out.count;
+        }
+        return Finish();
+    }
     bool Levels(int mode,LevelLimits::Profile& profile,int* impact)
     {
-        if(mode<0 || mode>3 || !stmt || !profile.Valid()) return false;
+        error.clear();
+        if(mode<0 || mode>3 || !stmt || !profile.Valid()) return StatementError(L"Invalid profile request.");
         // Only typed integers are emitted. The procedure validates every field again.
         char sql[768];
         int used=sprintf_s(sql,sizeof(sql),"EXEC dbo._LevelLimits %d,%d",mode,profile.revision);
         if(mode==1 || mode==2)
             for(int i=0;i<LevelLimits::Count;++i)
                 used+=sprintf_s(sql+used,sizeof(sql)-used,",%d",profile.value[i]);
-        if(!SQL_SUCCEEDED(SQLExecDirectA(stmt,(SQLCHAR*)sql,SQL_NTS)) || SQLFetch(stmt)!=SQL_SUCCESS)
-            return false;
+        if(!SQL_SUCCEEDED(SQLExecDirectA(stmt,(SQLCHAR*)sql,SQL_NTS)))
+            return StatementError(L"Profile procedure failed.");
+        if(SQLFetch(stmt)!=SQL_SUCCESS) return StatementError(L"Profile row missing or unreadable.");
         int result[2+LevelLimits::Count+6];
         for(int i=0;i<2+LevelLimits::Count+6;++i)
-        {
-            SQLLEN bytes=0;
-            if(SQLGetData(stmt,(SQLUSMALLINT)(i+1),SQL_C_SLONG,&result[i],sizeof(int),&bytes)!=SQL_SUCCESS ||
-                bytes!=sizeof(int)) return false;
-        }
-        if(SQLFetch(stmt)!=SQL_NO_DATA) return false;
-        SQLFreeStmt(stmt,SQL_CLOSE);
+            if(!ReadInt(i+1,result[i])) return StatementError(L"Invalid profile column.");
+        if(SQLFetch(stmt)!=SQL_NO_DATA) return StatementError(L"Expected one profile row.");
+        if(!Finish()) return false;
         LevelLimits::Profile read;
         read.revision=result[0];
         read.reference=result[1];
         for(int i=0;i<LevelLimits::Count;++i) read.value[i]=result[i+2];
-        if(!read.Valid() || read.reference<0) return false;
+        if(!read.Valid() || read.reference<0) return StatementError(L"Invalid profile returned by SQL.");
         for(int i=0;i<6;++i) impact[i]=result[i+2+LevelLimits::Count];
         profile=read;
         return true;
@@ -206,13 +288,20 @@ public:
 #else
         const char* connection="DRIVER={ODBC Driver 17 for SQL Server};SERVER=.;DATABASE=SRO_VT_SHARD;Trusted_Connection=Yes;";
 #endif
-        if(!SQL_SUCCEEDED(SQLAllocHandle(SQL_HANDLE_ENV,NULL,&env)) ||
-           !SQL_SUCCEEDED(SQLSetEnvAttr(env,SQL_ATTR_ODBC_VERSION,(SQLPOINTER)SQL_OV_ODBC3,0)) ||
-           !SQL_SUCCEEDED(SQLAllocHandle(SQL_HANDLE_DBC,env,&dbc))) return false;
-        SQLSetConnectAttr(dbc,SQL_LOGIN_TIMEOUT,(SQLPOINTER)5,0);
+        error.clear();
+        if(!SQL_SUCCEEDED(SQLAllocHandle(SQL_HANDLE_ENV,NULL,&env)))
+            return Diagnostic(SQL_HANDLE_ENV,env,L"Cannot allocate ODBC environment.");
+        if(!SQL_SUCCEEDED(SQLSetEnvAttr(env,SQL_ATTR_ODBC_VERSION,(SQLPOINTER)SQL_OV_ODBC3,0)) ||
+           !SQL_SUCCEEDED(SQLAllocHandle(SQL_HANDLE_DBC,env,&dbc)))
+            return Diagnostic(SQL_HANDLE_ENV,env,L"Cannot initialize ODBC.");
+        if(!SQL_SUCCEEDED(SQLSetConnectAttr(dbc,SQL_LOGIN_TIMEOUT,(SQLPOINTER)5,0)))
+            return Diagnostic(SQL_HANDLE_DBC,dbc,L"Cannot set login timeout.");
         connected=SQL_SUCCEEDED(SQLDriverConnectA(dbc,NULL,(SQLCHAR*)connection,SQL_NTS,NULL,0,NULL,SQL_DRIVER_NOPROMPT));
-        if(!connected || !SQL_SUCCEEDED(SQLAllocHandle(SQL_HANDLE_STMT,dbc,&stmt))) return false;
-        return SQL_SUCCEEDED(SQLSetStmtAttr(stmt,SQL_ATTR_QUERY_TIMEOUT,(SQLPOINTER)5,0));
+        if(!connected || !SQL_SUCCEEDED(SQLAllocHandle(SQL_HANDLE_STMT,dbc,&stmt)))
+            return Diagnostic(SQL_HANDLE_DBC,dbc,L"Cannot connect or allocate SQL statement.");
+        if(!SQL_SUCCEEDED(SQLSetStmtAttr(stmt,SQL_ATTR_QUERY_TIMEOUT,(SQLPOINTER)5,0)))
+            return StatementError(L"Cannot set query timeout.");
+        return true;
     }
 #ifdef SR_CONFIG_TEST
     bool Fixture(const char* sql)

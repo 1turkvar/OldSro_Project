@@ -296,20 +296,22 @@ def _copy_if_newer(src, dst):
     shutil.copy2(src, dst)
 
 
-def sync_binout(out_dir):
+def sync_binout(out_dir, cert_only=False):
     src_bin = os.path.join(ROOT, out_dir, 'bin')
     if not os.path.isdir(src_bin):
+        return
+    if all(os.path.isfile(os.path.join(src_bin, name)) for name in CERT_CPP_BINS):
+        dst_cert = os.path.join(ROOT, 'BinOut', 'Cert_Bin')
+        os.makedirs(dst_cert, exist_ok=True)
+        for name in CERT_CPP_BINS + ('CertificationServer.pdb',):
+            _copy_if_newer(os.path.join(src_bin, name), os.path.join(dst_cert, name))
+    if cert_only:
         return
     for folder, names in (('Server_Bin', SERVER_BINS), ('Client_Bin', CLIENT_BINS), ('SMC_Bin', SMC_BINS)):
         dst_dir = os.path.join(ROOT, 'BinOut', folder)
         os.makedirs(dst_dir, exist_ok=True)
         for name in names:
             _copy_if_newer(os.path.join(src_bin, name), os.path.join(dst_dir, name))
-    if all(os.path.isfile(os.path.join(src_bin, name)) for name in CERT_CPP_BINS):
-        dst_cert = os.path.join(ROOT, 'BinOut', 'Server_Bin', 'CertificationCpp')
-        os.makedirs(dst_cert, exist_ok=True)
-        for name in CERT_CPP_BINS + ('CertificationServer.pdb',):
-            _copy_if_newer(os.path.join(src_bin, name), os.path.join(dst_cert, name))
     src_plugins = os.path.join(src_bin, 'SMPlugins')
     if os.path.isdir(src_plugins):
         dst_plugins = os.path.join(ROOT, 'BinOut', 'SMC_Bin', 'SMPlugins')
@@ -342,7 +344,7 @@ def build(args):
     rc = subprocess.call([os.path.join(ROOT, NINJA), '-f', manifest] + (targets or ['all']),
                          cwd=ROOT)
     if rc == 0 and not b.safety:
-        sync_binout(b.out)
+        sync_binout(b.out, cert_only=targets == ['cert'])
     return rc
 
 

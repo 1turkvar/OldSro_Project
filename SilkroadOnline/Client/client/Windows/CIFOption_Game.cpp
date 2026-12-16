@@ -1,4 +1,6 @@
 #include "CIFOption_Game.h"
+#include "CIFTitleWnd.h"
+#include "CUIWindowSwitch.h"
 #include "CIFOption.h"                          // g_CIFOptionRuntimeClass (the parent window)
 #include "CIFGameOptionSlot.h"
 #include "CIFScrollManager.h"
@@ -169,8 +171,19 @@ char CIFOption_Game::OnCreate(int nParam)
     m_ppViewSlots = static_cast<CIFGameOptionSlot**>(::operator new(sizeof(CIFGameOptionSlot*) * VIEW_SLOT_COUNT));
     for ( int i = 0; i < VIEW_SLOT_COUNT; ++i )
     {
+        if(i>=VIEW_SELF_TITLE && !CUIWindowSwitch::Instance().bAchievementTitleSystem)
+        {
+            m_ppViewSlots[i]=NULL;
+            continue;
+        }
         m_ppViewSlots[i] = static_cast<CIFGameOptionSlot*>(CGWnd::CreateWnd(
             this, &g_CIFGameOptionSlotRuntimeClass, &kRowRect, CONTROL_SLOT_FIRST + i, 0));
+        if(!m_ppViewSlots[i]) return 0;
+        if(i>=VIEW_SELF_TITLE)
+        {
+            m_ppViewSlots[i]->SetLabels(LWString(L""),LWString(CIFTitleWnd::VisibilityLabel(i==VIEW_SELF_TITLE)));
+            m_ppViewSlots[i]->SetOptionId(i);
+        }
         m_ppViewSlots[i]->SetPrimaryTextureName(LString(s_szRowFrame), 0, 0);
         m_pViewList->InsertItem(m_ppViewSlots[i], SCROLL_INSERT_APPEND, 0);
     }
@@ -215,6 +228,8 @@ void CIFOption_Game::LoadSettings()
     m_ppViewSlots[VIEW_MONSTER_NAMES]->SetChecked(options.bShowMonsterNames ? 1 : 0);
     m_ppViewSlots[VIEW_NPC_NAMES]->SetChecked(options.bShowNpcNames ? 1 : 0);
     m_ppViewSlots[VIEW_GUILD_NAMES]->SetChecked(options.bShowGuildNames ? 1 : 0);
+    for(int i=VIEW_SELF_TITLE;i<=VIEW_OTHER_TITLE;++i)
+        if(m_ppViewSlots[i]) m_ppViewSlots[i]->SetChecked(CIFTitleWnd::IsTitleVisible(i==VIEW_SELF_TITLE));
     m_ppViewSlots[VIEW_BEGINNER_MARK]->SetChecked(g_pLocalPlayer && g_pLocalPlayer->HasNameFlag());
     m_ppViewSlots[VIEW_BEGINNER_MARK]->SetOptionEnabled(SGameOptions::CanEnableBeginnerMark());
     m_ppViewSlots[VIEW_SIEGE_ICONS]->SetChecked(options.bShowSiegeIcons ? 1 : 0);
@@ -247,6 +262,9 @@ void CIFOption_Game::ApplySettings()
     options.bShowMonsterNames = m_ppViewSlots[VIEW_MONSTER_NAMES]->IsChecked();
     options.bShowNpcNames     = m_ppViewSlots[VIEW_NPC_NAMES]->IsChecked();
     options.bShowGuildNames   = m_ppViewSlots[VIEW_GUILD_NAMES]->IsChecked();
+    if(m_ppViewSlots[VIEW_SELF_TITLE] && m_ppViewSlots[VIEW_OTHER_TITLE])
+        CIFTitleWnd::ApplyVisibility(m_ppViewSlots[VIEW_SELF_TITLE]->IsChecked()!=0,
+                                     m_ppViewSlots[VIEW_OTHER_TITLE]->IsChecked()!=0);
     options.abOption00[0] = m_ppGameSlots[GAME_GUIDE]->IsChecked();
     options.abOption00[1] = m_ppGameSlots[GAME_PARTY_INVITE]->IsChecked();
     options.abOption00[2] = m_ppGameSlots[GAME_EXCHANGE_REQUEST]->IsChecked();
@@ -276,6 +294,8 @@ void CIFOption_Game::ApplySettings()
 // 0x6F05E0
 void CIFOption_Game::ResetDefaults()
 {
+    for(int i=VIEW_SELF_TITLE;i<=VIEW_OTHER_TITLE;++i)
+        if(m_ppViewSlots[i]) m_ppViewSlots[i]->SetChecked(1);
     for ( int i = VIEW_OWN_NAME; i <= VIEW_GUILD_NAMES; ++i )
         m_ppViewSlots[i]->SetChecked(1);
     const BYTE bBeginner = SGameOptions::CanEnableBeginnerMark();

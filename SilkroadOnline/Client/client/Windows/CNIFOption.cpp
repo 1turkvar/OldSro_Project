@@ -1,4 +1,6 @@
 #include "CNIFOption.h"
+#include "CIFTitleWnd.h"
+#include "CUIWindowSwitch.h"
 #include "CIFCOSManager.h"
 #include "CIFAction.h"
 #include "ClientResolution.h"                   // ApplyClientResolution (0x835510)
@@ -196,8 +198,11 @@ CNIFOption::CNIFOption()   // : CNIFMainFrame() (0x4799C0), then the members in 
 }
 
 // 0x5FB120: the members in reverse order, then ~CNIFMainFrame (0x479A30).
+// The first five entries are borrowed from m_aViewOption. Keep the original object layout.
+enum { SELF_TITLE_ROW=5, OTHER_TITLE_ROW=6 };
 CNIFOption::~CNIFOption()
 {
+    for(size_t i=SELF_TITLE_ROW;i<m_vecViewOptions.size();++i) delete m_vecViewOptions[i];
 }
 
 // 0x5FE2C0
@@ -1088,6 +1093,18 @@ void CNIFOption::InitializeGameOptions()
     // Category 195: the names.
     for ( int i = 0; i <= 4; ++i )
         m_vecViewOptions.push_back(&m_aViewOption[i]);
+    if(CUIWindowSwitch::Instance().bAchievementTitleSystem)
+    {
+        for(int i=SELF_TITLE_ROW;i<=OTHER_TITLE_ROW;++i)
+        {
+            SGameOptionEntry* entry=new SGameOptionEntry;
+            if(!entry) break;
+            entry->dwOptionId=16+i-SELF_TITLE_ROW;
+            entry->strName=CIFTitleWnd::VisibilityLabel(i==SELF_TITLE_ROW);
+            entry->bChecked=CIFTitleWnd::IsTitleVisible(i==SELF_TITLE_ROW);
+            m_vecViewOptions.push_back(entry);
+        }
+    }
     // Category 196: camera, intro, cautions.
     m_vecSystemOptions.push_back(&m_aGameOption[GAME_CAMERA_METHOD1]);
     m_vecSystemOptions.push_back(&m_aGameOption[GAME_CAMERA_METHOD2]);
@@ -1126,6 +1143,8 @@ void CNIFOption::LoadGameSettings()
     m_aViewOption[2].bChecked = options.bShowMonsterNames;
     m_aViewOption[3].bChecked = options.bShowNpcNames;
     m_aViewOption[4].bChecked = options.bShowGuildNames;
+    for(size_t i=SELF_TITLE_ROW;i<m_vecViewOptions.size();++i)
+        m_vecViewOptions[i]->bChecked=CIFTitleWnd::IsTitleVisible(i==SELF_TITLE_ROW);
     m_aViewOption[VIEW_BEGINNER_MARK].bChecked = g_pLocalPlayer && g_pLocalPlayer->HasNameFlag();
     m_aViewOption[VIEW_BEGINNER_MARK].bEnabled = SGameOptions::CanEnableBeginnerMark();
     m_aViewOption[6].bChecked = options.bShowSiegeIcons;
@@ -1161,6 +1180,9 @@ void CNIFOption::ApplyGameSettings()
     options.bShowMonsterNames = m_aViewOption[2].bChecked;
     options.bShowNpcNames = m_aViewOption[3].bChecked;
     options.bShowGuildNames = m_aViewOption[4].bChecked;
+    if(m_vecViewOptions.size()>OTHER_TITLE_ROW)
+        CIFTitleWnd::ApplyVisibility(m_vecViewOptions[SELF_TITLE_ROW]->bChecked!=0,
+                                     m_vecViewOptions[OTHER_TITLE_ROW]->bChecked!=0);
     options.abOption00[0] = m_aGameOption[0].bChecked;
     options.abOption00[1] = m_aGameOption[1].bChecked;
     options.abOption00[2] = m_aGameOption[2].bChecked;
@@ -1190,6 +1212,7 @@ void CNIFOption::ApplyGameSettings()
 // 0x5FCE10
 void CNIFOption::ResetGameOptions()
 {
+    for(size_t i=SELF_TITLE_ROW;i<m_vecViewOptions.size();++i) m_vecViewOptions[i]->bChecked=1;
     for ( int i = 0; i <= 4; ++i )
         m_aViewOption[i].bChecked = 1;
     const BYTE bBeginner = SGameOptions::CanEnableBeginnerMark();

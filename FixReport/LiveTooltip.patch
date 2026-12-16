@@ -1,0 +1,386 @@
+diff --git a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp
+--- a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp
++++ b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp
+@@ -1,4 +1,5 @@
+ #include "../../../../../SilkroadOnline/Server/ServerCommon/LevelProfileFile.h"
++#include "../../../../../SilkroadOnline/Server/ServerCommon/LiveTooltipFile.h"
+ #include "Tools/ServiceManager/Framework/ISMPlugin.h"
+ #include <commctrl.h>
+ #include "ConfigStore.h"
+@@ -17,6 +18,8 @@
+     int first,limit;
+     bool loaded;
+     bool levels;
++    LiveTooltip::Profile tooltip;
++    bool TooltipMode() const { return SendDlgItemMessageA(window,IDC_SOURCE,CB_GETCURSEL,0,0)==3; }
+     LevelLimits::Profile saved,draft,active;
+     std::string directory;
+     bool LevelAllowed() const { return Allowed() && settings->bySecurityGroup==1; }
+@@ -288,6 +291,15 @@
+     void Select()
+     {
+         int i=Selected();
++        if(TooltipMode())
++        {
++            Text(IDC_CURRENT,i<0?"":(tooltip.old?"1":"0"));
++            Text(IDC_NEW,"");
++            EnableWindow(GetDlgItem(window,IDC_UPDATE),i>=0);
++            EnableWindow(GetDlgItem(window,IDC_NEW),i>=0);
++            Text(IDC_HELP_TEXT,"OldTooltip: 0 = new layout, 1 = legacy layout. Publish live to connected players and new logins.");
++            return;
++        }
+         if(levels && i>=0)
+         {
+             SetDlgItemInt(window,IDC_CURRENT,draft.value[i],FALSE);
+@@ -315,16 +327,31 @@
+         ShowWindow(GetDlgItem(window,IDC_LIMIT_PUBLISH),levels?SW_SHOW:SW_HIDE);
+         EnableWindow(GetDlgItem(window,IDC_LIMIT_SAVE),FALSE);
+         EnableWindow(GetDlgItem(window,IDC_LIMIT_PUBLISH),FALSE);
+-        Text(IDC_UPDATE,levels?"Stage":"Update");
++        Text(IDC_UPDATE,TooltipMode()?"Publish live":levels?"Stage":"Update");
+         ListView_DeleteAllItems(Rows());
+         data=Snapshot();
+         Select();
+-        Text(IDC_STATUS,"Choose a local source and press Query. Changes require a server restart.");
++        Text(IDC_STATUS,TooltipMode()?"Group 1 only. Query before publishing. Requires matching client and GameServer.":"Choose a local source and press Query. Changes require a server restart.");
+     }
+     bool Query()
+     {
+         Clear();
+         if(!Allowed()){Text(IDC_STATUS,"Permission denied.");return false;}
++        if(TooltipMode())
++        {
++            if(!LevelAllowed()){Text(IDC_STATUS,"Group 1 only.");return false;}
++            if(!LiveTooltip::Read(directory,tooltip)){Text(IDC_STATUS,"Cannot read or validate OldTooltip.dat.");return false;}
++            first=0;limit=1;
++            LVITEMA row={0};
++            row.mask=LVIF_TEXT;
++            row.pszText="OldTooltip";
++            ListView_InsertItem(Rows(),&row);
++            ListView_SetItemText(Rows(),0,1,tooltip.old?"1":"0");
++            ListView_SetItemText(Rows(),0,2,"0 = new item tooltip, 1 = legacy item tooltip");
++            loaded=true;
++            Text(IDC_STATUS,tooltip.revision?"Server_Bin / OldTooltip.dat | Published value. Client delivery is not acknowledged.":"No profile. Client default is 1 (legacy).");
++            return true;
++        }
+         if(levels) return QueryLevels();
+         const bool sql=SendDlgItemMessageA(window,IDC_SOURCE,CB_GETCURSEL,0,0)==0;
+         first=sql?0:SQL_COUNT;
+@@ -363,6 +390,24 @@
+         if(index<0 || !Allowed()) return;
+         char text[32];
+         GetDlgItemTextA(window,IDC_NEW,text,sizeof(text));
++        if(TooltipMode())
++        {
++            if(!LevelAllowed()) {Text(IDC_STATUS,"Group 1 only.");return;}
++            if(strcmp(text,"0") && strcmp(text,"1")) {Text(IDC_STATUS,"Enter 0 or 1.");return;}
++            DWORD value=text[0]-'0';
++            if(value==tooltip.old && tooltip.revision){Text(IDC_STATUS,"Value is unchanged.");return;}
++            const LiveTooltip::Profile expected=tooltip;
++            if(MessageBoxA(window,value?"Publish legacy tooltips to all players?":"Publish new tooltips to all players?",
++                "OldTooltip",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES) return;
++            if(!LevelAllowed() || !TooltipMode() || Selected()!=index ||
++               !LiveTooltip::Publish(directory,expected,value))
++            {
++                Text(IDC_STATUS,"Publish failed. Check permission, revision and file access. Query again.");
++                return;
++            }
++            Query();
++            return;
++        }
+         if(levels){Stage(index,text);return;}
+         if(!Valid(data,index,text))
+         {
+@@ -397,6 +442,7 @@
+         SendDlgItemMessageA(window,IDC_SOURCE,CB_ADDSTRING,0,(LPARAM)"Local shard - Trade (SQL)");
+         SendDlgItemMessageA(window,IDC_SOURCE,CB_ADDSTRING,0,(LPARAM)"Local GameServer - Rates (file)");
+         SendDlgItemMessageA(window,IDC_SOURCE,CB_ADDSTRING,0,(LPARAM)"Level & Mastery Limits");
++        SendDlgItemMessageA(window,IDC_SOURCE,CB_ADDSTRING,0,(LPARAM)"UI Window Switches (live)");
+         SendDlgItemMessageA(window,IDC_SOURCE,CB_SETCURSEL,0,0);
+         SendDlgItemMessageA(window,IDC_NEW,EM_SETLIMITTEXT,11,0);
+         ListView_SetExtendedListViewStyle(Rows(),LVS_EX_FULLROWSELECT|LVS_EX_GRIDLINES);
+diff --git a/SilkroadOnline/Client/client/Network/CNetProcessIn.cpp b/SilkroadOnline/Client/client/Network/CNetProcessIn.cpp
+--- a/SilkroadOnline/Client/client/Network/CNetProcessIn.cpp
++++ b/SilkroadOnline/Client/client/Network/CNetProcessIn.cpp
+@@ -1,4 +1,8 @@
+ #include "CNetProcessIn.h"
++#include "SilkroadOnline/LiveTooltip.h"
++#include "CUIWindowSwitch.h"
++#include "CIFSlotWithHelp.h"
++#include "CIFHelperBubbleWindow.h"
+ #include "SilkroadOnline/ItemLinkCommon.h"
+ #include "MsgStreamBuffer.h"
+ #include "CGame.h"                      // BeginNetRequest / SendNetMessage
+@@ -34,6 +38,7 @@
+         { 0x3055, &CNetProcessIn::OnResetClient },
+         { 0xB005, &CNetProcessIn::OnLogoutCountdown },
+         { 0xB006, &CNetProcessIn::OnActionCancelAck },  // 0x86DBD0
++        { LiveTooltip::MessageId, &CNetProcessIn::OnLiveTooltip },
+         { 0x300A, &CNetProcessIn::OnLeaveGame },
+         { 0x3405, &CNetProcessIn::OnGmPunishment },
+         { 0x34B5, &CNetProcessIn::OnResetClientRequest },
+@@ -256,7 +261,7 @@
+         { 0xB05E, &CNetProcessIn::OnFortressAnswer },
+         { 0x3078, &CNetProcessIn::OnItemRemainTime },
+     };
+-    C_ASSERT(sizeof(kPacketHandlers) / sizeof(kPacketHandlers[0]) == 229);
++    C_ASSERT(sizeof(kPacketHandlers) / sizeof(kPacketHandlers[0]) == 230);
+ }
+ 
+ // 0x871800
+@@ -331,9 +336,25 @@
+ {
+ }
+ 
++void CNetProcessIn::OnLiveTooltip(CMsgStreamBuffer* msg)
++{
++    if(msg->m_nWritten - msg->m_nRead != 2) { msg->SkipRemaining(); return; }
++    BYTE version=0,value=0;
++    *msg >> version >> value;
++    if(!LiveTooltip::Apply(version,value,CUIWindowSwitch::Instance().bOldTooltip)) return;
++    if(!g_pCGInterface || !g_pCGInterface->m_pHelperBubble) return;
++    CIFHelperBubbleWindow* bubble=g_pCGInterface->m_pHelperBubble;
++    CGWnd* hover=CGWnd::GetHoverWindow();
++    if(!hover || bubble->m_pTargetWnd!=hover || !bubble->IsVisible() ||
++       !hover->IsKindOf(&g_CIFSlotWithHelpRuntimeClass) || !g_pCGInterface->GetWindow103()) return;
++    CIFSlotWithHelp* slot=static_cast<CIFSlotWithHelp*>(hover);
++    if(slot->IsVisible() && !slot->m_bRelatedTooltipShown) slot->ShowTooltip();
++}
++
+ // 0x86D550
+ void CNetProcessIn::OnLeaveGame(CMsgStreamBuffer* /*pMsg*/)
+ {
++    CUIWindowSwitch::Instance().bOldTooltip=LiveTooltip::DefaultOld!=0;
+     g_pCGInterface->LeaveGame();
+ }
+ 
+diff --git a/SilkroadOnline/Client/client/Network/CNetProcessIn.h b/SilkroadOnline/Client/client/Network/CNetProcessIn.h
+--- a/SilkroadOnline/Client/client/Network/CNetProcessIn.h
++++ b/SilkroadOnline/Client/client/Network/CNetProcessIn.h
+@@ -74,6 +74,7 @@
+     void OnRollBookAck(CMsgStreamBuffer* msg);
+     void OnItemChestResponse(CMsgStreamBuffer* pMsg);
+     // 0x86D550 [0x300A]: leave the game (CGInterface::LeaveGame).
++    void OnLiveTooltip(CMsgStreamBuffer* pMsg);
+     void OnLeaveGame(CMsgStreamBuffer* pMsg);
+     // 0x86DAB0 [0x3055]: the client is reset to the region of the message: interaction and interface
+     // windows closed, the loading screen of the region, the object lists and the chunk stream emptied.
+diff --git a/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.cpp b/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.cpp
+--- a/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.cpp
++++ b/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.cpp
+@@ -1,4 +1,5 @@
+ #include "CUIWindowSwitch.h"
++#include "SilkroadOnline/LiveTooltip.h"
+ #include "SilkroadOnline/OldCapeOptions.h"
+ #include "SilkroadOnline/ItemLinkCommon.h"
+ #include "SilkroadOnline/TitleAchievementCommon.h"
+@@ -16,7 +17,7 @@
+       bDisableTargetMenu(true),
+       bOldCombatLog(true),
+       bOldExchange(true),
+-      bOldTooltip(true),
++      bOldTooltip(LiveTooltip::DefaultOld!=0),
+       bOldSkillName(true),
+       bOldTarget(true),
+       bOldCape(OldCapeOptions::Enabled),
+diff --git a/SilkroadOnline/LiveTooltip.h b/SilkroadOnline/LiveTooltip.h
+new file mode 100644
+--- /dev/null
++++ b/SilkroadOnline/LiveTooltip.h
+@@ -0,0 +1,11 @@
++#pragma once
++namespace LiveTooltip
++{
++    enum { MessageId=0x36E9, Version=1, DefaultOld=1 };
++    inline bool Apply(unsigned int version,unsigned int value,bool& old)
++    {
++        if(version!=Version || value>1 || old==(value!=0)) return false;
++        old=value!=0;
++        return true;
++    }
++}
+diff --git a/SilkroadOnline/Server/ServerCommon/LiveTooltipFile.h b/SilkroadOnline/Server/ServerCommon/LiveTooltipFile.h
+new file mode 100644
+--- /dev/null
++++ b/SilkroadOnline/Server/ServerCommon/LiveTooltipFile.h
+@@ -0,0 +1,56 @@
++#pragma once
++#include "../../LiveTooltip.h"
++#include "LevelProfileFile.h"
++namespace LiveTooltip
++{
++    struct Profile
++    {
++        DWORD revision,old;
++        Profile():revision(0),old(DefaultOld){}
++    };
++    inline bool Read(const std::string& dir,Profile& out)
++    {
++        if(dir.empty()) return false;
++        HANDLE file=CreateFileA((dir+"OldTooltip.dat").c_str(),GENERIC_READ,
++            FILE_SHARE_READ|FILE_SHARE_DELETE,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
++        if(file==INVALID_HANDLE_VALUE)
++        {
++            if(GetLastError()!=ERROR_FILE_NOT_FOUND) return false;
++            out=Profile();
++            return true;
++        }
++        DWORD image[5]={0},bytes=0;
++        BOOL ok=ReadFile(file,image,sizeof(image),&bytes,NULL);
++        CloseHandle(file);
++        if(!ok || bytes!=16 || image[0]!=0x3150544F || !image[1] || image[2]>1 ||
++           image[3]!=~(image[0]^image[1]^image[2])) return false;
++        out.revision=image[1];
++        out.old=image[2];
++        return true;
++    }
++    inline bool Publish(const std::string& dir,const Profile& expected,DWORD value)
++    {
++        if(dir.empty() || value>1 || expected.revision==MAXDWORD) return false;
++        const std::string path=dir+"OldTooltip.dat";
++        HANDLE lock=CreateFileA((path+".lock").c_str(),GENERIC_WRITE,0,NULL,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
++        if(lock==INVALID_HANDLE_VALUE) return false;
++        Profile current;
++        bool ok=false;
++        if(Read(dir,current) && current.revision==expected.revision && current.old==expected.old)
++        {
++            const std::string tmp=path+".tmp";
++            HANDLE file=CreateFileA(tmp.c_str(),GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
++            if(file!=INVALID_HANDLE_VALUE)
++            {
++                DWORD image[]={0x3150544F,expected.revision+1,value,0},bytes=0;
++                image[3]=~(image[0]^image[1]^image[2]);
++                ok=WriteFile(file,image,sizeof(image),&bytes,NULL) && bytes==sizeof(image) && FlushFileBuffers(file);
++                CloseHandle(file);
++                ok=ok && MoveFileExA(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
++                if(!ok) DeleteFileA(tmp.c_str());
++            }
++        }
++        CloseHandle(lock);
++        return ok;
++    }
++}
+diff --git a/SilkroadOnline/Server/SR_GameServer/Game.cpp b/SilkroadOnline/Server/SR_GameServer/Game.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/Game.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/Game.cpp
+@@ -1,4 +1,5 @@
+ #include "SR_GameServer/ConsignmentMgr.h"
++#include "../ServerCommon/LiveTooltipFile.h"
+ #include "SR_GameServer/TitleAchievementManager.h"
+ #include "SR_GameServer/Game.h"
+ #include "SR_GameServer/GlobalItemLink.h"
+@@ -3120,6 +3121,34 @@
+     }
+ }
+ 
++namespace
++{
++    LiveTooltip::Profile s_tooltip;
++    bool s_tooltipReady=false;
++
++    bool RefreshTooltipProfile()
++    {
++        static const std::string dir=LevelLimits::Directory();
++        LiveTooltip::Profile next;
++        // A fresh file can restart at revision 1. Only a validated, published image replaces the cache.
++        if(!LiveTooltip::Read(dir,next) || !next.revision) return false;
++        bool changed=!s_tooltip.revision || next.old!=s_tooltip.old;
++        s_tooltip=next;
++        return changed;
++    }
++}
++
++void SendLiveTooltip(CGObjPC* pc)
++{
++    if(!s_tooltipReady) { RefreshTooltipProfile(); s_tooltipReady=true; }
++    if(!pc || !s_tooltip.revision || !pc->GetClientContext()) return;
++    CMsg* msg=pc->AllocMsgForPeer(LiveTooltip::MessageId);
++    if(!msg) return;
++    BYTE payload[]={LiveTooltip::Version,(BYTE)s_tooltip.old};
++    msg->WriteBytes(payload,sizeof(payload));
++    pc->SendMsgToPeer(msg);
++}
++
+ // sub_414140
+ void CGame::OnTimer_1s()
+ {
+@@ -3142,6 +3171,9 @@
+     m_OverlappedJobMgr.Update();
+     Consignment::Tick();
+     Titles::Tick();
++    if(RefreshTooltipProfile())
++        for(GamePCMap::iterator it=m_mapPCByJID.begin();it!=m_mapPCByJID.end();++it)
++            SendLiveTooltip(it->second);
+ }
+ 
+ // 0x414100
+diff --git a/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp b/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/GObjPC.cpp
+@@ -4735,6 +4735,7 @@
+ }
+ 
+ // sub_4E3EB0 (player in ebx): 0x3020 with the game ID and the game time (day, hour, minute).
++extern void SendLiveTooltip(CGObjPC* pc);
+ void CGObjPC::SendEnterWorldData()
+ {
+     CMsg* pMsg = AllocMsgForPeer(0x3020);
+@@ -4744,6 +4745,7 @@
+     pMsg->WriteBytes(&pTime->m_byHour, 1);
+     pMsg->WriteBytes(&pTime->m_byMinute, 1);
+     SendMsgToPeer(pMsg);
++    SendLiveTooltip(this);
+     Titles::Post(this,TitleAchievementCommon::Sync);
+ }
+ 
+diff --git a/tools/tests/LiveTooltip.cpp b/tools/tests/LiveTooltip.cpp
+new file mode 100644
+--- /dev/null
++++ b/tools/tests/LiveTooltip.cpp
+@@ -0,0 +1,46 @@
++#include "../../SilkroadOnline/Server/ServerCommon/LiveTooltipFile.h"
++#include <stdio.h>
++#define CHECK(x) do { if(!(x)) { printf("FAIL line %d\n",__LINE__); return 1; } ++count; } while(0)
++int main()
++{
++    using namespace LiveTooltip;
++    int count=0;
++    char leaf[64];
++    sprintf_s(leaf,sizeof(leaf),"tooltip-test-%lu",GetCurrentProcessId());
++    const std::string folder=LevelLimits::Directory()+leaf;
++    CHECK(CreateDirectoryA(folder.c_str(),NULL));
++    const std::string dir=folder+"\\";
++    const std::string path=dir+"OldTooltip.dat";
++    Profile initial,active;
++    CHECK(Read(dir,initial) && initial.old==1 && !initial.revision);
++    CHECK(!Publish(dir,initial,2));
++    CHECK(Publish(dir,initial,0));
++    CHECK(!Publish(dir,initial,1));
++    CHECK(Read(dir,active) && active.revision==1 && !active.old);
++    bool first=true,second=true,joining=true;
++    CHECK(Apply(Version,active.old,first) && !first);
++    CHECK(Apply(Version,active.old,second) && !second);
++    CHECK(!Apply(Version,0,first) && !first);
++    CHECK(!Apply(2,1,first) && !first);
++    CHECK(!Apply(Version,2,first) && !first);
++    CHECK(Apply(Version,active.old,joining) && !joining);
++    HANDLE busy=CreateFileA((path+".lock").c_str(),GENERIC_WRITE,0,NULL,OPEN_EXISTING,0,NULL);
++    CHECK(busy!=INVALID_HANDLE_VALUE);
++    CHECK(!Publish(dir,active,1));
++    CloseHandle(busy);
++    CHECK(Publish(dir,active,1));
++    CHECK(Read(dir,active) && active.revision==2 && active.old==1);
++    CHECK(Apply(Version,active.old,first) && first);
++    HANDLE f=CreateFileA(path.c_str(),GENERIC_WRITE,0,NULL,OPEN_EXISTING,0,NULL);
++    CHECK(f!=INVALID_HANDLE_VALUE);
++    DWORD bytes=0;
++    CHECK(WriteFile(f,"X",1,&bytes,NULL) && bytes==1);
++    CloseHandle(f);
++    CHECK(!Read(dir,active) && active.old==1 && active.revision==2);
++    CHECK(!Publish(dir,active,0));
++    CHECK(DeleteFileA(path.c_str()));
++    CHECK(DeleteFileA((path+".lock").c_str()));
++    CHECK(RemoveDirectoryA(folder.c_str()));
++    printf("PASS %d checks\n",count);
++    return 0;
++}

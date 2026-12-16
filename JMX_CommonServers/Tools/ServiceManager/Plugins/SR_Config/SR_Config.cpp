@@ -1,4 +1,5 @@
 #include "../../../../../SilkroadOnline/Server/ServerCommon/LevelProfileFile.h"
+#include "../../../../../SilkroadOnline/Server/ServerCommon/LiveTooltipFile.h"
 #include "Tools/ServiceManager/Framework/ISMPlugin.h"
 #include <commctrl.h>
 #include "ConfigStore.h"
@@ -9,6 +10,7 @@ using namespace ConfigStore;
 class CSR_Config : public ISMPlugin
 {
     HWND window;
+    HINSTANCE module;
     ISMServerArchitecture* arch;
     sSMCSetting* settings;
     std::string path;
@@ -16,6 +18,8 @@ class CSR_Config : public ISMPlugin
     int first,limit;
     bool loaded;
     bool levels;
+    LiveTooltip::Profile tooltip;
+    bool TooltipMode() const { return SendDlgItemMessageA(window,IDC_SOURCE,CB_GETCURSEL,0,0)==3; }
     LevelLimits::Profile saved,draft,active;
     std::string directory;
     bool LevelAllowed() const { return Allowed() && settings->bySecurityGroup==1; }
@@ -46,6 +50,97 @@ class CSR_Config : public ISMPlugin
             draft.value[LevelLimits::Association]>draft.value[LevelLimits::Player]?" Association unreachable.":"");
         Text(IDC_STATUS,status);
     }
+    void SqlFailure(HWND owner,const wchar_t* step,const Database& db)
+    {
+        std::wstring text(step);
+        text+=L"\r\n";
+        text+=db.Error();
+        MessageBoxW(owner,text.c_str(),L"Level & Mastery Limits - SQL error",MB_OK|MB_ICONERROR);
+    }
+    struct ListContext
+    {
+        CSR_Config* plugin;
+        Database* db;
+        int cap,revision,total,page;
+    };
+    static bool LoadPage(HWND h,ListContext& ctx)
+    {
+        if(!ctx.plugin->LevelAllowed()) return false;
+        HWND list=GetDlgItem(h,IDC_BLOCKERS);
+        ListView_DeleteAllItems(list);
+        BlockerPage page;
+        if(!ctx.db->Blockers(ctx.revision,ctx.cap,ctx.page,page))
+        {
+            ctx.plugin->SqlFailure(h,L"Blocking character lookup failed. Save stopped.",*ctx.db);
+            return false;
+        }
+        if(!ctx.plugin->LevelAllowed()) return false;
+        for(int i=0;i<page.count;++i)
+        {
+            const LevelBlocker& row=page.rows[i];
+            wchar_t numbers[4][24];
+            swprintf_s(numbers[0],24,L"%d",row.id);
+            swprintf_s(numbers[1],24,L"%d",row.current);
+            swprintf_s(numbers[2],24,L"%d",row.maximum);
+            swprintf_s(numbers[3],24,L"%d",row.deleted);
+            const wchar_t* cells[]={numbers[0],row.name,numbers[1],numbers[2],numbers[3],row.Reason(ctx.cap)};
+            for(int j=0;j<6;++j)
+            {
+                LVITEMW item={0};
+                item.mask=LVIF_TEXT;
+                item.iItem=i;
+                item.iSubItem=j;
+                item.pszText=const_cast<wchar_t*>(cells[j]);
+                if(j==0) SendMessageW(list,LVM_INSERTITEMW,0,(LPARAM)&item);
+                else SendMessageW(list,LVM_SETITEMTEXTW,i,(LPARAM)&item);
+            }
+        }
+        char info[280];
+        sprintf_s(info,sizeof(info),
+            "Blocked: PlayerLevelCap %d | Preview count %d | Page %d | Rows %d\r\n"
+            "CurLevel or MaxLevel exceeds the cap (rule 51005). No changes saved. Recheck after review.",
+            ctx.cap,ctx.total,ctx.page+1,page.count);
+        SetDlgItemTextA(h,IDC_BLOCK_INFO,info);
+        EnableWindow(GetDlgItem(h,IDC_PREV_PAGE),ctx.page>0);
+        EnableWindow(GetDlgItem(h,IDC_NEXT_PAGE),page.more);
+        return true;
+    }
+    static INT_PTR CALLBACK BlockerDialog(HWND h,UINT m,WPARAM w,LPARAM l)
+    {
+        ListContext* ctx=(ListContext*)GetWindowLongPtrA(h,DWLP_USER);
+        if(m==WM_INITDIALOG)
+        {
+            ctx=(ListContext*)l;
+            SetWindowLongPtrA(h,DWLP_USER,(LONG_PTR)ctx);
+            HWND list=GetDlgItem(h,IDC_BLOCKERS);
+            ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_GRIDLINES);
+            const char* columns[]={"CharID","CharName16","CurLevel","MaxLevel","Deleted","Above cap"};
+            const int widths[]={88,200,85,85,75,185};
+            for(int j=0;j<6;++j)
+            {
+                LVCOLUMNA col={0};
+                col.mask=LVCF_TEXT|LVCF_WIDTH;
+                col.pszText=const_cast<char*>(columns[j]);
+                col.cx=widths[j];
+                ListView_InsertColumn(list,j,&col);
+            }
+            if(!LoadPage(h,*ctx)) EndDialog(h,IDCANCEL);
+            return TRUE;
+        }
+        if(m==WM_CLOSE || (m==WM_COMMAND && LOWORD(w)==IDCANCEL))
+        {
+            EndDialog(h,IDCANCEL);
+            return TRUE;
+        }
+        if(m==WM_COMMAND && ctx && HIWORD(w)==BN_CLICKED &&
+           (LOWORD(w)==IDC_PREV_PAGE || LOWORD(w)==IDC_NEXT_PAGE))
+        {
+            ctx->page+=LOWORD(w)==IDC_NEXT_PAGE?1:-1;
+            if(!LoadPage(h,*ctx)) EndDialog(h,IDCANCEL);
+            return TRUE;
+        }
+        return FALSE;
+    }
     bool QueryLevels()
     {
         Database db;
@@ -56,7 +151,11 @@ class CSR_Config : public ISMPlugin
             return false;
         }
         const bool editable=db.Open() && db.Levels(0,saved,impact);
-        if(!editable) saved=active;
+        if(!editable)
+        {
+            saved=active;
+            SqlFailure(window,L"Query failed. Published values are read-only.",db);
+        }
         draft=saved;
         first=0;
         limit=LevelLimits::Count;
@@ -118,7 +217,19 @@ class CSR_Config : public ISMPlugin
         LevelLimits::Profile proposal=draft;
         if(!db.Open() || !db.Levels(1,proposal,counts))
         {
-            Text(IDC_STATUS,"Preview failed. Check SQL data, permissions and revision. Query again.");
+            Text(IDC_STATUS,"Preview failed. No changes saved.");
+            SqlFailure(window,L"Preview failed.",db);
+            return;
+        }
+        if(counts[0]>0)
+        {
+            char status[160];
+            sprintf_s(status,sizeof(status),"Blocked: %d character(s) above level %d. No changes saved.",
+                counts[0],proposal.value[LevelLimits::Player]);
+            Text(IDC_STATUS,status);
+            ListContext ctx={this,&db,proposal.value[LevelLimits::Player],proposal.revision,counts[0],0};
+            if(DialogBoxParamW(module,MAKEINTRESOURCEW(IDD_BLOCKERS),window,BlockerDialog,(LPARAM)&ctx)==-1)
+                MessageBoxA(window,status,"Cannot open blocking character list",MB_ICONERROR);
             return;
         }
         char prompt[2304];
@@ -146,12 +257,21 @@ class CSR_Config : public ISMPlugin
             return;
         }
         int verified[6];
-        if(!db.Levels(publish?3:2,proposal,verified) ||
-           memcmp(proposal.value,draft.value,sizeof(draft.value))!=0 ||
-           (publish && (proposal.Digest()!=draft.Digest() || memcmp(counts,verified,sizeof(counts))!=0 ||
-            !LevelLimits::Publish(directory,proposal))))
+        if(!db.Levels(publish?3:2,proposal,verified))
         {
-            Text(IDC_STATUS,"Not confirmed. Check revision, references, characters above cap and file access. Query again.");
+            Text(IDC_STATUS,"SQL operation not confirmed. Query before retrying.");
+            SqlFailure(window,publish?L"Publish validation failed.":L"Save all failed.",db);
+            return;
+        }
+        if(memcmp(proposal.value,draft.value,sizeof(draft.value))!=0 ||
+           (publish && (proposal.Digest()!=draft.Digest() || memcmp(counts,verified,sizeof(counts))!=0)))
+        {
+            Text(IDC_STATUS,"Profile or preview changed. Query again.");
+            return;
+        }
+        if(publish && !LevelLimits::Publish(directory,proposal))
+        {
+            Text(IDC_STATUS,"LevelLimits.dat write or verification failed. Check Server_Bin.");
             return;
         }
         if(Query() && publish)
@@ -171,6 +291,15 @@ class CSR_Config : public ISMPlugin
     void Select()
     {
         int i=Selected();
+        if(TooltipMode())
+        {
+            Text(IDC_CURRENT,i<0?"":(tooltip.old?"1":"0"));
+            Text(IDC_NEW,"");
+            EnableWindow(GetDlgItem(window,IDC_UPDATE),i>=0);
+            EnableWindow(GetDlgItem(window,IDC_NEW),i>=0);
+            Text(IDC_HELP_TEXT,"OldTooltip: 0 = new layout, 1 = legacy layout. Publish live to connected players and new logins.");
+            return;
+        }
         if(levels && i>=0)
         {
             SetDlgItemInt(window,IDC_CURRENT,draft.value[i],FALSE);
@@ -198,16 +327,31 @@ class CSR_Config : public ISMPlugin
         ShowWindow(GetDlgItem(window,IDC_LIMIT_PUBLISH),levels?SW_SHOW:SW_HIDE);
         EnableWindow(GetDlgItem(window,IDC_LIMIT_SAVE),FALSE);
         EnableWindow(GetDlgItem(window,IDC_LIMIT_PUBLISH),FALSE);
-        Text(IDC_UPDATE,levels?"Stage":"Update");
+        Text(IDC_UPDATE,TooltipMode()?"Publish live":levels?"Stage":"Update");
         ListView_DeleteAllItems(Rows());
         data=Snapshot();
         Select();
-        Text(IDC_STATUS,"Choose a local source and press Query. Changes require a server restart.");
+        Text(IDC_STATUS,TooltipMode()?"Group 1 only. Query before publishing. Requires matching client and GameServer.":"Choose a local source and press Query. Changes require a server restart.");
     }
     bool Query()
     {
         Clear();
         if(!Allowed()){Text(IDC_STATUS,"Permission denied.");return false;}
+        if(TooltipMode())
+        {
+            if(!LevelAllowed()){Text(IDC_STATUS,"Group 1 only.");return false;}
+            if(!LiveTooltip::Read(directory,tooltip)){Text(IDC_STATUS,"Cannot read or validate OldTooltip.dat.");return false;}
+            first=0;limit=1;
+            LVITEMA row={0};
+            row.mask=LVIF_TEXT;
+            row.pszText="OldTooltip";
+            ListView_InsertItem(Rows(),&row);
+            ListView_SetItemText(Rows(),0,1,tooltip.old?"1":"0");
+            ListView_SetItemText(Rows(),0,2,"0 = new item tooltip, 1 = legacy item tooltip");
+            loaded=true;
+            Text(IDC_STATUS,tooltip.revision?"Server_Bin / OldTooltip.dat | Published value. Client delivery is not acknowledged.":"No profile. Client default is 1 (legacy).");
+            return true;
+        }
         if(levels) return QueryLevels();
         const bool sql=SendDlgItemMessageA(window,IDC_SOURCE,CB_GETCURSEL,0,0)==0;
         first=sql?0:SQL_COUNT;
@@ -246,6 +390,24 @@ class CSR_Config : public ISMPlugin
         if(index<0 || !Allowed()) return;
         char text[32];
         GetDlgItemTextA(window,IDC_NEW,text,sizeof(text));
+        if(TooltipMode())
+        {
+            if(!LevelAllowed()) {Text(IDC_STATUS,"Group 1 only.");return;}
+            if(strcmp(text,"0") && strcmp(text,"1")) {Text(IDC_STATUS,"Enter 0 or 1.");return;}
+            DWORD value=text[0]-'0';
+            if(value==tooltip.old && tooltip.revision){Text(IDC_STATUS,"Value is unchanged.");return;}
+            const LiveTooltip::Profile expected=tooltip;
+            if(MessageBoxA(window,value?"Publish legacy tooltips to all players?":"Publish new tooltips to all players?",
+                "OldTooltip",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES) return;
+            if(!LevelAllowed() || !TooltipMode() || Selected()!=index ||
+               !LiveTooltip::Publish(directory,expected,value))
+            {
+                Text(IDC_STATUS,"Publish failed. Check permission, revision and file access. Query again.");
+                return;
+            }
+            Query();
+            return;
+        }
         if(levels){Stage(index,text);return;}
         if(!Valid(data,index,text))
         {
@@ -280,6 +442,7 @@ class CSR_Config : public ISMPlugin
         SendDlgItemMessageA(window,IDC_SOURCE,CB_ADDSTRING,0,(LPARAM)"Local shard - Trade (SQL)");
         SendDlgItemMessageA(window,IDC_SOURCE,CB_ADDSTRING,0,(LPARAM)"Local GameServer - Rates (file)");
         SendDlgItemMessageA(window,IDC_SOURCE,CB_ADDSTRING,0,(LPARAM)"Level & Mastery Limits");
+        SendDlgItemMessageA(window,IDC_SOURCE,CB_ADDSTRING,0,(LPARAM)"UI Window Switches (live)");
         SendDlgItemMessageA(window,IDC_SOURCE,CB_SETCURSEL,0,0);
         SendDlgItemMessageA(window,IDC_NEW,EM_SETLIMITTEXT,11,0);
         ListView_SetExtendedListViewStyle(Rows(),LVS_EX_FULLROWSELECT|LVS_EX_GRIDLINES);
@@ -333,6 +496,7 @@ public:
     {
         if(window || !info || info->dwReserved || !info->pszName || !info->hPlugin ||
            !info->hParent || !info->pArch || !info->pSetting) return false;
+        module=info->hPlugin;
         arch=info->pArch;
         settings=info->pSetting;
         if(!Allowed()) return false;

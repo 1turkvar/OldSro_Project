@@ -40,6 +40,7 @@ IF OBJECT_ID('dbo._LevelLimits','P') IS NULL EXEC('CREATE PROCEDURE dbo._LevelLi
 COMMIT;
 GO
 -- 0 read latest, 1 preview, 2 append approved proposal, 3 validate saved snapshot for publication.
+-- 4 read one page of characters blocking a proposed cap. No extra table grants.
 ALTER PROCEDURE dbo._LevelLimits @Mode int, @Expected int=0,
     @Player int=NULL,
     @Mastery int=NULL,
@@ -62,19 +63,37 @@ ALTER PROCEDURE dbo._LevelLimits @Mode int, @Expected int=0,
     @Free int=NULL,
     @Arena int=NULL,
     @Flag int=NULL,
-    @Association int=NULL
+    @Association int=NULL,
+    @Page int=0
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
     SET LOCK_TIMEOUT 4000;
-    IF @Mode IS NULL OR @Mode NOT BETWEEN 0 AND 3 OR @Expected IS NULL
+    IF @Mode IS NULL OR @Mode NOT BETWEEN 0 AND 4 OR @Expected IS NULL
         THROW 51001, 'Invalid action', 1;
     BEGIN TRANSACTION;
     DECLARE @rev int, @same int=0;
     SELECT @rev=MAX(Revision) FROM dbo._LevelLimitsHistory WITH(UPDLOCK,HOLDLOCK) WHERE Shard=DB_NAME();
     IF @rev IS NULL OR (@Mode<>0 AND @rev<>@Expected)
         THROW 51002, 'Stale profile. Query again.', 1;
+    IF @Mode=4
+    BEGIN
+        IF @Player IS NULL OR @Player NOT BETWEEN 1 AND 120 OR @Page IS NULL OR @Page NOT BETWEEN 0 AND 42949672
+            THROW 51003, 'Invalid level cap or page', 1;
+        DECLARE @offset bigint=CONVERT(bigint,@Page)*50;
+        ;WITH Blockers AS
+        (
+            SELECT CharID, CharName16, CurLevel, MaxLevel, Deleted,
+                   ROW_NUMBER() OVER(ORDER BY CharID) AS rn
+            FROM dbo._Char
+            WHERE CurLevel>@Player OR MaxLevel>@Player
+        )
+        SELECT CharID, CharName16, CurLevel, MaxLevel, Deleted
+        FROM Blockers WHERE rn>@offset AND rn<=@offset+51 ORDER BY rn;
+        COMMIT;
+        RETURN;
+    END;
     IF @Mode IN (0,3)
         SELECT @Player=[Player],
                @Mastery=[Mastery],

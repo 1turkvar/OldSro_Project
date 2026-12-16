@@ -22,7 +22,7 @@ try {
 CREATE TABLE _RefLevel(Lvl int, Exp_C bigint, Exp_M int);
 DECLARE @i int=1;
 WHILE @i<=120 BEGIN INSERT _RefLevel VALUES(@i,4000000000+@i,@i); SET @i+=1; END
-CREATE TABLE _Char(CurLevel int, MaxLevel int);
+CREATE TABLE _Char(CharID int PRIMARY KEY,CharName16 varchar(64) NOT NULL,CurLevel tinyint,MaxLevel tinyint,Deleted tinyint);
 CREATE TABLE _CharSkillMastery([Level] int);
 CREATE TABLE _CharCOS(Lvl int);
 CREATE TABLE _CharTrijob([Level] int);
@@ -34,12 +34,17 @@ INSERT _RefSkill VALUES(1,1,0,2,0,105);
     foreach($pass in 1,2){
         foreach($batch in ($setup -split '(?m)^GO\s*$')){ if($batch.Trim()){Invoke-LevelSql $batch} }
     }
+    Invoke-LevelSql "INSERT _Char VALUES (1,'CurrentOnly',100,10,0),(2,'Historical',50,100,1),(3,'Both',61,70,0),(4,'AtCap',60,60,0);
+        DECLARE @id int=5; WHILE @id<=52 BEGIN INSERT _Char VALUES(@id,REPLICATE('x',64),61,61,0); SET @id+=1; END"
     & .\build\LevelLimits.exe $db
     if($LASTEXITCODE){throw 'VC8 / ODBC tests failed'}
+    if((Invoke-LevelSql "select count(*) from _Char where CharID=1 and CurLevel=100 and MaxLevel=10") -ne 1){throw 'Character changed'}
+    if((Invoke-LevelSql 'select count(*) from _Char') -ne 52){throw 'Unexpected character count'}
+    Invoke-LevelSql 'delete _Char'
     $values='110,110,100,100,330,240,2,7,5,5,20,20,40,60,20,10,10,20,10,20,20,105'
     Assert-LevelFailure "exec _LevelLimits 2,0,$values" 'Stale profile'
     Assert-LevelFailure "exec _LevelLimits 2,1,110" 'Invalid level profile'
-    Invoke-LevelSql 'insert _Char values(111,111)'
+    Invoke-LevelSql 'insert _Char values(1,''Above'',111,111,0)'
     Assert-LevelFailure "exec _LevelLimits 2,1,$values" 'Review characters'
     Invoke-LevelSql 'delete _Char; update _RefLevel set Exp_C=0 where Lvl=4'
     Assert-LevelFailure "exec _LevelLimits 2,1,$values" 'invalid level reference'
@@ -54,10 +59,13 @@ INSERT _RefSkill VALUES(1,1,0,2,0,105);
         Invoke-LevelSql "EXECUTE AS USER='NoLevelAccess'"
         Assert-LevelFailure 'exec dbo._LevelLimits 0' '229|denied|reddedildi'
     } finally { Invoke-LevelSql 'REVERT' }
+    Invoke-LevelSql "INSERT _Char VALUES(7,'ReadOnly',100,10,0)"
     Invoke-LevelSql 'GRANT EXECUTE ON dbo._LevelLimits TO NoLevelAccess'
     try {
         Invoke-LevelSql "EXECUTE AS USER='NoLevelAccess'"
         if((Invoke-LevelSql 'exec dbo._LevelLimits 0') -ne 2){throw 'EXECUTE access failed'}
+        if((Invoke-LevelSql 'exec dbo._LevelLimits @Mode=4,@Expected=2,@Player=60') -ne 7){throw 'Blocker read failed'}
+        Assert-LevelFailure 'select * from dbo._Char' '229|denied|reddedildi'
         Assert-LevelFailure 'update dbo._LevelLimitsHistory set [Player]=100 where Revision=2' '229|denied|reddedildi'
     } finally { Invoke-LevelSql 'REVERT' }
     $second=[System.Data.SqlClient.SqlConnection]::new($conn.ConnectionString)

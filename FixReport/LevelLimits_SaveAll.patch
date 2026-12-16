@@ -1,0 +1,508 @@
+diff --git a/FixReport/LevelLimits.sql b/FixReport/LevelLimits.sql
+index d3e5a83..5bc6ccf 100644
+--- a/FixReport/LevelLimits.sql
++++ b/FixReport/LevelLimits.sql
+@@ -40,6 +40,7 @@ IF OBJECT_ID('dbo._LevelLimits','P') IS NULL EXEC('CREATE PROCEDURE dbo._LevelLi
+ COMMIT;
+ GO
+ -- 0 read latest, 1 preview, 2 append approved proposal, 3 validate saved snapshot for publication.
++-- 4 read one page of characters blocking a proposed cap. No extra table grants.
+ ALTER PROCEDURE dbo._LevelLimits @Mode int, @Expected int=0,
+     @Player int=NULL,
+     @Mastery int=NULL,
+@@ -62,19 +63,37 @@ ALTER PROCEDURE dbo._LevelLimits @Mode int, @Expected int=0,
+     @Free int=NULL,
+     @Arena int=NULL,
+     @Flag int=NULL,
+-    @Association int=NULL
++    @Association int=NULL,
++    @Page int=0
+ AS
+ BEGIN
+     SET NOCOUNT ON;
+     SET XACT_ABORT ON;
+     SET LOCK_TIMEOUT 4000;
+-    IF @Mode IS NULL OR @Mode NOT BETWEEN 0 AND 3 OR @Expected IS NULL
++    IF @Mode IS NULL OR @Mode NOT BETWEEN 0 AND 4 OR @Expected IS NULL
+         THROW 51001, 'Invalid action', 1;
+     BEGIN TRANSACTION;
+     DECLARE @rev int, @same int=0;
+     SELECT @rev=MAX(Revision) FROM dbo._LevelLimitsHistory WITH(UPDLOCK,HOLDLOCK) WHERE Shard=DB_NAME();
+     IF @rev IS NULL OR (@Mode<>0 AND @rev<>@Expected)
+         THROW 51002, 'Stale profile. Query again.', 1;
++    IF @Mode=4
++    BEGIN
++        IF @Player IS NULL OR @Player NOT BETWEEN 1 AND 120 OR @Page IS NULL OR @Page NOT BETWEEN 0 AND 42949672
++            THROW 51003, 'Invalid level cap or page', 1;
++        DECLARE @offset bigint=CONVERT(bigint,@Page)*50;
++        ;WITH Blockers AS
++        (
++            SELECT CharID, CharName16, CurLevel, MaxLevel, Deleted,
++                   ROW_NUMBER() OVER(ORDER BY CharID) AS rn
++            FROM dbo._Char
++            WHERE CurLevel>@Player OR MaxLevel>@Player
++        )
++        SELECT CharID, CharName16, CurLevel, MaxLevel, Deleted
++        FROM Blockers WHERE rn>@offset AND rn<=@offset+51 ORDER BY rn;
++        COMMIT;
++        RETURN;
++    END;
+     IF @Mode IN (0,3)
+         SELECT @Player=[Player],
+                @Mastery=[Mastery],
+diff --git a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/ConfigStore.h b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/ConfigStore.h
+index 4b82852..cb5044d 100644
+--- a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/ConfigStore.h
++++ b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/ConfigStore.h
+@@ -152,12 +152,67 @@ static bool SaveFile(const char* path,const Snapshot& data,int index,const std::
+     return false;
+ }
+ 
++struct LevelBlocker
++{
++    int id, current, maximum, deleted;
++    wchar_t name[65];
++    const wchar_t* Reason(int cap) const
++    {
++        if(current>cap && maximum>cap) return L"CurLevel + MaxLevel";
++        return current>cap ? L"CurLevel" : L"MaxLevel";
++    }
++};
++
++struct BlockerPage
++{
++    enum { Size=50 };
++    LevelBlocker rows[Size];
++    int count;
++    bool more;
++    BlockerPage():count(0),more(false){}
++};
++
+ class Database
+ {
+     SQLHENV env;
+     SQLHDBC dbc;
+     SQLHSTMT stmt;
+     bool connected,transaction;
++    std::wstring error;
++    bool Diagnostic(SQLSMALLINT type,SQLHANDLE handle,const wchar_t* fallback)
++    {
++        error=fallback;
++        if(handle) for(SQLSMALLINT i=1;i<=8;++i)
++        {
++            SQLWCHAR state[6]={0},message[2048]={0};
++            SQLINTEGER code=0;
++            SQLSMALLINT length=0;
++            if(!SQL_SUCCEEDED(SQLGetDiagRecW(type,handle,i,state,&code,message,2048,&length))) break;
++            wchar_t prefix[80];
++            swprintf_s(prefix,80,L"\r\n\r\nSQLSTATE %s | SQL %ld\r\n",state,(long)code);
++            error+=prefix;
++            error+=message;
++        }
++        return false;
++    }
++    bool StatementError(const wchar_t* fallback)
++    {
++        bool result=Diagnostic(SQL_HANDLE_STMT,stmt,fallback);
++        if(stmt) SQLFreeStmt(stmt,SQL_CLOSE);
++        return result;
++    }
++    bool ReadInt(int column,int& value)
++    {
++        SQLLEN bytes=0;
++        return SQLGetData(stmt,(SQLUSMALLINT)column,SQL_C_SLONG,&value,sizeof(value),&bytes)==SQL_SUCCESS &&
++               bytes==sizeof(value);
++    }
++    bool Finish()
++    {
++        if(SQLMoreResults(stmt)!=SQL_NO_DATA) return StatementError(L"Unexpected SQL result or late error.");
++        SQLFreeStmt(stmt,SQL_CLOSE);
++        return true;
++    }
+     Database(const Database&);
+     Database& operator=(const Database&);
+ public:
+@@ -170,31 +225,58 @@ public:
+         if(dbc) SQLFreeHandle(SQL_HANDLE_DBC,dbc);
+         if(env) SQLFreeHandle(SQL_HANDLE_ENV,env);
+     }
++    const wchar_t* Error() const {return error.c_str();}
++    bool Blockers(int revision,int cap,int page,BlockerPage& out)
++    {
++        out.count=0;
++        out.more=false;
++        error.clear();
++        if(!stmt || revision<0 || cap<1 || cap>120 || page<0 || page>42949672)
++            return StatementError(L"Invalid blocker request.");
++        char sql[160];
++        sprintf_s(sql,sizeof(sql),"EXEC dbo._LevelLimits @Mode=4,@Expected=%d,@Player=%d,@Page=%d",
++            revision,cap,page);
++        if(!SQL_SUCCEEDED(SQLExecDirectA(stmt,(SQLCHAR*)sql,SQL_NTS)))
++            return StatementError(L"Cannot query blocking characters.");
++        SQLRETURN rc;
++        while((rc=SQLFetch(stmt))!=SQL_NO_DATA)
++        {
++            if(rc!=SQL_SUCCESS) return StatementError(L"Cannot fetch blocking characters.");
++            if(out.count==BlockerPage::Size){out.more=true; continue;}
++            LevelBlocker& row=out.rows[out.count];
++            SQLLEN bytes=0;
++            if(!ReadInt(1,row.id) ||
++               SQLGetData(stmt,2,SQL_C_WCHAR,row.name,sizeof(row.name),&bytes)!=SQL_SUCCESS ||
++               bytes<0 || bytes>=(SQLLEN)sizeof(row.name) ||
++               !ReadInt(3,row.current) || !ReadInt(4,row.maximum) || !ReadInt(5,row.deleted))
++                return StatementError(L"Invalid character result.");
++            ++out.count;
++        }
++        return Finish();
++    }
+     bool Levels(int mode,LevelLimits::Profile& profile,int* impact)
+     {
+-        if(mode<0 || mode>3 || !stmt || !profile.Valid()) return false;
++        error.clear();
++        if(mode<0 || mode>3 || !stmt || !profile.Valid()) return StatementError(L"Invalid profile request.");
+         // Only typed integers are emitted. The procedure validates every field again.
+         char sql[768];
+         int used=sprintf_s(sql,sizeof(sql),"EXEC dbo._LevelLimits %d,%d",mode,profile.revision);
+         if(mode==1 || mode==2)
+             for(int i=0;i<LevelLimits::Count;++i)
+                 used+=sprintf_s(sql+used,sizeof(sql)-used,",%d",profile.value[i]);
+-        if(!SQL_SUCCEEDED(SQLExecDirectA(stmt,(SQLCHAR*)sql,SQL_NTS)) || SQLFetch(stmt)!=SQL_SUCCESS)
+-            return false;
++        if(!SQL_SUCCEEDED(SQLExecDirectA(stmt,(SQLCHAR*)sql,SQL_NTS)))
++            return StatementError(L"Profile procedure failed.");
++        if(SQLFetch(stmt)!=SQL_SUCCESS) return StatementError(L"Profile row missing or unreadable.");
+         int result[2+LevelLimits::Count+6];
+         for(int i=0;i<2+LevelLimits::Count+6;++i)
+-        {
+-            SQLLEN bytes=0;
+-            if(SQLGetData(stmt,(SQLUSMALLINT)(i+1),SQL_C_SLONG,&result[i],sizeof(int),&bytes)!=SQL_SUCCESS ||
+-                bytes!=sizeof(int)) return false;
+-        }
+-        if(SQLFetch(stmt)!=SQL_NO_DATA) return false;
+-        SQLFreeStmt(stmt,SQL_CLOSE);
++            if(!ReadInt(i+1,result[i])) return StatementError(L"Invalid profile column.");
++        if(SQLFetch(stmt)!=SQL_NO_DATA) return StatementError(L"Expected one profile row.");
++        if(!Finish()) return false;
+         LevelLimits::Profile read;
+         read.revision=result[0];
+         read.reference=result[1];
+         for(int i=0;i<LevelLimits::Count;++i) read.value[i]=result[i+2];
+-        if(!read.Valid() || read.reference<0) return false;
++        if(!read.Valid() || read.reference<0) return StatementError(L"Invalid profile returned by SQL.");
+         for(int i=0;i<6;++i) impact[i]=result[i+2+LevelLimits::Count];
+         profile=read;
+         return true;
+@@ -206,13 +288,20 @@ public:
+ #else
+         const char* connection="DRIVER={ODBC Driver 17 for SQL Server};SERVER=.;DATABASE=SRO_VT_SHARD;Trusted_Connection=Yes;";
+ #endif
+-        if(!SQL_SUCCEEDED(SQLAllocHandle(SQL_HANDLE_ENV,NULL,&env)) ||
+-           !SQL_SUCCEEDED(SQLSetEnvAttr(env,SQL_ATTR_ODBC_VERSION,(SQLPOINTER)SQL_OV_ODBC3,0)) ||
+-           !SQL_SUCCEEDED(SQLAllocHandle(SQL_HANDLE_DBC,env,&dbc))) return false;
+-        SQLSetConnectAttr(dbc,SQL_LOGIN_TIMEOUT,(SQLPOINTER)5,0);
++        error.clear();
++        if(!SQL_SUCCEEDED(SQLAllocHandle(SQL_HANDLE_ENV,NULL,&env)))
++            return Diagnostic(SQL_HANDLE_ENV,env,L"Cannot allocate ODBC environment.");
++        if(!SQL_SUCCEEDED(SQLSetEnvAttr(env,SQL_ATTR_ODBC_VERSION,(SQLPOINTER)SQL_OV_ODBC3,0)) ||
++           !SQL_SUCCEEDED(SQLAllocHandle(SQL_HANDLE_DBC,env,&dbc)))
++            return Diagnostic(SQL_HANDLE_ENV,env,L"Cannot initialize ODBC.");
++        if(!SQL_SUCCEEDED(SQLSetConnectAttr(dbc,SQL_LOGIN_TIMEOUT,(SQLPOINTER)5,0)))
++            return Diagnostic(SQL_HANDLE_DBC,dbc,L"Cannot set login timeout.");
+         connected=SQL_SUCCEEDED(SQLDriverConnectA(dbc,NULL,(SQLCHAR*)connection,SQL_NTS,NULL,0,NULL,SQL_DRIVER_NOPROMPT));
+-        if(!connected || !SQL_SUCCEEDED(SQLAllocHandle(SQL_HANDLE_STMT,dbc,&stmt))) return false;
+-        return SQL_SUCCEEDED(SQLSetStmtAttr(stmt,SQL_ATTR_QUERY_TIMEOUT,(SQLPOINTER)5,0));
++        if(!connected || !SQL_SUCCEEDED(SQLAllocHandle(SQL_HANDLE_STMT,dbc,&stmt)))
++            return Diagnostic(SQL_HANDLE_DBC,dbc,L"Cannot connect or allocate SQL statement.");
++        if(!SQL_SUCCEEDED(SQLSetStmtAttr(stmt,SQL_ATTR_QUERY_TIMEOUT,(SQLPOINTER)5,0)))
++            return StatementError(L"Cannot set query timeout.");
++        return true;
+     }
+ #ifdef SR_CONFIG_TEST
+     bool Fixture(const char* sql)
+diff --git a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp
+index abb8480..591d52a 100644
+--- a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp
++++ b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp
+@@ -9,6 +9,7 @@ using namespace ConfigStore;
+ class CSR_Config : public ISMPlugin
+ {
+     HWND window;
++    HINSTANCE module;
+     ISMServerArchitecture* arch;
+     sSMCSetting* settings;
+     std::string path;
+@@ -46,6 +47,97 @@ class CSR_Config : public ISMPlugin
+             draft.value[LevelLimits::Association]>draft.value[LevelLimits::Player]?" Association unreachable.":"");
+         Text(IDC_STATUS,status);
+     }
++    void SqlFailure(HWND owner,const wchar_t* step,const Database& db)
++    {
++        std::wstring text(step);
++        text+=L"\r\n";
++        text+=db.Error();
++        MessageBoxW(owner,text.c_str(),L"Level & Mastery Limits - SQL error",MB_OK|MB_ICONERROR);
++    }
++    struct ListContext
++    {
++        CSR_Config* plugin;
++        Database* db;
++        int cap,revision,total,page;
++    };
++    static bool LoadPage(HWND h,ListContext& ctx)
++    {
++        if(!ctx.plugin->LevelAllowed()) return false;
++        HWND list=GetDlgItem(h,IDC_BLOCKERS);
++        ListView_DeleteAllItems(list);
++        BlockerPage page;
++        if(!ctx.db->Blockers(ctx.revision,ctx.cap,ctx.page,page))
++        {
++            ctx.plugin->SqlFailure(h,L"Blocking character lookup failed. Save stopped.",*ctx.db);
++            return false;
++        }
++        if(!ctx.plugin->LevelAllowed()) return false;
++        for(int i=0;i<page.count;++i)
++        {
++            const LevelBlocker& row=page.rows[i];
++            wchar_t numbers[4][24];
++            swprintf_s(numbers[0],24,L"%d",row.id);
++            swprintf_s(numbers[1],24,L"%d",row.current);
++            swprintf_s(numbers[2],24,L"%d",row.maximum);
++            swprintf_s(numbers[3],24,L"%d",row.deleted);
++            const wchar_t* cells[]={numbers[0],row.name,numbers[1],numbers[2],numbers[3],row.Reason(ctx.cap)};
++            for(int j=0;j<6;++j)
++            {
++                LVITEMW item={0};
++                item.mask=LVIF_TEXT;
++                item.iItem=i;
++                item.iSubItem=j;
++                item.pszText=const_cast<wchar_t*>(cells[j]);
++                if(j==0) SendMessageW(list,LVM_INSERTITEMW,0,(LPARAM)&item);
++                else SendMessageW(list,LVM_SETITEMTEXTW,i,(LPARAM)&item);
++            }
++        }
++        char info[280];
++        sprintf_s(info,sizeof(info),
++            "Blocked: PlayerLevelCap %d | Preview count %d | Page %d | Rows %d\r\n"
++            "CurLevel or MaxLevel exceeds the cap (rule 51005). No changes saved. Recheck after review.",
++            ctx.cap,ctx.total,ctx.page+1,page.count);
++        SetDlgItemTextA(h,IDC_BLOCK_INFO,info);
++        EnableWindow(GetDlgItem(h,IDC_PREV_PAGE),ctx.page>0);
++        EnableWindow(GetDlgItem(h,IDC_NEXT_PAGE),page.more);
++        return true;
++    }
++    static INT_PTR CALLBACK BlockerDialog(HWND h,UINT m,WPARAM w,LPARAM l)
++    {
++        ListContext* ctx=(ListContext*)GetWindowLongPtrA(h,DWLP_USER);
++        if(m==WM_INITDIALOG)
++        {
++            ctx=(ListContext*)l;
++            SetWindowLongPtrA(h,DWLP_USER,(LONG_PTR)ctx);
++            HWND list=GetDlgItem(h,IDC_BLOCKERS);
++            ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_GRIDLINES);
++            const char* columns[]={"CharID","CharName16","CurLevel","MaxLevel","Deleted","Above cap"};
++            const int widths[]={88,200,85,85,75,185};
++            for(int j=0;j<6;++j)
++            {
++                LVCOLUMNA col={0};
++                col.mask=LVCF_TEXT|LVCF_WIDTH;
++                col.pszText=const_cast<char*>(columns[j]);
++                col.cx=widths[j];
++                ListView_InsertColumn(list,j,&col);
++            }
++            if(!LoadPage(h,*ctx)) EndDialog(h,IDCANCEL);
++            return TRUE;
++        }
++        if(m==WM_CLOSE || (m==WM_COMMAND && LOWORD(w)==IDCANCEL))
++        {
++            EndDialog(h,IDCANCEL);
++            return TRUE;
++        }
++        if(m==WM_COMMAND && ctx && HIWORD(w)==BN_CLICKED &&
++           (LOWORD(w)==IDC_PREV_PAGE || LOWORD(w)==IDC_NEXT_PAGE))
++        {
++            ctx->page+=LOWORD(w)==IDC_NEXT_PAGE?1:-1;
++            if(!LoadPage(h,*ctx)) EndDialog(h,IDCANCEL);
++            return TRUE;
++        }
++        return FALSE;
++    }
+     bool QueryLevels()
+     {
+         Database db;
+@@ -56,7 +148,11 @@ class CSR_Config : public ISMPlugin
+             return false;
+         }
+         const bool editable=db.Open() && db.Levels(0,saved,impact);
+-        if(!editable) saved=active;
++        if(!editable)
++        {
++            saved=active;
++            SqlFailure(window,L"Query failed. Published values are read-only.",db);
++        }
+         draft=saved;
+         first=0;
+         limit=LevelLimits::Count;
+@@ -118,7 +214,19 @@ class CSR_Config : public ISMPlugin
+         LevelLimits::Profile proposal=draft;
+         if(!db.Open() || !db.Levels(1,proposal,counts))
+         {
+-            Text(IDC_STATUS,"Preview failed. Check SQL data, permissions and revision. Query again.");
++            Text(IDC_STATUS,"Preview failed. No changes saved.");
++            SqlFailure(window,L"Preview failed.",db);
++            return;
++        }
++        if(counts[0]>0)
++        {
++            char status[160];
++            sprintf_s(status,sizeof(status),"Blocked: %d character(s) above level %d. No changes saved.",
++                counts[0],proposal.value[LevelLimits::Player]);
++            Text(IDC_STATUS,status);
++            ListContext ctx={this,&db,proposal.value[LevelLimits::Player],proposal.revision,counts[0],0};
++            if(DialogBoxParamW(module,MAKEINTRESOURCEW(IDD_BLOCKERS),window,BlockerDialog,(LPARAM)&ctx)==-1)
++                MessageBoxA(window,status,"Cannot open blocking character list",MB_ICONERROR);
+             return;
+         }
+         char prompt[2304];
+@@ -146,12 +254,21 @@ class CSR_Config : public ISMPlugin
+             return;
+         }
+         int verified[6];
+-        if(!db.Levels(publish?3:2,proposal,verified) ||
+-           memcmp(proposal.value,draft.value,sizeof(draft.value))!=0 ||
+-           (publish && (proposal.Digest()!=draft.Digest() || memcmp(counts,verified,sizeof(counts))!=0 ||
+-            !LevelLimits::Publish(directory,proposal))))
++        if(!db.Levels(publish?3:2,proposal,verified))
++        {
++            Text(IDC_STATUS,"SQL operation not confirmed. Query before retrying.");
++            SqlFailure(window,publish?L"Publish validation failed.":L"Save all failed.",db);
++            return;
++        }
++        if(memcmp(proposal.value,draft.value,sizeof(draft.value))!=0 ||
++           (publish && (proposal.Digest()!=draft.Digest() || memcmp(counts,verified,sizeof(counts))!=0)))
++        {
++            Text(IDC_STATUS,"Profile or preview changed. Query again.");
++            return;
++        }
++        if(publish && !LevelLimits::Publish(directory,proposal))
+         {
+-            Text(IDC_STATUS,"Not confirmed. Check revision, references, characters above cap and file access. Query again.");
++            Text(IDC_STATUS,"LevelLimits.dat write or verification failed. Check Server_Bin.");
+             return;
+         }
+         if(Query() && publish)
+@@ -333,6 +450,7 @@ public:
+     {
+         if(window || !info || info->dwReserved || !info->pszName || !info->hPlugin ||
+            !info->hParent || !info->pArch || !info->pSetting) return false;
++        module=info->hPlugin;
+         arch=info->pArch;
+         settings=info->pSetting;
+         if(!Allowed()) return false;
+diff --git a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.rc b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.rc
+index 7205f13..7b2165a 100644
+--- a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.rc
++++ b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.rc
+@@ -21,3 +21,15 @@ BEGIN
+     LTEXT "", IDC_HELP_TEXT, 8, 205, 451, 24
+     LTEXT "", IDC_STATUS, 8, 234, 451, 30
+ END
++
++IDD_BLOCKERS DIALOGEX 0, 0, 546, 291
++STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
++CAPTION "Level & Mastery Limits - Blocking characters"
++FONT 9, "Tahoma"
++BEGIN
++    LTEXT "", IDC_BLOCK_INFO, 8, 8, 530, 26, SS_NOPREFIX
++    CONTROL "", IDC_BLOCKERS, "SysListView32", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | 0x000D, 8, 36, 530, 220
++    PUSHBUTTON "Previous", IDC_PREV_PAGE, 8, 265, 63, 17
++    PUSHBUTTON "Next", IDC_NEXT_PAGE, 77, 265, 63, 17
++    DEFPUSHBUTTON "Close", IDCANCEL, 475, 265, 63, 17
++END
+diff --git a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/resource.h b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/resource.h
+index 1cf9e32..44f2f23 100644
+--- a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/resource.h
++++ b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/resource.h
+@@ -10,3 +10,8 @@
+ #define IDC_HELP_TEXT 1009
+ #define IDC_LIMIT_SAVE 1010
+ #define IDC_LIMIT_PUBLISH 1011
++#define IDD_BLOCKERS 102
++#define IDC_BLOCKERS 1012
++#define IDC_BLOCK_INFO 1013
++#define IDC_PREV_PAGE 1014
++#define IDC_NEXT_PAGE 1015
+diff --git a/tools/tests/LevelLimits.cpp b/tools/tests/LevelLimits.cpp
+index 4834589..6449f1a 100644
+--- a/tools/tests/LevelLimits.cpp
++++ b/tools/tests/LevelLimits.cpp
+@@ -71,6 +71,24 @@ int main(int argc,char** argv)
+         int impact[6];
+         Profile row;
+         assert(db.Levels(0,row,impact) && !row.Custom() && row.revision==0);
++        Profile low=row;
++        low.value[Player]=low.value[Mastery]=low.value[Skill]=low.value[Pet]=60;
++        assert(db.Levels(1,low,impact) && impact[0]==51);
++        ConfigStore::BlockerPage page;
++        assert(db.Blockers(0,60,0,page) && page.count==50 && page.more);
++        assert(page.rows[0].id==1 && !wcscmp(page.rows[0].name,L"CurrentOnly"));
++        assert(page.rows[0].current==100 && page.rows[0].maximum==10 && page.rows[0].deleted==0);
++        assert(!wcscmp(page.rows[0].Reason(60),L"CurLevel"));
++        assert(!wcscmp(page.rows[1].Reason(60),L"MaxLevel") && page.rows[1].deleted==1);
++        assert(!wcscmp(page.rows[2].Reason(60),L"CurLevel + MaxLevel"));
++        assert(page.rows[3].id==5 && wcslen(page.rows[3].name)==64 && page.rows[49].id==51);
++        assert(db.Blockers(0,60,1,page) && page.count==1 && !page.more && page.rows[0].id==52);
++        assert(db.Blockers(0,100,0,page) && page.count==0 && !page.more);
++        assert(!db.Blockers(1,60,0,page) && wcsstr(db.Error(),L"51002") && wcsstr(db.Error(),L"Stale profile"));
++        assert(!db.Levels(2,low,impact) && wcsstr(db.Error(),L"SQLSTATE") &&
++               wcsstr(db.Error(),L"51005") && wcsstr(db.Error(),L"Review characters above cap"));
++        assert(db.Levels(0,row,impact) && row.revision==0 && !*db.Error());
++        puts("PASS 60 cap, 51 blockers, two pages, SQLSTATE, stale 51002 and guard 51005");
+         row.value[Player]=row.value[Mastery]=row.value[Skill]=120;
+         assert(db.Levels(1,row,impact) && row.revision==0);
+         int hash=0;
+diff --git a/tools/tests/LevelLimits.ps1 b/tools/tests/LevelLimits.ps1
+index 459e7c3..3aa8189 100644
+--- a/tools/tests/LevelLimits.ps1
++++ b/tools/tests/LevelLimits.ps1
+@@ -22,7 +22,7 @@ try {
+ CREATE TABLE _RefLevel(Lvl int, Exp_C bigint, Exp_M int);
+ DECLARE @i int=1;
+ WHILE @i<=120 BEGIN INSERT _RefLevel VALUES(@i,4000000000+@i,@i); SET @i+=1; END
+-CREATE TABLE _Char(CurLevel int, MaxLevel int);
++CREATE TABLE _Char(CharID int PRIMARY KEY,CharName16 varchar(64) NOT NULL,CurLevel tinyint,MaxLevel tinyint,Deleted tinyint);
+ CREATE TABLE _CharSkillMastery([Level] int);
+ CREATE TABLE _CharCOS(Lvl int);
+ CREATE TABLE _CharTrijob([Level] int);
+@@ -34,12 +34,17 @@ INSERT _RefSkill VALUES(1,1,0,2,0,105);
+     foreach($pass in 1,2){
+         foreach($batch in ($setup -split '(?m)^GO\s*$')){ if($batch.Trim()){Invoke-LevelSql $batch} }
+     }
++    Invoke-LevelSql "INSERT _Char VALUES (1,'CurrentOnly',100,10,0),(2,'Historical',50,100,1),(3,'Both',61,70,0),(4,'AtCap',60,60,0);
++        DECLARE @id int=5; WHILE @id<=52 BEGIN INSERT _Char VALUES(@id,REPLICATE('x',64),61,61,0); SET @id+=1; END"
+     & .\build\LevelLimits.exe $db
+     if($LASTEXITCODE){throw 'VC8 / ODBC tests failed'}
++    if((Invoke-LevelSql "select count(*) from _Char where CharID=1 and CurLevel=100 and MaxLevel=10") -ne 1){throw 'Character changed'}
++    if((Invoke-LevelSql 'select count(*) from _Char') -ne 52){throw 'Unexpected character count'}
++    Invoke-LevelSql 'delete _Char'
+     $values='110,110,100,100,330,240,2,7,5,5,20,20,40,60,20,10,10,20,10,20,20,105'
+     Assert-LevelFailure "exec _LevelLimits 2,0,$values" 'Stale profile'
+     Assert-LevelFailure "exec _LevelLimits 2,1,110" 'Invalid level profile'
+-    Invoke-LevelSql 'insert _Char values(111,111)'
++    Invoke-LevelSql 'insert _Char values(1,''Above'',111,111,0)'
+     Assert-LevelFailure "exec _LevelLimits 2,1,$values" 'Review characters'
+     Invoke-LevelSql 'delete _Char; update _RefLevel set Exp_C=0 where Lvl=4'
+     Assert-LevelFailure "exec _LevelLimits 2,1,$values" 'invalid level reference'
+@@ -54,10 +59,13 @@ INSERT _RefSkill VALUES(1,1,0,2,0,105);
+         Invoke-LevelSql "EXECUTE AS USER='NoLevelAccess'"
+         Assert-LevelFailure 'exec dbo._LevelLimits 0' '229|denied|reddedildi'
+     } finally { Invoke-LevelSql 'REVERT' }
++    Invoke-LevelSql "INSERT _Char VALUES(7,'ReadOnly',100,10,0)"
+     Invoke-LevelSql 'GRANT EXECUTE ON dbo._LevelLimits TO NoLevelAccess'
+     try {
+         Invoke-LevelSql "EXECUTE AS USER='NoLevelAccess'"
+         if((Invoke-LevelSql 'exec dbo._LevelLimits 0') -ne 2){throw 'EXECUTE access failed'}
++        if((Invoke-LevelSql 'exec dbo._LevelLimits @Mode=4,@Expected=2,@Player=60') -ne 7){throw 'Blocker read failed'}
++        Assert-LevelFailure 'select * from dbo._Char' '229|denied|reddedildi'
+         Assert-LevelFailure 'update dbo._LevelLimitsHistory set [Player]=100 where Revision=2' '229|denied|reddedildi'
+     } finally { Invoke-LevelSql 'REVERT' }
+     $second=[System.Data.SqlClient.SqlConnection]::new($conn.ConnectionString)

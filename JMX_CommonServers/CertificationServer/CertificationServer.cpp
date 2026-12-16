@@ -119,7 +119,7 @@ bool CCertificationServer::RequestServerCertification()
         LogPrintf(0x2000000, "CertificationDBConfig required !!!");
         return false;
     }
-    CertStartupLog("RequestServerCertification: CertificationDBConfig='%s'", pszCertDB);
+    CertStartupLog("RequestServerCertification: connecting CertificationDB");
     if (!CDatabase::InitEnvironment(pszCertDB))
     {
         CertStartupLog("RequestServerCertification: ERROR CDatabase::InitEnvironment failed");

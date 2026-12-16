@@ -1,5 +1,6 @@
 #include "NavMesh_new/RegionManagerBody.h"
 #include "CNIFMacroWnd.h"
+#include "CIFTitleWnd.h"
 #include <math.h>
 #include "CGInterface.h"
 #include "CICMonster.h"
@@ -1133,6 +1134,33 @@ namespace
     PetFilter::Settings filterSettings;
     DWORD filterOwner=0;
     wchar_t filterName[MAX_PATH]={0};
+    C_ASSERT(sizeof(HuntProfileV5)==876);
+    C_ASSERT(sizeof(PetFilter::Settings)==40);
+    struct DbSettings
+    {
+        DWORD gid;
+        bool present[SroMacro::EndArea],busy[SroMacro::EndArea];
+        NamedHuntArea area[HUNT_AREA_LIMIT];
+    };
+    DbSettings dbSettings={0};
+    bool SubmitSetting(BYTE key,const void* data,unsigned count,bool seed)
+    {
+        if(!g_pLocalPlayer || dbSettings.gid!=g_pLocalPlayer->m_dwGID ||
+           key>=SroMacro::EndArea || dbSettings.busy[key]) return false;
+        CMsgStreamBuffer msg(SroMacro::Request);
+        msg << BYTE(seed?SroMacro::SeedSetting:SroMacro::StoreSetting) << key;
+        if(count) msg.WriteBytes(data,count);
+        dbSettings.busy[key]=true;
+        SendNetMessage(&msg);
+        return true;
+    }
+    int ReadDbArea(int slot,NamedHuntArea& out)
+    {
+        if(slot<0 || slot>=HUNT_AREA_LIMIT || !g_pLocalPlayer || dbSettings.gid!=g_pLocalPlayer->m_dwGID)
+            return HuntAreaLibrary::DAMAGED;
+        out=dbSettings.area[slot];
+        return out.name[0]?HuntAreaLibrary::VALID:HuntAreaLibrary::EMPTY;
+    }
 
     bool CurrentFilterOwner()
     {
@@ -1161,15 +1189,8 @@ namespace
 
     bool SavePetFilter(const PetFilter::Settings& draft)
     {
-        wchar_t path[MAX_PATH];
-        PetFilter::Settings data=draft;
-        if (!CurrentFilterOwner() || !data.Valid() ||
-            !MacroProfilePath(path,_countof(path),true,L"MacroHunt.ini") ||
-            !WritePrivateProfileStructW(L"Pet Filter v1",filterName,&data,sizeof(data),path))
-            return false;
-        filterSettings=data;
-        PetFilter::Install(filterOwner,data);
-        return true;
+        return CurrentFilterOwner() && draft.Valid() &&
+            SubmitSetting(SroMacro::FilterSettings,&draft,sizeof(draft),false);
     }
 }
 
@@ -2225,6 +2246,12 @@ bool CNIFMacroWnd::SendMacro(BYTE op,BYTE feature,const void* data,unsigned size
     msg << op << feature;
     if (op!=SroMacro::Toggle) msg << BYTE(SroMacro::Version);
     msg.WriteBytes(data,size);
+    if(op==SroMacro::Save && feature==SroMacro::Hunt)
+    {
+        HuntProfileV5 map;
+        EncodePreferences(m_pendingPreferences,&map);
+        msg.WriteBytes(&map,sizeof(map));
+    }
     if (op==SroMacro::Toggle)
         m_requestedState=*static_cast<const BYTE*>(data);
     if (op==SroMacro::Save)
@@ -2244,6 +2271,8 @@ void CNIFMacroWnd::SyncProfile()
         if (m_pending>=0 && GetTickCount()-m_requestTime<5000) return;
         if (m_synced && m_pending<0) return;
     }
+    ZeroMemory(&dbSettings,sizeof(dbSettings));
+    dbSettings.gid=owner;
     m_syncOwner=owner;
     m_pending=-1;
     m_synced=false;
@@ -2336,8 +2365,31 @@ void CNIFMacroWnd::SetServerState(int page,bool active)
 void CNIFMacroWnd::ReceiveMacro(CMsgStreamBuffer* msg)
 {
     CGWnd* wnd=g_pCGInterface ? g_pCGInterface->GetChildById(CNIFMacroWnd::WINDOW_ID) : NULL;
-    if (wnd && wnd->IsKindOf(&g_CNIFMacroWndRuntimeClass))
-        static_cast<CNIFMacroWnd*>(wnd)->ApplyReply(*msg);
+    CNIFMacroWnd* macro=wnd && wnd->IsKindOf(&g_CNIFMacroWndRuntimeClass)?static_cast<CNIFMacroWnd*>(wnd):NULL;
+    if(msg->m_nWritten-msg->m_nRead>=8)
+    {
+        BYTE op,key; WORD status; DWORD gid;
+        *msg >> op >> key;
+        if(op==SroMacro::SeedSetting || op==SroMacro::StoreSetting)
+        {
+            *msg >> status >> gid;
+            if(g_pLocalPlayer && gid==g_pLocalPlayer->m_dwGID)
+            {
+                if(key==SroMacro::Visibility)
+                {
+                    BYTE flags=255;
+                    if(msg->m_nWritten-msg->m_nRead==1) *msg >> flags;
+                    CIFTitleWnd::ReceiveVisibility(gid,status==1,flags);
+                }
+                else if(macro && gid==dbSettings.gid && key>=2 && key<SroMacro::EndArea)
+                    macro->ReceiveSetting(op,key,status==1,*msg);
+            }
+            msg->m_nRead=msg->m_nWritten;
+            return;
+        }
+        msg->m_nRead-=2;
+    }
+    if(macro) macro->ApplyReply(*msg);
     msg->m_nRead=msg->m_nWritten;
 }
 
@@ -2376,12 +2428,8 @@ void CNIFMacroWnd::ApplyReply(CMsgStreamBuffer& msg)
         ApplySection(feature,m_pendingProfile);
         if (feature==Hunt)
         {
-            SetMacroStatus(PAGE_HUNTING,SavePreferences() ?
-                L"Av ayarlar\u0131 kaydedildi. Harita ve hedef bu bilgisayarda saklan\u0131r." :
-                L"Harita ve hedef diske yaz\u0131lamad\u0131. Bu oturumda ge\u00e7erli.",true);
-            return;
+            SetMacroStatus(PAGE_HUNTING,L"Av ayarlari sunucuya kaydedildi.");
         }
-        SetMacroStatus(PAGE_POTION+feature,L"Ayarlar GameServer'a kaydedildi.",true);
     }
     else if (op==Sync && left==1+sizeof(Profile))
     {
@@ -2392,6 +2440,7 @@ void CNIFMacroWnd::ApplyReply(CMsgStreamBuffer& msg)
         m_pending=-1;
         for (int i=Potion;i<=Hunt;++i) ApplySection((BYTE)i,profile);
         m_synced=true;
+        ImportSettings();
         for (int i=Hunt;i>=Potion;--i)
             if (!(active&(1U<<i))) SetServerState(PAGE_POTION+i,false);
         for (int i=Potion;i<=Hunt;++i)
@@ -2953,11 +3002,8 @@ void CNIFMacroWnd::LoadHuntSettings()
     ApplyHuntSettings();
 }
 
-bool CNIFMacroWnd::SavePreferences() const
+void CNIFMacroWnd::EncodePreferences(const HuntPreferences& m_preferences,void* buffer) const
 {
-    wchar_t path[MAX_PATH];
-    if (m_huntOwnerName.empty() || !MacroProfilePath(path,_countof(path),true,L"MacroHunt.ini"))
-        return false;
     const HuntPoint& point=m_preferences.point;
     HuntProfileV5 profile={0};
     profile.pickup=m_preferences.pickup;
@@ -2975,11 +3021,10 @@ bool CNIFMacroWnd::SavePreferences() const
     saved.count=shape.count;
     for (unsigned i=0;i<shape.count;++i)
         saved.corners[i]=MAKELONG(shape.points[i].x,shape.points[i].z);
-    HuntProfileV5 check;
-    return WritePrivateProfileStructW(L"Hunt map v5",m_huntOwnerName.c_str(),&profile,sizeof(profile),path) &&
-        GetPrivateProfileStructW(L"Hunt map v5",m_huntOwnerName.c_str(),&check,sizeof(check),path) &&
-        !memcmp(&profile,&check,sizeof(check));
+    memcpy(buffer,&profile,sizeof(profile));
 }
+
+#include "MacroPreferences.inl"
 
 void CNIFMacroWnd::RefreshAreaList(int selected)
 {
@@ -2990,13 +3035,12 @@ void CNIFMacroWnd::RefreshAreaList(int selected)
     m_areaConfirm=0;
     m_areaCount=0;
     int index=-1;
-    wchar_t path[MAX_PATH];
-    if (!m_huntOwnerName.empty() && MacroProfilePath(path,_countof(path),false,L"MacroHunt.ini"))
+    if (!m_huntOwnerName.empty())
     {
         for (int i=0;i<HUNT_AREA_LIMIT;++i)
         {
             NamedHuntArea area;
-            if (HuntAreaLibrary::Read(path,m_huntOwnerName.c_str(),i,area)!=HuntAreaLibrary::VALID) continue;
+            if (ReadDbArea(i,area)!=HuntAreaLibrary::VALID) continue;
             if (i==selected) index=m_areaCount;
             m_areaSlots[m_areaCount++]=i;
             wchar_t label[64];
@@ -3060,10 +3104,9 @@ void CNIFMacroWnd::OnTrip()
         m_pending>=0 || !m_synced) return;
     const int index=m_areaList->GetSelection();
     CloseHuntLists();
-    wchar_t path[MAX_PATH];
     NamedHuntArea entry;
-    if (index<0 || index>=m_areaCount || !MacroProfilePath(path,_countof(path),false,L"MacroHunt.ini") ||
-        HuntAreaLibrary::Read(path,m_huntOwnerName.c_str(),m_areaSlots[index],entry)!=HuntAreaLibrary::VALID ||
+    if (index<0 || index>=m_areaCount ||
+        ReadDbArea(m_areaSlots[index],entry)!=HuntAreaLibrary::VALID ||
         !entry.Decode(m_tripArea) || m_tripArea.region!=g_pLocalPlayer->m_wRegionId)
     {
         SetMacroStatus(PAGE_HUNTING,L"Listeden bu b\u00f6lgede kay\u0131tl\u0131 bir alan se\u00e7in.");
@@ -3224,13 +3267,7 @@ void CNIFMacroWnd::OnAreaAction()
         SetMacroStatus(PAGE_HUNTING,L"Sunucu yan\u0131t\u0131n\u0131 bekleyin.");
         return;
     }
-    wchar_t path[MAX_PATH];
-    if (!MacroProfilePath(path,_countof(path),id==MAP_STORE,L"MacroHunt.ini"))
-    {
-        SetMacroStatus(PAGE_HUNTING,L"Alan kay\u0131t dosyas\u0131na eri\u015filemedi.");
-        return;
-    }
-    const wchar_t* owner=m_huntOwnerName.c_str();
+    if(!m_synced) return;
     const int previous=m_areaConfirm;
     m_areaConfirm=0;
     const int index=m_areaList->GetSelection();
@@ -3259,7 +3296,7 @@ void CNIFMacroWnd::OnAreaAction()
         for (int i=0;i<HUNT_AREA_LIMIT;++i)
         {
             NamedHuntArea other;
-            const int state=HuntAreaLibrary::Read(path,owner,i,other);
+            const int state=ReadDbArea(i,other);
             if (state==HuntAreaLibrary::EMPTY && slot<0) slot=i;
             if (state==HuntAreaLibrary::VALID && CompareStringW(LOCALE_USER_DEFAULT,NORM_IGNORECASE,
                 entry.name,-1,other.name,-1)==CSTR_EQUAL)
@@ -3278,7 +3315,7 @@ void CNIFMacroWnd::OnAreaAction()
     else
     {
         HuntPolygon shape;
-        if (slot<0 || HuntAreaLibrary::Read(path,owner,slot,entry)!=HuntAreaLibrary::VALID || !entry.Decode(shape))
+        if (slot<0 || ReadDbArea(slot,entry)!=HuntAreaLibrary::VALID || !entry.Decode(shape))
         {
             RefreshAreaList(-1);
             SetMacroStatus(PAGE_HUNTING,L"Listeden ge\u00e7erli bir alan se\u00e7in.");
@@ -3320,16 +3357,10 @@ void CNIFMacroWnd::OnAreaAction()
         SetMacroStatus(PAGE_HUNTING,prompt);
         return;
     }
-    if (!HuntAreaLibrary::Write(path,owner,slot,id==MAP_STORE ? &entry : NULL))
-    {
-        SetMacroStatus(PAGE_HUNTING,L"Alan kayd\u0131 diskte do\u011frulanamad\u0131.");
-        return;
-    }
-    RefreshAreaList(id==MAP_STORE ? slot : -1);
-    m_areaName->SetText(id==MAP_STORE ? entry.name : L"");
-    SetMacroStatus(PAGE_HUNTING,id==MAP_STORE ?
-        L"Listeye kaydedildi. Ava uygulamak i\u00e7in alttaki Kaydet'e bas\u0131n." :
-        L"Kay\u0131t listeden silindi. Haritadaki alan korunuyor.");
+    if(slot<0 || slot>=HUNT_AREA_LIMIT ||
+       !SubmitSetting(BYTE(SroMacro::FirstArea+slot),&entry,id==MAP_STORE?sizeof(entry):0,false))
+        SetMacroStatus(PAGE_HUNTING,L"Alan kaydi bekliyor.");
+    else SetMacroStatus(PAGE_HUNTING,L"Sunucu onayi bekleniyor.");
 }
 
 void CNIFMacroWnd::RefreshMapMode()
@@ -3563,8 +3594,8 @@ void CNIFMacroWnd::OnSavePage()
         if (m_chase && m_chase->GetSelection()>=0) pending.chase=m_chase->GetSelection();
         if (m_filter && m_filter->GetSelection()>=0) pending.filter=m_filter->GetSelection();
         if (m_search && m_search->GetSelection()>=0) pending.search=m_search->GetSelection();
-        if (SendMacro(SroMacro::Save,SroMacro::Hunt,&draft,sizeof(draft)))
-            m_pendingPreferences=pending;
+        if(m_pending<0) m_pendingPreferences=pending;
+        SendMacro(SroMacro::Save,SroMacro::Hunt,&draft,sizeof(draft));
     }
 }
 
