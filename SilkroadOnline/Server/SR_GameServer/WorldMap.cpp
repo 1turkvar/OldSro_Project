@@ -80,22 +80,19 @@ BOOL CWorldMap::Create(WORD wWorldID, WORD wMaxCount)
 
 void CWorldMap::Release()
 {
-    if (m_wWorldID == 1)
+    // Not in the original (fix): every world whose regions CreateRegion loaded releases them at
+    // the navigation data and deletes them (in the binary only world 1 did).
+    for (RegionMap::iterator it = m_mapRegion.begin(); it != m_mapRegion.end(); ++it)
     {
-        for (RegionMap::iterator it = m_mapRegion.begin(); it != m_mapRegion.end(); ++it)
+        CRegion* pRegion = it->second;
+        if (g_pGameWorldMgr->CanReturnTo(m_wWorldID) == 1 && pRegion->IsActive() == 1)
         {
-            CRegion* pRegion = it->second;
-            if (pRegion->IsActive() == 1)
-            {
-                if (!pRegion->m_pRef)
-                    BSAssertFail();
-                g_pRegionManager->ReleaseRegion(*(const WORD*)pRegion->m_pRef, 0);
-            }
-            delete pRegion;
+            if (!pRegion->m_pRef)
+                BSAssertFail();
+            g_pRegionManager->ReleaseRegion(*(const WORD*)pRegion->m_pRef, 0);
         }
+        delete pRegion;
     }
-    // BUG(GS-950): only world 1 deletes its regions; the regions of the other worlds are
-    // dropped from the map without being deleted.
     m_mapRegion.clear();
 }
 

@@ -127,6 +127,16 @@ void CSiegeFortressWindow::ReadSiegeData(ServerFramework::CMassiveMsg* pMassive)
     UserDataReadText(message, owner);
     UserDataRead(message, ratio);
     UserDataRead(message, tax);
+    // The shard manager writes the introduction and its modification permission here.
+    // A fortress without a record has neither field (AQ_SiegeDataSelector::WriteFortressData
+    // sends the warning text below as its owner).
+    std::string introduction;
+    if (owner != "(ERROR: !!!PATCH_WARNING!!!)")
+    {
+        BYTE modification;
+        UserDataReadText(message, introduction);
+        UserDataRead(message, modification);
+    }
     SetItemText(1099, owner.c_str());
     SetItemInt(1114, ratio, true);
     char number[64];
