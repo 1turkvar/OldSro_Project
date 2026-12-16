@@ -1,0 +1,1400 @@
+diff --git a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp
+--- a/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp
++++ b/JMX_CommonServers/Tools/ServiceManager/Plugins/SR_Config/SR_Config.cpp
+@@ -2,6 +2,7 @@
+ #include "../../../../../SilkroadOnline/Server/ServerCommon/LiveTooltipFile.h"
+ #include "Tools/ServiceManager/Framework/ISMPlugin.h"
+ #include <commctrl.h>
++#include "../../../../../SilkroadOnline/OldCapeOptions.h"
+ #include "ConfigStore.h"
+ #include "resource.h"
+ 
+@@ -32,7 +33,7 @@
+         {"SroMacroBot","Next UI | Macro and auto potion menus"},
+         {"ItemLinking","Next UI | Client item links only"},
+         {"AchievementTitleSystem","Next UI | Client title window only"},
+-        {"OldGuild","Locked | No legacy guild window implemented"},
++        {"OldGuild","Next UI | 1 classic guild window, 0 modern"},
+         {"OldCape","Locked | Shared PvP and item rules require matching builds"}
+     };
+     C_ASSERT(_countof(switches)==UIProfile::Count);
+@@ -330,6 +331,7 @@
+     }
+     const char* SwitchText(int i) const
+     {
++        if(i==UIProfile::Cape) return OldCapeOptions::Enabled?"1 (locked)":"0 (locked)";
+         int v=SwitchValue(i);
+         if(v<0) return UIProfile::Editable(i)?"Invalid":"Locked";
+         return v==4?"4":v==2?"2":v?"1":"0";
+@@ -349,7 +351,11 @@
+             row.pszText=const_cast<char*>(switches[i].name);
+             if(ListView_InsertItem(Rows(),&row)!=i){Text(IDC_STATUS,"List failed. Query again.");return false;}
+             ListView_SetItemText(Rows(),i,1,const_cast<char*>(SwitchText(i)));
+-            ListView_SetItemText(Rows(),i,2,const_cast<char*>(switches[i].help));
++            char description[192];
++            const char* origin=i==UIProfile::Cape?"Plugin build":SwitchValue(i)<0?"Invalid":
++                (i==UIProfile::Tooltip?tooltip.revision:windows.revision)?"Published":"Default";
++            sprintf_s(description,sizeof(description),"%s | %s",origin,switches[i].help);
++            ListView_SetItemText(Rows(),i,2,description);
+         }
+         loaded=true;
+         char status[240];
+@@ -357,6 +363,8 @@
+             !hasTooltip?"INVALID":tooltip.revision?"published":"default",
+             !hasWindows?"INVALID":windows.revision?"published":"default");
+         Text(IDC_STATUS,status);
++        ListView_SetItemState(Rows(),0,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
++        Select();
+         return true;
+     }
+     void SaveSwitch(int i,const char* text)
+@@ -433,6 +441,7 @@
+         EnableWindow(GetDlgItem(window,IDC_LIMIT_PUBLISH),FALSE);
+         Text(IDC_UPDATE,SwitchMode()?"Publish live":levels?"Stage":"Update");
+         ListView_DeleteAllItems(Rows());
++        ListView_SetColumnWidth(Rows(),2,SwitchMode()?460:300);
+         data=Snapshot();
+         Select();
+         Text(IDC_STATUS,SwitchMode()?"Group 1 only. Query before publishing. Requires matching client and GameServer.":"Choose a local source and press Query. Changes require a server restart.");
+@@ -552,7 +561,11 @@
+             self->Select();
+         else if(m==WM_COMMAND)
+         {
+-            if(LOWORD(w)==IDC_SOURCE && HIWORD(w)==CBN_SELCHANGE) self->Clear();
++            if(LOWORD(w)==IDC_SOURCE && HIWORD(w)==CBN_SELCHANGE)
++            {
++                if(self->SwitchMode()) self->Query();
++                else self->Clear();
++            }
+             else if(LOWORD(w)==IDC_CLEAR) self->Clear();
+             else if(LOWORD(w)==IDC_QUERY) self->Query();
+             else if(LOWORD(w)==IDC_LIMIT_SAVE) self->CommitLevels(false);
+diff --git a/SilkroadOnline/Client/client/Core/InterfaceNetSender.cpp b/SilkroadOnline/Client/client/Core/InterfaceNetSender.cpp
+--- a/SilkroadOnline/Client/client/Core/InterfaceNetSender.cpp
++++ b/SilkroadOnline/Client/client/Core/InterfaceNetSender.cpp
+@@ -327,7 +327,7 @@
+     // The hostile-guild tab of the community window (the guild war requests set its +0x78C flag).
+     CNIFHostileGuild* HostileGuildTab()
+     {
+-        return static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->GetHostileGuildWnd();
++        return CNIFGuildWnd::Controller()->GetHostileGuildWnd();
+     }
+ 
+     // A narrow text with a 16-bit length (CMsgStreamBuffer::operator<< of an LString copy; the
+diff --git a/SilkroadOnline/Client/client/Network/NetProcessInInterface.cpp b/SilkroadOnline/Client/client/Network/NetProcessInInterface.cpp
+--- a/SilkroadOnline/Client/client/Network/NetProcessInInterface.cpp
++++ b/SilkroadOnline/Client/client/Network/NetProcessInInterface.cpp
+@@ -494,7 +494,7 @@
+ void CNetProcessIn::OnAllianceGuilds(CMsgStreamBuffer* pMsg)
+ {
+     g_charDependentData.ReadAllianceGuilds(pMsg);
+-    CNIFAllianceGuild* pAlliance = static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->GetAllianceGuildWnd();
++    CNIFAllianceGuild* pAlliance = CNIFGuildWnd::Controller()->GetAllianceGuildWnd();
+     pAlliance->RebuildGuildIdList();
+     pAlliance->UpdateAllianceInfo(0);
+     g_guildManager.UpdateGuildNameColors();
+@@ -507,7 +507,7 @@
+ void CNetProcessIn::OnHostileGuilds(CMsgStreamBuffer* pMsg)
+ {
+     g_charDependentData.ReadHostileGuilds(pMsg);
+-    CNIFGuildWar* pGuildWar = static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->GetGuildWarWnd();
++    CNIFGuildWar* pGuildWar = CNIFGuildWnd::Controller()->GetGuildWarWnd();
+     if ( pGuildWar )
+         pGuildWar->OnGuildWarChanged();
+     g_guildManager.UpdateGuildNameColors();
+@@ -831,8 +831,8 @@
+ {
+     g_charDependentData.ClearAllGuildData();
+     g_charDependentData.ReadGuildData(pMsg);
+-    static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->RefreshGuildInfo();
+-    static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->RebuildMemberList();
++    CNIFGuildWnd::Controller()->RefreshGuildInfo();
++    CNIFGuildWnd::Controller()->RebuildMemberList();
+     g_pCGInterface->GetMainPopup()->m_pPartyWnd->RefreshParty();
+ 
+     SGuildInfo* pGuild = g_charDependentData.GetGuild();
+@@ -847,7 +847,7 @@
+             g_pLocalPlayer->SetSiegeAuthority(pMember->byAuthority);
+     }
+     g_charDependentData.RecomputeGuildMemberRanks();
+-    if ( CNIFGuildWar* pGuildWar = static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->GetGuildWarWnd() )
++    if ( CNIFGuildWar* pGuildWar = CNIFGuildWnd::Controller()->GetGuildWarWnd() )
+         pGuildWar->SortContributions(0);
+     if ( g_charDependentData.GetPendingVoteValue() )
+     {
+@@ -1174,7 +1174,7 @@
+ void CNetProcessIn::OnHostileGuildResult(CMsgStreamBuffer* pMsg)
+ {
+     ShowResult2Error(pMsg, 16);
+-    static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->GetHostileGuildWnd()->m_by78C = 0;   // setter 0x5BBF60
++    CNIFGuildWnd::Controller()->GetHostileGuildWnd()->m_by78C = 0;   // setter 0x5BBF60
+ }
+ 
+ // 0x881FD0 [0xB304]
+@@ -1737,7 +1737,7 @@
+ {
+     BYTE byKind = 0;
+     *pMsg >> byKind;
+-    CNIFGuildWnd* pGuildWnd = static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd());
++    CNIFGuildWnd* pGuildWnd = CNIFGuildWnd::Controller();
+     wchar_t szText[256];
+     switch ( byKind )
+     {
+@@ -2178,8 +2178,8 @@
+     {
+         g_charDependentData.ReadGuildData(pMsg);
+         g_charDependentData.RecomputeGuildMemberRanks();
+-        static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->RefreshGuildInfo();
+-        static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->RebuildMemberList();
++        CNIFGuildWnd::Controller()->RefreshGuildInfo();
++        CNIFGuildWnd::Controller()->RebuildMemberList();
+         g_pCGInterface->GetMainPopup()->m_pPartyWnd->RefreshParty();
+     }
+     else if ( byResult == 2 )
+@@ -2737,7 +2737,7 @@
+     {
+         g_pCGInterface->ToggleRequestGuildWarWnd(0, 0);
+     }
+-    static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->GetHostileGuildWnd()->m_by78C = 2;   // setter 0x5BBF60
++    CNIFGuildWnd::Controller()->GetHostileGuildWnd()->m_by78C = 2;   // setter 0x5BBF60
+ }
+ 
+ // 0x885C20 [0xB501]
+@@ -3878,8 +3878,8 @@
+     {
+         g_charDependentData.ReadGuildData(pMsg);
+         static_cast<CIF_NPCWindow*>(g_pCGInterface->GetNpcWindow())->GetTalk()->ShowNpcMenu();
+-        static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->RefreshGuildInfo();
+-        static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->RebuildMemberList();
++        CNIFGuildWnd::Controller()->RefreshGuildInfo();
++        CNIFGuildWnd::Controller()->RebuildMemberList();
+         wchar_t szText[256];
+         swprintf_s(szText, 256, g_TextStringManager.GetText(L"UIIT_MSG_GUILD_CREATE_RESULT")->c_str(),
+                    g_charDependentData.GetGuild()->strName.c_str());
+diff --git a/SilkroadOnline/Client/client/Windows/CGInterface.cpp b/SilkroadOnline/Client/client/Windows/CGInterface.cpp
+--- a/SilkroadOnline/Client/client/Windows/CGInterface.cpp
++++ b/SilkroadOnline/Client/client/Windows/CGInterface.cpp
+@@ -23,6 +23,7 @@
+ #include "CIFAlchemyReinforce.h"
+ #include "CIFUnderBar.h"
+ #include "CUIWindowSwitch.h"
++#include "OldGuildRules.h"
+ #include "CIFParty.h"
+ #include "CIFApprenticeShip.h"                   // the main popup's apprenticeship panel (77)
+ #include "CIFApprenticeShipHonorRanking.h"
+@@ -1779,7 +1779,8 @@
+     m_windows.FindValueByKey(CONTROL_PLAYER_MINI_INFO, true)->SetVisible(1);
+     m_windows.FindValueByKey(CONTROL_WINDOW_16, true)->SetVisible(1);
+     m_windows.FindValueByKey(WND_SYSTEM_MENU, true)->SetVisible(0);
+-    m_windows.FindValueByKey(CONTROL_WINDOW_23, true)->SetVisible(0);
++    if ( m_windows.FindValueByKey(CONTROL_WINDOW_23, true) )
++        m_windows.FindValueByKey(CONTROL_WINDOW_23, true)->SetVisible(0);
+     m_windows.FindValueByKey(WND_EXCHANGE, true)->SetVisible(0);
+ 
+     CIFMainPopup* pMainPopup = static_cast<CIFMainPopup*>(m_pMainPopupWnd);
+@@ -3943,7 +3952,7 @@
+         pTop = m_windows.FindValueByKey(WND_STALL, true);
+     else if ( m_windows.FindValueByKey(WND_EXCHANGE, true)->IsVisible() )
+         pTop = m_windows.FindValueByKey(WND_EXCHANGE, true);
+-    else if ( m_windows.FindValueByKey(WND_23, true)->IsVisible() )
++    else if ( m_windows.FindValueByKey(WND_23, true) && m_windows.FindValueByKey(WND_23, true)->IsVisible() )
+         pTop = m_windows.FindValueByKey(WND_23, true);
+     if ( pTop )
+     {
+@@ -6156,6 +6165,20 @@
+ bool CGInterface::ExecuteActionAndClose(CIFMessageBox* pBox, int /*nUnused*/, LWString* /*pUnused*/)
+ {
+     const int nMsgType = pBox->m_nMsgType;
++    if(pBox->m_nAnswer==1 && pBox->GetParam("ClassicGuild")!=MAXDWORD)
++    {
++        bool allowed=true;
++        if(nMsgType==CIFMessageBox::MSGBOX_GUILD_SECESSION)
++        {
++            CIF_NPCWindow* npc=static_cast<CIF_NPCWindow*>(GetNpcWindow());
++            allowed=npc && npc->IsVisible() && npc->GetNpcUniqueId()==pBox->m_dwTargetId &&
++                GetSelectedObjectId()==pBox->m_dwTargetId &&
++                CNIFGuildWnd::CanConfirmClassic(pBox,OldGuild::Leave,0);
++        }
++        if(nMsgType==CIFMessageBox::MSGBOX_GUILD_NAME_GRANT)
++            allowed=CNIFGuildWnd::CanConfirmClassic(pBox,OldGuild::Nickname,pBox->GetParam("default"));
++        if(!allowed) return m_msgBoxManager.CloseMessageBoxByWnd(pBox);
++    }
+     if ( nMsgType == CIFMessageBox::MSGBOX_PARTYMATCH_JOIN )
+         OnMessageBoxResult(nMsgType, pBox->m_nAnswer, &pBox->m_wstrName, pBox->m_dwTargetId,
+                            reinterpret_cast<DWORD>(pBox));
+@@ -8371,7 +8394,8 @@
+ // 0x799120: toggle the guild window (NIF 176), opened in the guild view.
+ void CGInterface::ToggleGuildWindow()
+ {
+-    static_cast<CNIFGuildWnd*>(g_NInterfaceResource.GetInterface(NIF_COMMUNITY))->ToggleGuildWindow();
++    CNIFGuildWnd* guild=CNIFGuildWnd::Controller();
++    if(guild) guild->ToggleGuildWindow();
+ }
+ 
+ // 0x780610 (message map: WM_KEYDOWN)
+@@ -9792,7 +9813,7 @@
+         if ( !m_bTimer13Active )
+         {
+             KillTimer(TIMER_GUILD_WAR_END);
+-            static_cast<CNIFGuildWnd*>(GetCommunityWnd())->GetHostileGuildWnd()->SetEndWarEnabled(1);
++            CNIFGuildWnd::Controller()->GetHostileGuildWnd()->SetEndWarEnabled(1);
+         }
+         if ( m_bTimer13Active )
+         {
+diff --git a/SilkroadOnline/Client/client/Windows/CIFCommunity.cpp b/SilkroadOnline/Client/client/Windows/CIFCommunity.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFCommunity.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFCommunity.cpp
+@@ -1,4 +1,21 @@
+ #include "CIFCommunity.h"
++#include "OldGuildAccess.h"
++#include "CGInterface.h"
++#include "CNIFGuildWnd.h"
++#include "CNIFStatic.h"
++#include "CNIFGauge.h"
++#include "CIFGuildNotifyContents.h"
++#include "CIFSelectableArea.h"
++#include "CIFGauge.h"
++#include "CIFButton.h"
++#include "CIFMessageBox.h"
++#include "CMessageBoxManager.h"
++#include "CIF_NPCWindow.h"
++#include "CGFXMainFrame.h"
++#include "CRuntimeClassRegistry.h"
++#include "CTextStringManager.h"
++#include "ClientLog.h"
++#include <stdio.h>
+ #include "SGWndRuntimeClass.h"
+ #include "EngineCommon/MemPoolManager.h"        // MemCacheAlloc / MemCacheFree
+ #include <new>                                  // placement new
+@@ -10,6 +27,14 @@
+ 
+ // 0xDAF910: the CIFCommunity message map, walked by CObjChild::DispatchMessageToHandlers.
+ BEGIN_MSGMAP(CIFCommunity, CIFMainFrame)
++    MSGMAP_ENTRY(0x1, 0x0, 45, 45, MSGSIG_V, CIFCommunity::OnGuildClick)
++    MSGMAP_ENTRY(0x1, 0x0, 61, 62, MSGSIG_V, CIFCommunity::OnGuildClick)
++    MSGMAP_ENTRY(0x1, 0x0, 101, 106, MSGSIG_V, CIFCommunity::OnGuildClick)
++    MSGMAP_ENTRY(0x1, 0x0, 121, 124, MSGSIG_V, CIFCommunity::OnGuildClick)
++    MSGMAP_ENTRY(0x1, 0x0, 126, 126, MSGSIG_V, CIFCommunity::OnGuildClick)
++    MSGMAP_ENTRY(0x1, 0x0, 800, 805, MSGSIG_V, CIFCommunity::OnGuildClick)
++    MSGMAP_ENTRY(0x1, 0x0, 810, 811, MSGSIG_V, CIFCommunity::OnGuildClick)
++    MSGMAP_ENTRY(0x1, 0x0, 820, 849, MSGSIG_V, CIFCommunity::OnGuildClick)
+ END_MSGMAP()
+ 
+ // 0x707AA0
+@@ -66,3 +91,328 @@
+     CIFMainFrame::OnCreate(nParam);
+     return 1;
+ }
++
++// Frame 23 remains a CIFMainFrame. Store view state on its owned child, never on NIF 176.
++class CIFGuild : public CIFWnd
++{
++public:
++    bool ready,dirty;
++    int first;
++    DWORD guild,ids[OldGuild::Rows];
++    CIFButton* cells[OldGuild::Rows][5];
++    CIFButton* prev;
++    CIFButton* next;
++    CIFGuildNotifyContents* notice;
++    CIFGuild():ready(false),dirty(true),first(0),guild(0),prev(NULL),next(NULL),notice(NULL)
++    {
++        ZeroMemory(ids,sizeof(ids));
++        ZeroMemory(cells,sizeof(cells));
++    }
++    static CIFGuild* CreateObject()
++    {
++        void* p=MemCacheAlloc(sizeof(CIFGuild));
++        return p ? new (p) CIFGuild() : NULL;
++    }
++    static void DestroyObject(CIFGuild* p)
++    {
++        if(p){p->~CIFGuild();MemCacheFree(p);}
++    }
++    virtual void* GetClassMetadataAddress();
++    virtual int GetClassMetadataValue(){return (int)&g_CIFWndRuntimeClass;}
++    CIFWnd* Item(int id){return m_resource.FindValueByKey(id,true);}
++    bool Build();
++    void Refresh(CNIFGuildWnd* owner);
++    void Click(int id,CNIFGuildWnd* owner);
++};
++static SGWndRuntimeClass s_guildClass("CIFGuild", CIFGuild::CreateObject,CIFGuild::DestroyObject,
++                                     &g_CIFWndRuntimeClass,sizeof(CIFGuild),0);
++void* CIFGuild::GetClassMetadataAddress(){return &s_guildClass;}
++
++namespace
++{
++    CIFGuild* Panel(CIFCommunity* frame)
++    {
++        CIFWnd* child=frame ? frame->m_resource.FindValueByKey(10,false) : NULL;
++        return child && child->IsKindOf(&s_guildClass) ? static_cast<CIFGuild*>(child) : NULL;
++    }
++
++    CIFButton* GuildButton(CGWnd* parent,int id,int x,int y,int width,int height,const wchar_t* text)
++    {
++        RECT rc={x,y,width,height};
++        CIFButton* b=static_cast<CIFButton*>(CGWnd::CreateWnd(parent,&g_CIFButtonRuntimeClass,&rc,id,0));
++        if(!b) return NULL;
++        b->SetFontHandle(g_pMainFrame->GetFontHandle(0));
++        b->SetLayoutValue1(1);
++        b->SetLayoutValue2(0);
++        if(id<820) b->SetPrimaryTextureName(LString("interface\\ifcommon\\com_button.ddj"),0,0);
++        b->SetText(text);
++        return b;
++    }
++}
++
++bool CIFGuild::Build()
++{
++    m_resource.SetResourceNameAndHash("resinfo\\ifguild.txt");
++    CIRMGroup* group=m_resource.m_pGroup;
++    if(!group) return false;
++    static const char* sections[]={"Create","GuildInfo","NotifySubBox","MemberView","Command","SortBtn","NotifyContents"};
++    // The resource loader assumes all factories exist. Check them before constructing a single section.
++    for(int i=0;i<_countof(sections);++i)
++    {
++        CIRMGroup::iterator it=group->find(LString(sections[i]));
++        if(it==group->end() || !it->second) return false;
++        for(CIRMResourceList::iterator j=it->second->begin();j!=it->second->end();++j)
++        {
++            if(!*j) return false;
++            SGWndRuntimeClass* type=g_RuntimeClassRegistry.FindClass((*j)->m_strClassName);
++            if(!type || !SGWndRuntimeClass::IsDerivedFrom(type,&g_CIFWndRuntimeClass)) return false;
++        }
++    }
++    for(int i=0;i<_countof(sections)-1;++i)
++        if(!m_resource.CreateControlsFromLayout(LString(sections[i]),this)) return false;
++    const int required[]={3,32,38,39,40,41,42,43,44,45,61,62,63,82,101,102,103,104,105,106,121,122,123,124,126};
++    for(int i=0;i<_countof(required);++i) if(!Item(required[i])) return false;
++    if(!Item(32)->IsKindOf(&g_CIFGaugeRuntimeClass) || !Item(61)->IsKindOf(&g_CIFSelectableAreaRuntimeClass)) return false;
++    Item(82)->SetVisible(0);
++    Item(40)->SetVisible(0);
++    Item(63)->SetVisible(0);
++    CIFSelectableArea* title=static_cast<CIFSelectableArea*>(Item(61));
++    title->SetStateTextures(LString("interface\\guild\\gil_windo02_on.ddj"),
++                            LString("interface\\guild\\gil_windo02_off.ddj"),LString());
++    title->SetSelected(0);
++    // Both name and role occupy the same slot in the resource. Keep both reachable.
++    POINT origin;
++    GetPosition(&origin);
++    Item(106)->MoveTo(origin.x+353,origin.y+277);
++    const int x[]={18,39,170,211,261};
++    const int width[]={21,131,41,50,65};
++    for(int row=0;row<OldGuild::Rows;++row)
++        for(int col=0;col<5;++col)
++        {
++            cells[row][col]=GuildButton(this,820+row*5+col,x[col],163+row*19,width[col],19,L"");
++            if(!cells[row][col]) return false;
++        }
++    prev=GuildButton(this,810,21,280,69,22,L"<");
++    next=GuildButton(this,811,255,280,69,22,L">");
++    if(!prev || !next || !m_resource.CreateControlsFromLayout(LString("NotifyContents"),this)) return false;
++    if(!Item(140) || !Item(140)->IsKindOf(&g_CIFGuildNotifyContentsRuntimeClass)) return false;
++    notice=static_cast<CIFGuildNotifyContents*>(Item(140));
++    notice->SetVisible(0);
++    static const wchar_t* labels[]={L"UIIT_STT_GUILD_INFO",L"UIIT_CTL_GUILD_RESPECT",
++        L"UIIT_CTL_WARSIT_WARSITUATION",L"UIIT_CTL_FRIEND",L"UIIT_STT_BLOCKMAN_BLOCK",L"UIIT_CTL_LETTER"};
++    for(int tab=0;tab<6;++tab)
++    {
++        RECT rc={12+tab*75,36,75,24};
++        CIFSelectableArea* area=static_cast<CIFSelectableArea*>(
++            CGWnd::CreateWnd(GetParent(),&g_CIFSelectableAreaRuntimeClass,&rc,800+tab,0));
++        if(!area) return false;
++        area->SetFontHandle(g_pMainFrame->GetFontHandle(0));
++        area->SetLayoutValue1(1);
++        area->SetLayoutValue2(0);
++        area->SetStateTextures(LString("interface\\ifcommon\\com_long_tab_on.ddj"),
++                               LString("interface\\ifcommon\\com_long_tab_off.ddj"),LString());
++        area->SetText(g_TextStringManager.GetText(labels[tab])->c_str());
++        area->SetSelected(tab==0);
++    }
++    ready=true;
++    return true;
++}
++
++void CIFGuild::Refresh(CNIFGuildWnd* owner)
++{
++    if(!owner || !ready) return;
++    dirty=false;
++    const OldGuild::Member me=OldGuild::Local();
++    const SGuildInfo* info=g_charDependentData.GetGuild();
++    if(me.guild!=guild)
++    {
++        first=0;
++        guild=me.guild;
++        notice->SetVisible(0);
++        owner->SelectGuildUser(0);
++    }
++    if(!OldGuild::Exists(owner->m_dwSelectedMemberId)) owner->SelectGuildUser(0);
++    const DWORD selected=owner->m_dwSelectedMemberId;
++    const int textIds[]={38,39,41,42,43,44};
++    CNIFStatic* fields[]={owner->m_pGuildName,owner->m_pLevel,owner->m_pMasterName,
++                          owner->m_pMemberCount,owner->m_pPointPercent,owner->m_pGuildPoints};
++    for(int i=0;i<_countof(fields);++i)
++        Item(textIds[i])->SetText(guild && fields[i] ? fields[i]->GetText() : L"");
++    CIFGauge* gauge=static_cast<CIFGauge*>(Item(32));
++    gauge->m_fTarget=gauge->m_fCurrent=guild && owner->m_pPointGauge ? owner->m_pPointGauge->m_fTarget : 0;
++    Item(61)->SetText(guild && !info->strNoticeTitle.empty() ? info->strNoticeTitle.c_str() :
++                       g_TextStringManager.GetText(L"UIIT_MSG_GUILD_COMMON_NOTEXIST")->c_str());
++    if(notice->IsVisible()) notice->SetNoticeText(&info->strNoticeText);
++    static_cast<CIFSelectableArea*>(Item(61))->SetSelected(notice->IsVisible());
++    Item(61)->SetEnabled(guild!=0);
++    Item(62)->SetEnabled(me.Allows(OldGuild::Notice,0,false));
++    Item(45)->SetEnabled(guild!=0);
++    for(int i=101;i<=106;++i) Item(i)->SetEnabled(me.Allows(i,selected,selected!=0));
++    if(!guild) Item(38)->SetText(g_TextStringManager.GetText(L"UIIT_STT_NO_GUILD")->c_str());
++    if(guild) static_cast<CIFStatic*>(Item(39))->SetTextFormatted(L"%u",(unsigned)me.level);
++    const wchar_t* header=owner->m_byNameColumn==1?L"UIIT_STT_TITLE":
++        owner->m_byNameColumn==2?L"UIIT_STT_GUILD_POSITION":L"UIIT_STT_GUILDSMAN";
++    Item(121)->SetText(g_TextStringManager.GetText(header)->c_str());
++    const int count=guild ? (int)owner->m_vecSortedMemberIds.size() : 0;
++    first=OldGuild::Page(first,count);
++    prev->SetEnabled(first>0);
++    next->SetEnabled(first+OldGuild::Rows<count);
++    for(int row=0;row<OldGuild::Rows;++row)
++    {
++        const int at=first+row;
++        DWORD id=at<count ? owner->m_vecSortedMemberIds[at] : 0;
++        const SGuildMember* member=id ? g_charDependentData.FindGuildMember(id) : NULL;
++        ids[row]=member?id:0;
++        for(int col=0;col<5;++col)
++        {
++            cells[row][col]->SetVisible(member!=NULL);
++            cells[row][col]->m_fontTexture.SetAllColorSlots(id==selected ? 0xFFFFDB75 : 0xFFFFFFFF);
++        }
++        if(!member) continue;
++        cells[row][0]->SetText(id==selected?L">":member->byStatus?L"-":L"+");
++        const LWString& name=owner->m_byNameColumn==1 ? member->strNickName :
++            owner->m_byNameColumn==2 ? member->strSiegeAuthority : member->strName;
++        cells[row][1]->SetText(name.empty()?L"-":name.c_str());
++        cells[row][2]->SetTextFormatted(L"%u",(unsigned)member->byLevel);
++        const wchar_t* role=member->byPosition==0 ? L"UIIT_STT_LEADER" :
++            member->byPosition==5 ? L"UIIT_STT_GUILD_STAFF" : L"UIIT_STT_GUILDSMAN";
++        cells[row][3]->SetText(g_TextStringManager.GetText(role)->c_str());
++        cells[row][4]->SetTextFormatted(L"%lu",member->dw28);
++    }
++}
++
++void CIFGuild::Click(int id,CNIFGuildWnd* owner)
++{
++    if(!ready || !owner || !g_pLocalPlayer) return;
++    if(id>=800 && id<=805)
++    {
++        if(id==800){notice->SetVisible(0);dirty=true;}
++        else owner->OpenFromClassic(id-800);
++        return;
++    }
++    OldGuild::Member me=OldGuild::Local();
++    if(!me.guild || me.guild!=guild || owner->m_pMsgBox) return;
++    if(id==61)
++    {
++        notice->SetVisible(!notice->IsVisible());
++        if(notice->IsVisible()) notice->RequestTailReorder();
++        Refresh(owner);
++        return;
++    }
++    if(notice->IsVisible() && id!=62) return;
++    if(id>=820 && id<820+OldGuild::Rows*5)
++    {
++        DWORD target=ids[(id-820)/5];
++        if(OldGuild::Exists(target)) owner->SelectGuildUser(target);
++        dirty=true;
++        return;
++    }
++    if(id==810 || id==811)
++    {
++        first+=id==810?-OldGuild::Rows:OldGuild::Rows;
++        Refresh(owner);
++        return;
++    }
++    if(id>=121 && id<=124)
++    {
++        first=0;
++        owner->SortMemberList((BYTE)(id-121));
++        Refresh(owner);
++        return;
++    }
++    if(id==126){owner->OnNameColumnClicked();dirty=true;return;}
++    const DWORD target=owner->m_dwSelectedMemberId;
++    if(!me.Allows(id,target,OldGuild::Exists(target))) return;
++    if(id==OldGuild::Notice){owner->OpenNoticeWriteWnd();return;}
++    if(id==OldGuild::Points){owner->OpenFromClassic(0);owner->OpenGuildPointUpWnd();return;}
++    if(id==OldGuild::Leave)
++    {
++        CIF_NPCWindow* npc=static_cast<CIF_NPCWindow*>(g_pCGInterface->GetNpcWindow());
++        if(!npc || !npc->IsVisible() || !npc->GetNpcUniqueId() ||
++           npc->GetNpcUniqueId()!=g_pCGInterface->GetSelectedObjectId())
++        {
++            g_pCGInterface->ShowSystemMessageByType(0,L"Talk to the Guild Manager to leave your guild.");
++            return;
++        }
++        CIFMessageBox* box=g_pCGInterface->GetMessageBoxManager()->CreateMessageBox(
++            g_pCGInterface,CIFMessageBox::MSGBOX_GUILD_SECESSION,0,npc->GetNpcUniqueId(),LWString(L""));
++        if(box){box->SetParam("ClassicGuild",guild);box->SetParam("ClassicSelf",me.self);}
++        return;
++    }
++    // Native confirm dialogs and the rights editor depend on the NIF page being visible.
++    if(id!=OldGuild::Invite) owner->OpenFromClassic(0);
++    owner->RunMemberAction(id<=103?id-101:id-102);
++}
++
++CIFCommunity* CIFCommunity::Current()
++{
++    if(!g_pCGInterface || !CUIWindowSwitch::Instance().bOldGuild) return NULL;
++    CIFWnd* frame=g_pCGInterface->m_windows.FindValueByKey(23,true);
++    return frame && frame->IsKindOf(&g_CIFCommunityRuntimeClass) ? static_cast<CIFCommunity*>(frame) : NULL;
++}
++
++void CIFCommunity::HideClassic()
++{
++    CIFCommunity* frame=Current();
++    if(frame && frame->IsVisible()) frame->SetVisible(0);
++}
++
++void CIFCommunity::InvalidateGuild()
++{
++    CIFGuild* panel=Panel(Current());
++    if(panel) panel->dirty=true;
++}
++
++bool CIFCommunity::ToggleClassic()
++{
++    CIFCommunity* frame=Current();
++    CNIFGuildWnd* owner=CNIFGuildWnd::Controller();
++    if(!frame || !owner || !g_pLocalPlayer) return false;
++    if(frame->IsVisible()){frame->SetVisible(0);return true;}
++    if(owner->m_pMsgBox) return false;
++    CIFGuild* panel=Panel(frame);
++    if(!panel)
++    {
++        if(frame->m_resource.FindValueByKey(10,false)) return false;
++        RECT rc={13,61,451,320};
++        panel=static_cast<CIFGuild*>(CGWnd::CreateWnd(frame,&s_guildClass,&rc,10,0));
++        if(!panel) return false;
++        frame->m_resource.m_interfacemap[10]=panel;
++        if(!panel->Build())
++        {
++            ClientLog_Write(CLOG_WARN,"OldGuild","Cannot build resinfo\\ifguild.txt. Using res_ui\\guild.2dt.");
++            return false;
++        }
++    }
++    if(!panel->ready) return false;
++    owner->RefreshGuildPanels();
++    panel->notice->SetVisible(0);
++    panel->Refresh(owner);
++    frame->SetVisible(1);
++    frame->RequestTailReorder();
++    return true;
++}
++
++void CIFCommunity::OnGuildClick()
++{
++    CIFGuild* panel=Panel(this);
++    if(IsVisible() && panel) panel->Click(GetMessageSenderControlId(),CNIFGuildWnd::Controller());
++}
++
++void CIFCommunity::UpdateChildrenAndOrder()
++{
++    CIFMainFrame::UpdateChildrenAndOrder();
++    if(!IsVisible() || !CUIWindowSwitch::Instance().bOldGuild) return;
++    CIFGuild* panel=Panel(this);
++    if(panel && panel->dirty) panel->Refresh(CNIFGuildWnd::Controller());
++}
++
++int CIFCommunity::OnMouseWheel(int keys,int delta,int x,int y)
++{
++    CIFGuild* panel=Panel(this);
++    if(!panel || !panel->ready || !delta || !IsVisible())
++        return CIFMainFrame::OnMouseWheel(keys,delta,x,y);
++    if(panel->notice->IsVisible()) return panel->notice->OnMouseWheel(keys,delta,x,y);
++    panel->Click(delta>0?810:811,CNIFGuildWnd::Controller());
++    return 1;
++}
+diff --git a/SilkroadOnline/Client/client/Windows/CIFCommunity.h b/SilkroadOnline/Client/client/Windows/CIFCommunity.h
+--- a/SilkroadOnline/Client/client/Windows/CIFCommunity.h
++++ b/SilkroadOnline/Client/client/Windows/CIFCommunity.h
+@@ -32,6 +32,14 @@
+ public:
+     // 0x707AA0
+     CIFCommunity();
++    // No instance fields: the layout factory still allocates the original frame size.
++    static CIFCommunity* Current();
++    static bool ToggleClassic();
++    static void HideClassic();
++    static void InvalidateGuild();
++    void OnGuildClick();
++    virtual void UpdateChildrenAndOrder();
++    virtual int OnMouseWheel(int keys,int delta,int x,int y);
+ 
+     // 0x707B20: factory create entry of the runtime-class record: MemCacheAlloc(0x7BC) + ctor; NULL
+     // when the allocation fails.
+diff --git a/SilkroadOnline/Client/client/Windows/CIFGuildNotifyContents.cpp b/SilkroadOnline/Client/client/Windows/CIFGuildNotifyContents.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFGuildNotifyContents.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFGuildNotifyContents.cpp
+@@ -1,4 +1,5 @@
+ #include "CIFGuildNotifyContents.h"
++#include "CIFCommunity.h"
+ #include "CIFTextBox.h"
+ #include "CIFVerticalScroll.h"
+ #include "CIFApprenticeShip.h"                  // g_CIFApprenticeShipRuntimeClass
+@@ -144,6 +145,12 @@
+ // 0x70B100
+ void CIFGuildNotifyContents::OnClose()
+ {
++    if(GetParent() && GetParent()->GetParent()==CIFCommunity::Current() && GetParent()->GetParent())
++    {
++        SetVisible(0);
++        CIFCommunity::InvalidateGuild();
++        return;
++    }
+     if ( GetParent()->IsKindOf(&g_CIFApprenticeShipRuntimeClass) )
+         SetVisible(0);
+ }
+diff --git a/SilkroadOnline/Client/client/Windows/CIFGuildNotifyWrite.cpp b/SilkroadOnline/Client/client/Windows/CIFGuildNotifyWrite.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFGuildNotifyWrite.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFGuildNotifyWrite.cpp
+@@ -1,5 +1,7 @@
+ #include "ClientNet.h"                 // winsock2.h before windows.h (CInterfaceNetSender.h)
+ #include "CIFGuildNotifyWrite.h"
++#include "OldGuildAccess.h"
++namespace { OldGuild::Approval s_approval; }
+ #include "CIFEdit.h"
+ #include "CIFStatic.h"
+ #include "CIFDragableArea.h"                    // g_CIFDragableAreaRuntimeClass
+@@ -163,6 +165,7 @@
+ void CIFGuildNotifyWrite::SetNoticeType(BYTE byType)
+ {
+     m_byNoticeType = byType;
++    if(CUIWindowSwitch::Instance().bOldGuild && byType==NOTICE_GUILD) s_approval.Open(GetWindowId(),OldGuild::Local());
+     if ( byType == NOTICE_GUILD )
+         m_pCaption->SetText(g_TextStringManager.GetText(L"UIIT_STT_GUILD_COMMON_KNOW")->c_str());
+     else if ( byType == NOTICE_TRAINING_CAMP )
+@@ -199,6 +202,8 @@
+             g_pCGInterface->ShowSystemMessage(SYSMSG_GUILD, TEXT_NO_TEXT, kSystemMessageColor, 0, 1);
+             return 0;
+         }
++        if(CUIWindowSwitch::Instance().bOldGuild &&
++       !s_approval.Take(GetWindowId(),OldGuild::Local(),OldGuild::Notice,0,OldGuild::Exists(0))) return 0;
+         g_InterfaceNetSender.SendGuildNotice(&strTitle, &strText);
+         break;
+     case NOTICE_TRAINING_CAMP:
+diff --git a/SilkroadOnline/Client/client/Windows/CIFGuildPointUp.cpp b/SilkroadOnline/Client/client/Windows/CIFGuildPointUp.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFGuildPointUp.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFGuildPointUp.cpp
+@@ -1,4 +1,6 @@
+ #include "CIFGuildPointUp.h"
++#include "OldGuildAccess.h"
++namespace { OldGuild::Approval s_approval; }
+ #include "CIFEdit.h"
+ #include "CIFStatic.h"
+ #include "CIFDragableArea.h"                    // g_CIFDragableAreaRuntimeClass
+@@ -99,6 +101,7 @@
+ char CIFGuildPointUp::OnCreate(int nParam)
+ {
+     CIFFrame::OnCreate(nParam);
++    if(CUIWindowSwitch::Instance().bOldGuild) s_approval.Open(GetWindowId(),OldGuild::Local());
+     m_resource.SetResourceNameAndHash(s_szLayout);
+     m_resource.CreateControlsFromLayout(LString("Create"), this);
+ 
+@@ -149,6 +152,8 @@
+         g_pCGInterface->ShowSystemMessageByType(0,text);
+         return;
+     }
++    if(CUIWindowSwitch::Instance().bOldGuild &&
++       !s_approval.Take(GetWindowId(),OldGuild::Local(),OldGuild::Points,0,OldGuild::Exists(0))) {CGWnd::ScheduleWindowDelete(this);return;}
+     m_pOkButton->SetEnabled(false);
+     g_InterfaceNetSender.SendRequest7258((DWORD)amount);
+     CGWnd::ScheduleWindowDelete(this);
+diff --git a/SilkroadOnline/Client/client/Windows/CIFGuildPositionGrant.cpp b/SilkroadOnline/Client/client/Windows/CIFGuildPositionGrant.cpp
+--- a/SilkroadOnline/Client/client/Windows/CIFGuildPositionGrant.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFGuildPositionGrant.cpp
+@@ -1,5 +1,7 @@
+ #include "ClientNet.h"                 // winsock2.h before windows.h (CInterfaceNetSender.h)
+ #include "CIFGuildPositionGrant.h"
++#include "OldGuildAccess.h"
++namespace { OldGuild::Approval s_approval; }
+ #include "CIFCheckBox.h"
+ #include "CCharacterDependentData.h"            // g_charDependentData: the guild
+ #include "SGuildInfo.h"
+@@ -137,6 +139,7 @@
+ char CIFGuildPositionGrant::OnCreate(int nParam)
+ {
+     CIFMainFrame::OnCreate(nParam);
++    if(CUIWindowSwitch::Instance().bOldGuild) s_approval.Open(GetWindowId(),OldGuild::Local());
+     m_resource.SetResourceNameAndHash(s_szLayout);
+     m_resource.CreateControlsFromLayout(LString("Create"), this);
+     for ( int i = 0; i < POSITION_COUNT; ++i )
+@@ -194,6 +197,8 @@
+ {
+     if ( m_nPosition == NO_POSITION_CHOSEN || !m_dwMemberId )
+         return;
++    if(CUIWindowSwitch::Instance().bOldGuild &&
++       !s_approval.Take(GetWindowId(),OldGuild::Local(),OldGuild::Position,m_dwMemberId,OldGuild::Exists(m_dwMemberId))) {CloseWindow();return;}
+     g_InterfaceNetSender.SendRequest70FF(m_dwMemberId, (BYTE)m_nPosition);
+     CloseWindow();
+ }
+diff --git a/SilkroadOnline/Client/client/Windows/CNIFGuildGrantPow.cpp b/SilkroadOnline/Client/client/Windows/CNIFGuildGrantPow.cpp
+--- a/SilkroadOnline/Client/client/Windows/CNIFGuildGrantPow.cpp
++++ b/SilkroadOnline/Client/client/Windows/CNIFGuildGrantPow.cpp
+@@ -1,4 +1,6 @@
+ #include "CNIFGuildGrantPow.h"
++#include "OldGuildAccess.h"
++namespace { OldGuild::Approval s_rights; }
+ #include "CNIFGuildGrantPowSlot.h"
+ #include "CNIFGuildWnd.h"
+ #include "CNIFScrollBar.h"
+@@ -140,6 +142,7 @@
+ // 0x5AC000
+ void CNIFGuildGrantPow::SetRowsEditable(BYTE bEditable)
+ {
++    if(CUIWindowSwitch::Instance().bOldGuild) s_rights.Open(GetWindowId(),OldGuild::Local());
+     for ( size_t i = 0; i < m_vecSlots.size(); ++i )
+         m_vecSlots[i]->m_bEditable = bEditable;
+ }
+@@ -201,7 +204,9 @@
+     for ( size_t i = 0; i < vecIds.size(); ++i )
+     {
+         const DWORD dwMemberId = vecIds[i];
+-        const LWString& strName = g_charDependentData.FindGuildMember(dwMemberId)->strName;
++        const SGuildMember* current=g_charDependentData.FindGuildMember(dwMemberId);
++        if(!current) continue;
++        const LWString& strName = current->strName;
+         if ( !g_charDependentData.IsGuildMaster(strName) )
+             mapByName.insert(LMultiMap<LWString, DWORD>::Type::value_type(strName, dwMemberId));
+     }
+@@ -221,12 +226,18 @@
+ // 0x5ACE60
+ void CNIFGuildGrantPow::SendChangedRights()
+ {
++    if(CUIWindowSwitch::Instance().bOldGuild)
++    {
++        const OldGuild::Member me=OldGuild::Local();
++        if(!me.master || !s_rights.Take(GetWindowId(),me,OldGuild::Grant,0,false)) return;
++    }
+     typedef std::pair<DWORD, DWORD> SRightsChange;   // member id, edited rights
+     LVector<SRightsChange>::Type vecChanged;
+     for ( size_t i = 0; i < m_vecMemberIds.size(); ++i )
+     {
+         const DWORD dwMemberId = m_vecMemberIds[i];
+         const SGuildMember* pMember = g_charDependentData.FindGuildMember(dwMemberId);
++        if(!pMember || i>=m_vecRights.size()) return;
+         if ( m_vecRights.at(i) != pMember->dwGrantRights )
+             vecChanged.push_back(SRightsChange(dwMemberId, m_vecRights.at(i)));
+     }
+diff --git a/SilkroadOnline/Client/client/Windows/CNIFGuildWnd.cpp b/SilkroadOnline/Client/client/Windows/CNIFGuildWnd.cpp
+--- a/SilkroadOnline/Client/client/Windows/CNIFGuildWnd.cpp
++++ b/SilkroadOnline/Client/client/Windows/CNIFGuildWnd.cpp
+@@ -1,5 +1,8 @@
+ #include "../Core/CClientLevelLimits.h"
+ #include "CNIFGuildWnd.h"
++#include "CIFCommunity.h"
++#include "CUIWindowSwitch.h"
++#include "OldGuildAccess.h"
+ #include "CGuildManager.h"
+ #include "CNIFGuildUserSlot.h"
+ #include "CNIFGuildNotifyView.h"
+@@ -312,11 +315,33 @@
+     }
+ }
+ 
+-// 0x5B4630: the original ignores pBox (m_pMsgBox is the box).
+-int CNIFGuildWnd::OnExpelBoxResult(CIFMessageBox* /*pBox*/, int nResult)
+-{
+-    if ( nResult == 1 )
+-        g_InterfaceNetSender.SendGuildExpel(m_dwSelectedMemberId);
++namespace
++{
++    void BindGuildBox(CIFMessageBox* box,DWORD target)
++    {
++        if(!box || !CUIWindowSwitch::Instance().bOldGuild) return;
++        OldGuild::Member me=OldGuild::Local();
++        box->SetParam("ClassicGuild",me.guild);
++        box->SetParam("ClassicSelf",me.self);
++        box->SetParam("ClassicTarget",target);
++    }
++}
++
++bool CNIFGuildWnd::CanConfirmClassic(CIFMessageBox* box,int command,DWORD target)
++{
++    if(!box) return false;
++    DWORD guild=box->GetParam("ClassicGuild");
++    if(guild==MAXDWORD) return true;
++    if(command!=OldGuild::Leave && target!=box->GetParam("ClassicTarget")) return false;
++    return OldGuild::Local().Confirm(guild,box->GetParam("ClassicSelf"),command,target,OldGuild::Exists(target));
++}
++
++int CNIFGuildWnd::OnExpelBoxResult(CIFMessageBox* pBox, int nResult)
++{
++    if(!pBox || pBox!=m_pMsgBox) return 1;
++    DWORD member=CUIWindowSwitch::Instance().bOldGuild ? pBox->GetParam("ClassicTarget") : m_dwSelectedMemberId;
++    if(nResult==1 && CanConfirmClassic(pBox,OldGuild::Expel,member))
++        g_InterfaceNetSender.SendGuildExpel(member);
+     DestroyMsgBox();
+     return 1;
+ }
+@@ -336,8 +361,34 @@
+ }
+ 
+ // 0x5B4980
++CNIFGuildWnd* CNIFGuildWnd::Controller()
++{
++    return g_pCGInterface ? static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd()) : NULL;
++}
++
++// The existing owner keeps its six page objects, input bindings and network handlers.
++void CNIFGuildWnd::OpenFromClassic(int tab)
++{
++    if(tab<0 || tab>5) return;
++    if(tab<3) ShowGuildView(); else ShowCommunityView();
++    SetVisible(1);
++    CNIFWnd* parent=tab<3 ? this : m_pCommunityView;
++    for(int i=0;i<3;++i)
++    {
++        CNIFTabButton* button=static_cast<CNIFTabButton*>(parent->FindChildById(CONTROL_TAB_GUILD+i));
++        if(button) button->SetActive(i==tab%3);
++    }
++    if(tab<3) SetGuildTab(tab+1);
++    if(tab==5)
++    {
++        CNIFLetter* letter=static_cast<CNIFLetter*>(parent->FindChildById(700));
++        if(letter) letter->SetComposeMode(0);
++    }
++}
++
+ void CNIFGuildWnd::ToggleGuildWindow()
+ {
++    if(CUIWindowSwitch::Instance().bOldGuild && !IsVisible() && CIFCommunity::ToggleClassic()) return;
+     if ( IsVisible() )
+     {
+         ShowGuildView();
+@@ -461,6 +512,7 @@
+ {
+     if ( bVisible )
+     {
++        CIFCommunity::HideClassic();
+         RefreshGuildPanels();
+         CGInterface::CenterNifWnd(176);
+         CNIFWnd* pGrantPow = static_cast<CNIFWnd*>(
+@@ -560,6 +612,7 @@
+ // 0x5B5EB0
+ void CNIFGuildWnd::RefreshGuildInfo()
+ {
++    CIFCommunity::InvalidateGuild();
+     SGuildInfo* pGuild = g_charDependentData.GetGuild();
+     CNIFGuildNotifySlot* pNoticeToggle = static_cast<CNIFGuildNotifySlot*>(
+         static_cast<CNIFWnd*>(FindChildById(CONTROL_GUILD_PAGE))->FindChildById(CONTROL_NOTICE_TOGGLE));
+@@ -633,6 +686,12 @@
+             return;
+     }
+ 
++    RunMemberAction(nButton);
++}
++
++void CNIFGuildWnd::RunMemberAction(int nButton)
++{
++    if(nButton<0 || nButton>=MEMBER_BUTTON_COUNT) return;
+     switch ( nButton )
+     {
+     case BUTTON_INVITE:
+@@ -658,6 +717,8 @@
+             RECT rcBox = { 0, 0, 280, 144 };
+             m_pMsgBox = static_cast<CIFMessageBox*>(
+                 CGWnd::CreateWnd(this, &g_CIFMessageBoxRuntimeClass, &rcBox, 0, 0));
++            if(!m_pMsgBox) return;
++            BindGuildBox(m_pMsgBox,m_dwSelectedMemberId);
+             m_pMsgBox->SwitchBoxType(CIFMessageBox::LAYOUT_SIMPLE);
+             const SGuildMember* pMember = g_charDependentData.FindGuildMember(m_dwSelectedMemberId);
+             if ( pMember )
+@@ -670,6 +731,7 @@
+                 m_pMsgBox->SetNotifyTarget(this);
+                 g_pCGInterface->CenterWndOnScreen(m_pMsgBox, 0);
+             }
++            else DestroyMsgBox();
+         }
+         break;
+ 
+@@ -681,6 +743,9 @@
+             RECT rcBox = { pt.x, pt.y, 280, 144 };
+             m_pMsgBox = static_cast<CIFMessageBox*>(
+                 CGWnd::CreateWnd(g_pCGInterface, &g_CIFMessageBoxRuntimeClass, &rcBox, 500, 0));
++            if(!m_pMsgBox) return;
++            BindGuildBox(m_pMsgBox,m_dwSelectedMemberId);
++            if(CUIWindowSwitch::Instance().bOldGuild) m_pMsgBox->SetNotifyTarget(this);
+             m_pMsgBox->SetParam("UserName", m_dwSelectedMemberId);
+             m_pMsgBox->SwitchBoxType(CIFMessageBox::LAYOUT_INSERT_MSG);
+             m_pMsgBox->SetInputBoxLayout(CIFMessageBox::INPUTBOX_GUILD_NAME_GRANT);
+@@ -724,6 +789,9 @@
+ // 0x5B69B0
+ int CNIFGuildWnd::OnNicknameBoxResult(CIFMessageBox* pBox, int nResult)
+ {
++    if(!pBox || pBox!=m_pMsgBox) return 1;
++    DWORD member=CUIWindowSwitch::Instance().bOldGuild ? pBox->GetParam("UserName") : m_dwSelectedMemberId;
++    if(!CanConfirmClassic(pBox,OldGuild::Nickname,member)){DestroyMsgBox();return 1;}
+     if ( pBox->m_byLayout == CIFMessageBox::LAYOUT_INSERT_MSG                       // 0x63B5D0 (inline)
+          && pBox->m_byInputBoxType == CIFMessageBox::INPUTBOX_GUILD_NAME_GRANT      // 0x63BE20 (inline)
+          && nResult == 1 )
+@@ -737,9 +805,11 @@
+         }
+         CStringCheck* pFilter = static_cast<CGame*>(g_pMainFrame)->m_pStringCheck;   // 0x4F9C90 (inline)
+         if ( pFilter->IsAllowedGuildName(strNickName) )
+-            g_pCGInterface->GetMessageBoxManager()->CreateMessageBox(g_pCGInterface, MSGBOX_TYPE_GUILD_NICKNAME,
+-                                                                     m_dwSelectedMemberId, g_dwLocalPlayerGID,
+-                                                                     strNickName);
++        {
++            CIFMessageBox* confirm=g_pCGInterface->GetMessageBoxManager()->CreateMessageBox(
++                g_pCGInterface,MSGBOX_TYPE_GUILD_NICKNAME,member,g_dwLocalPlayerGID,strNickName);
++            BindGuildBox(confirm,member);
++        }
+         else
+             g_pCGInterface->ShowSystemMessage(16, 19533, 0xFFDBC99B, 0, 1);
+     }
+@@ -750,6 +820,7 @@
+ // 0x5B7B80
+ void CNIFGuildWnd::OnGuildUpdate(CMsgStreamBuffer* pMsg)
+ {
++    CIFCommunity::InvalidateGuild();
+     SGuildInfo* pGuild = g_charDependentData.GetGuild();
+     if ( !pGuild->by04 )
+     {
+@@ -850,6 +921,7 @@
+ // length after SortMemberList).
+ void CNIFGuildWnd::RefreshMemberRows()
+ {
++    CIFCommunity::InvalidateGuild();
+     size_t nMember = (size_t)m_pScrollBar->m_nPos;
+     for ( size_t nRow = 0; nRow < m_vecSlots.size(); ++nRow, ++nMember )
+     {
+@@ -870,6 +942,7 @@
+     for ( size_t i = 0; i < m_vecSlots.size(); ++i )
+         m_vecSlots[i]->SetSelected(dwMemberId);
+     m_dwSelectedMemberId = dwMemberId;
++    CIFCommunity::InvalidateGuild();
+ }
+ 
+ // 0x5B8720
+@@ -1069,6 +1142,8 @@
+ // 0x5BAF30: the original copies the leaving member's name first (unused).
+ void CNIFGuildWnd::RemoveMember(DWORD dwMemberId)
+ {
++    if(CUIWindowSwitch::Instance().bOldGuild && m_dwSelectedMemberId==dwMemberId)
++        SelectGuildUser(0);
+     g_charDependentData.RemoveGuildMember(dwMemberId);
+     g_charDependentData.RecomputeGuildMemberRanks();
+     RebuildMemberList();
+@@ -1110,6 +1185,7 @@
+ // 0x5BB1B0
+ void CNIFGuildWnd::OnMemberUpdate(DWORD dwMemberId, BYTE byFlags, CMsgStreamBuffer* pMsg)
+ {
++    CIFCommunity::InvalidateGuild();
+     SGuildMember* pMember = g_charDependentData.FindGuildMember(dwMemberId);
+     if ( !pMember && !BSAssertDialog(742, s_szSourceFile, "Illigal Guild Member : %d", dwMemberId) )
+         __debugbreak();
+@@ -1282,6 +1358,8 @@
+ // 0x5BBD60
+ void CNIFGuildWnd::ResetGuild()
+ {
++    if(CUIWindowSwitch::Instance().bOldGuild) SelectGuildUser(0);
++    CIFCommunity::InvalidateGuild();
+     g_charDependentData.ClearAllGuildData();
+     RefreshGuildPanels();
+ }
+diff --git a/SilkroadOnline/Client/client/Windows/CNIFGuildWnd.h b/SilkroadOnline/Client/client/Windows/CNIFGuildWnd.h
+--- a/SilkroadOnline/Client/client/Windows/CNIFGuildWnd.h
++++ b/SilkroadOnline/Client/client/Windows/CNIFGuildWnd.h
+@@ -107,6 +107,10 @@
+     void ShowGuildNotice(BYTE bShow);
+     // 0x5B4980 (CGInterface): toggle the window, opened in the guild view.
+     void ToggleGuildWindow();
++    static CNIFGuildWnd* Controller();
++    void OpenFromClassic(int tab);
++    void RunMemberAction(int button);
++    static bool CanConfirmClassic(CIFMessageBox* box,int command,DWORD target);
+     // 0x5B49C0 (CIFLetterAlarmGuide): toggle the window, opened in the community view.
+     void ToggleCommunityWindow();
+     // 0x5B5460: switch to tab nTab (0 keeps the current one) and refresh the member buttons.
+diff --git a/SilkroadOnline/Client/client/Windows/CNIFUnderMenuBar.cpp b/SilkroadOnline/Client/client/Windows/CNIFUnderMenuBar.cpp
+--- a/SilkroadOnline/Client/client/Windows/CNIFUnderMenuBar.cpp
++++ b/SilkroadOnline/Client/client/Windows/CNIFUnderMenuBar.cpp
+@@ -1043,7 +1043,7 @@
+         break;
+     case 83:  g_pCGInterface->ToggleWindow72();              break;
+     case 93:  g_pCGInterface->TogglePartyMatchWnd(1);        break;
+-    case 96:  static_cast<CNIFGuildWnd*>(g_NInterfaceResource.GetInterface(176))->ToggleGuildWindow();     break;
++    case 96:  g_pCGInterface->ToggleGuildWindow();     break;
+     case 99:  g_pCGInterface->ToggleWindow77();              break;
+     case 102: g_pCGInterface->ToggleMentorMatchWnd(1);       break;
+     case 104:
+diff --git a/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.cpp b/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.cpp
+--- a/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.cpp
++++ b/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.cpp
+@@ -32,7 +32,7 @@
+       bOldQuest(true),
+       bOldWorldMap(true),
+       bOldItemMall(true),
+-      bOldGuild(true),
++      bOldGuild(false),
+       bOldStallNetwork(true),
+       bOldEnchant(true),
+       bOldCos(true),
+@@ -67,6 +67,7 @@
+     using namespace UIProfile;
+     bOldMainPopupTabs=Enabled(pending,MainPopupTabs);
+     bOldUnderBar=Enabled(pending,UnderBar);
++    bOldGuild=Enabled(pending,Guild);
+     bOldQuest=Enabled(pending,Quest);
+     bOldWorldMap=Enabled(pending,WorldMap);
+     bOldItemMall=Enabled(pending,ItemMall);
+diff --git a/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.h b/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.h
+--- a/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.h
++++ b/SilkroadOnline/Client/client/Windows/CUIWindowSwitch.h
+@@ -18,7 +18,7 @@
+     bool bOldQuest;           // Use CIFQuest (panel 76 of CIFMainPopup) instead of CNIFQuest
+     bool bOldWorldMap;        // Use CIFWorldMap instead of CNIFWorldMap
+     bool bOldItemMall;        // Use CIFItemMall instead of CIFNewItemMall
+-    bool bOldGuild;           // Reserved flag (guild window uses CNIFGuildWnd via res_ui\guild.2dt)
++    bool bOldGuild;           // Classic guild at next interface creation. NIF remains the data and dialog owner.
+     bool bOldStallNetwork;    // Use CIFStallNetwork instead of CNIFStallNetwork / CNIFOpenMarket
+     bool bOldEnchant;         // Use legacy alchemy/enchant instead of CNIFEnchantWnd
+     bool bOldCos;             // Use legacy COS command bar (toggle button + end cap)
+diff --git a/SilkroadOnline/Client/client/Windows/OldGuildAccess.h b/SilkroadOnline/Client/client/Windows/OldGuildAccess.h
+new file mode 100644
+--- /dev/null
++++ b/SilkroadOnline/Client/client/Windows/OldGuildAccess.h
+@@ -0,0 +1,25 @@
++#pragma once
++#include "OldGuildRules.h"
++#include "CCharacterDependentData.h"
++#include "CICPlayer.h"
++#include "SGuildInfo.h"
++#include "SGuildMember.h"
++#include "CUIWindowSwitch.h"
++namespace OldGuild
++{
++    inline Member Local()
++    {
++        Member result;
++        if(!g_pLocalPlayer || !g_charDependentData.IsGuildByte04Set()) return result;
++        const SGuildInfo* guild=g_charDependentData.GetGuild();
++        const SGuildMember* me=g_charDependentData.FindGuildMemberByName(g_pLocalPlayer->GetCharName());
++        if(!guild || !me) return result;
++        result.guild=guild->dwGuildId;
++        result.self=me->dwMemberId;
++        result.rights=me->dwGrantRights;
++        result.master=g_charDependentData.IsGuildMaster(g_pLocalPlayer->GetCharName());
++        result.level=guild->byLevel;
++        return result;
++    }
++    inline bool Exists(DWORD id){return id && g_charDependentData.FindGuildMember(id)!=NULL;}
++}
+diff --git a/SilkroadOnline/Client/client/Windows/OldGuildRules.h b/SilkroadOnline/Client/client/Windows/OldGuildRules.h
+new file mode 100644
+--- /dev/null
++++ b/SilkroadOnline/Client/client/Windows/OldGuildRules.h
+@@ -0,0 +1,54 @@
++#pragma once
++namespace OldGuild
++{
++    enum { Invite=101, Grant=102, Expel=103, Leave=104, Nickname=105, Position=106,
++           Notice=62, Points=45, Rows=6 };
++    struct Member
++    {
++        unsigned long guild,self,rights;
++        bool master;
++        int level;
++        Member():guild(0),self(0),rights(0),master(false),level(0){}
++        bool Allows(int command,unsigned long target,bool exists) const
++        {
++            if(!guild || !self) return false;
++            switch(command)
++            {
++            case Invite: return (rights&1)!=0;
++            case Grant: case Points: return true;
++            case Notice: return (rights&16)!=0;
++            case Leave: return !master;
++            case Expel: return target && exists && target!=self && (rights&2)!=0;
++            case Nickname: return target && exists && master && level>=4;
++            case Position: return target && exists && master;
++            default: return false;
++            }
++        }
++        bool Confirm(unsigned long originalGuild,unsigned long originalSelf,int command,
++                     unsigned long target,bool exists) const
++        {
++            return guild==originalGuild && self==originalSelf && Allows(command,target,exists);
++        }
++    };
++    struct Approval
++    {
++        unsigned long window,guild,self;
++        Approval():window(0),guild(0),self(0){}
++        void Open(unsigned long id,const Member& member)
++        {
++            window=id; guild=member.guild; self=member.self;
++        }
++        bool Take(unsigned long id,const Member& member,int command,unsigned long target,bool exists)
++        {
++            if(!id || id!=window) return false;
++            window=0;
++            return member.Confirm(guild,self,command,target,exists);
++        }
++    };
++    inline int Page(int first,int count)
++    {
++        if(first<=0 || count<=Rows) return 0;
++        int last=((count-1)/Rows)*Rows;
++        return first>last?last:first;
++    }
++}
+diff --git a/SilkroadOnline/Server/SR_GameServer/Game.cpp b/SilkroadOnline/Server/SR_GameServer/Game.cpp
+--- a/SilkroadOnline/Server/SR_GameServer/Game.cpp
++++ b/SilkroadOnline/Server/SR_GameServer/Game.cpp
+@@ -3152,12 +3152,15 @@
+     if(!pc || !pc->GetClientContext()) return;
+     if(s_windows.revision)
+     {
+-        CMsg* profile=pc->AllocMsgForPeer(LiveTooltip::MessageId);
+-        if(profile)
+-        {
+-            BYTE version=UIProfile::Version;
++        // Previous clients ignore v3. Never expose reserved bits in their v2 copy.
++        for(int i=0;i<2;++i)
++        {
++            CMsg* profile=pc->AllocMsgForPeer(LiveTooltip::MessageId);
++            if(!profile) continue;
++            BYTE version=i ? UIProfile::LegacyVersion : UIProfile::Version;
++            DWORD flags=i ? s_windows.old & ~UIProfile::Bit(UIProfile::Guild) : s_windows.old;
+             profile->WriteBytes(&version,1);
+-            profile->WriteBytes(&s_windows.old,4);
++            profile->WriteBytes(&flags,4);
+             pc->SendMsgToPeer(profile);
+         }
+     }
+diff --git a/SilkroadOnline/UIWindowProfile.h b/SilkroadOnline/UIWindowProfile.h
+--- a/SilkroadOnline/UIWindowProfile.h
++++ b/SilkroadOnline/UIWindowProfile.h
+@@ -8,17 +8,24 @@
+         AlchemyTabs, Cos, Exchange, SkillName, Target, Login, ExtQuickSlot,
+         MacroBot, ItemLinking, AchievementTitle, Guild, Cape, Count
+     };
+-    enum { Version=2, PayloadBytes=5 };
++    enum { LegacyVersion=2, Version=3, PayloadBytes=5 };
+     inline unsigned long Bit(int i){return 1UL<<i;}
+-    inline unsigned long Mask(){return Bit(Guild)-2UL;}
+-    inline unsigned long Defaults(){return Mask() & ~Bit(BuffWnd);}
++    inline unsigned long Mask(){return Bit(Cape)-2UL;}
++    inline unsigned long Defaults(){return Mask() & ~(Bit(BuffWnd)|Bit(Guild));}
+     inline bool Valid(unsigned long flags){return !(flags & ~Mask());}
+     inline bool Live(int i){return i>=Tooltip && i<=BuffWnd;}
+-    inline bool Editable(int i){return i>=Tooltip && i<Guild;}
++    inline bool Editable(int i){return i>=Tooltip && i<Cape;}
+     inline bool Enabled(unsigned long flags,int i){return (flags & Bit(i))!=0;}
+     inline bool Decode(unsigned int version,unsigned long flags,unsigned long& pending)
+     {
+-        if(version!=Version || !Valid(flags)) return false;
++        if(!Valid(flags)) return false;
++        if(version==LegacyVersion)
++        {
++            if(flags & Bit(Guild)) return false;
++            // v2 has no opinion on the independent classic guild setting.
++            flags|=pending & Bit(Guild);
++        }
++        else if(version!=Version) return false;
+         pending=flags;
+         return true;
+     }
+diff --git a/tools/tests/OldGuild.cpp b/tools/tests/OldGuild.cpp
+new file mode 100644
+--- /dev/null
++++ b/tools/tests/OldGuild.cpp
+@@ -0,0 +1,34 @@
++#include "../../SilkroadOnline/Client/client/Windows/OldGuildRules.h"
++#include <stdio.h>
++#define CHECK(x) do{if(!(x)){printf("FAIL line %d\n",__LINE__);return 1;}++checks;}while(0)
++int main()
++{
++    using namespace OldGuild;
++    int checks=0;
++    Member me;
++    for(int i=101;i<=106;++i) CHECK(!me.Allows(i,8,true));
++    me.guild=17;me.self=5;me.level=3;
++    CHECK(me.Allows(Leave,0,false) && me.Allows(Points,0,false));
++    CHECK(!me.Allows(Invite,0,false) && !me.Allows(Expel,8,true));
++    CHECK(!me.Allows(Position,8,true) && !me.Allows(Notice,0,false));
++    me.rights=19;
++    CHECK(me.Allows(Notice,0,false) && me.Allows(Invite,0,false));
++    CHECK(!me.Allows(Expel,5,true) && !me.Allows(Expel,8,false));
++    CHECK(me.Confirm(17,5,Expel,8,true));
++    CHECK(!me.Confirm(18,5,Expel,8,true) && !me.Confirm(17,6,Expel,8,true));
++    me.master=true;
++    CHECK(!me.Allows(Leave,0,false) && !me.Allows(Nickname,8,true));
++    me.level=4;
++    CHECK(me.Allows(Nickname,8,true) && me.Allows(Position,8,true));
++    Approval pending;
++    pending.Open(34,me);
++    CHECK(!pending.Take(35,me,Position,8,true));
++    CHECK(pending.Take(34,me,Position,8,true) && !pending.Take(34,me,Position,8,true));
++    pending.Open(42,me);
++    me.rights=0;
++    CHECK(!pending.Take(42,me,Notice,0,false));
++    CHECK(!me.Confirm(17,5,Expel,8,true));
++    CHECK(Page(-6,0)==0 && Page(6,6)==0 && Page(6,7)==6 && Page(60,50)==48);
++    printf("PASS %d guild checks\n",checks);
++    return 0;
++}
+diff --git a/tools/tests/UIWindowPlugin.cpp b/tools/tests/UIWindowPlugin.cpp
+--- a/tools/tests/UIWindowPlugin.cpp
++++ b/tools/tests/UIWindowPlugin.cpp
+@@ -75,11 +75,25 @@
+     HWND list=GetDlgItem(h,IDC_ROWS);
+     REQUIRE(!ListView_GetItemCount(list));
+     settings.bySecurityGroup=1;
++    SendMessageA(h,WM_COMMAND,MAKEWPARAM(IDC_SOURCE,CBN_SELCHANGE),0);
++    REQUIRE(ListView_GetItemCount(list)==UIProfile::Count);
++    char first[32]={0};
++    GetDlgItemTextA(h,IDC_CURRENT,first,sizeof(first));
++    REQUIRE(!strcmp(first,"1"));
+     SendMessageA(h,WM_COMMAND,IDC_QUERY,0);
+     REQUIRE(ListView_GetItemCount(list)==UIProfile::Count);
+     for(int i=0;i<UIProfile::Count;++i)
+     {
+         SelectRow(list,i);
++        char value[32]={0},field[32]={0};
++        ListView_GetItemText(list,i,1,value,32);
++        GetDlgItemTextA(h,IDC_CURRENT,field,sizeof(field));
++        const char* expected=i==UIProfile::Cape ? "1 (locked)" : i==UIProfile::AlchemyTabs ? "4" :
++            (i==UIProfile::Guild || i==UIProfile::BuffWnd) ? "0" : "1";
++        char description[192]={0};
++        ListView_GetItemText(list,i,2,description,192);
++        REQUIRE(strstr(description,i==UIProfile::Cape?"Plugin build | ":"Default | ")==description);
++        REQUIRE(!strcmp(value,expected) && !strcmp(field,expected));
+         REQUIRE(!!IsWindowEnabled(GetDlgItem(h,IDC_UPDATE))==UIProfile::Editable(i));
+         REQUIRE(!!IsWindowEnabled(GetDlgItem(h,IDC_NEW))==UIProfile::Editable(i));
+     }
+@@ -110,6 +124,23 @@
+     LiveTooltip::Profile tip;
+     REQUIRE(LiveTooltip::Read(server,tip) && tip.revision==1 && !tip.old);
+     REQUIRE(UIProfile::WindowStore::Read(server,profile) && profile.revision==2);
++    SelectRow(list,UIProfile::Guild);
++    REQUIRE(!UIProfile::Enabled(profile.old,UIProfile::Guild));
++    DWORD prior=profile.old;
++    Save(h,"2");
++    REQUIRE(UIProfile::WindowStore::Read(server,profile) && profile.revision==2);
++    Save(h,"1");
++    REQUIRE(UIProfile::WindowStore::Read(server,profile) && profile.revision==3);
++    REQUIRE(profile.old==(prior|UIProfile::Bit(UIProfile::Guild)));
++    char saved[32]={0};
++    ListView_GetItemText(list,UIProfile::Guild,1,saved,32);
++    REQUIRE(!strcmp(saved,"1"));
++    ListView_GetItemText(list,UIProfile::Guild,2,saved,32);
++    REQUIRE(strstr(saved,"Published | ")==saved);
++    GetDlgItemTextA(h,IDC_CURRENT,saved,sizeof(saved));
++    REQUIRE(!strcmp(saved,"1"));
++    Save(h,"0");
++    REQUIRE(UIProfile::WindowStore::Read(server,profile) && profile.revision==4 && profile.old==prior);
+     KillTimer(NULL,timer);
+     SendMessageA(h,WM_COMMAND,IDC_CLEAR,0);
+     REQUIRE(!ListView_GetItemCount(list));
+diff --git a/tools/tests/UIWindowProfile.cpp b/tools/tests/UIWindowProfile.cpp
+--- a/tools/tests/UIWindowProfile.cpp
++++ b/tools/tests/UIWindowProfile.cpp
+@@ -24,7 +24,7 @@
+     CUIWindowSwitch& ui=CUIWindowSwitch::Instance();
+     if(argc>1)
+     {
+-        CHECK(!ui.bOldLogin && !ui.bOldUnderBar && ui.OldAlchemyTabCount==2);
++        CHECK(ui.bOldGuild && !ui.bOldLogin && !ui.bOldUnderBar && ui.OldAlchemyTabCount==2);
+         CHECK(ui.bOldCombatLog && ui.bDisableTargetMenu && !ui.oldBuffWnd);
+         printf("PASS restart %d\n",count);
+         return 0;
+@@ -33,11 +33,15 @@
+     CHECK(WindowStore::Read(dir,start) && !start.revision && start.old==Defaults());
+     CHECK(ui.bOldTooltip && ui.bOldLogin && ui.bOldQuest && ui.OldAlchemyTabCount==4);
+     DWORD flags=Defaults();
+-    CHECK(!Set(flags,Tooltip,0) && !Set(flags,Guild,0) && !Set(flags,Cape,0));
++    CHECK(!Set(flags,Tooltip,0) && !Set(flags,Guild,2) && !Set(flags,Cape,0));
++    CHECK(!ui.bOldGuild && !Enabled(flags,Guild) && Editable(Guild) && !Live(Guild));
++    DWORD legacy=flags;
++    CHECK(!Decode(LegacyVersion,flags|Bit(Guild),legacy) && legacy==flags);
++    CHECK(Decode(LegacyVersion,flags,legacy));
+     CHECK(!Set(flags,-1,0) && !Set(flags,Count,1));
+     CHECK(!Set(flags,AlchemyTabs,3) && !Set(flags,WorldMap,2) && flags==Defaults());
+     CHECK(!WindowStore::Publish(dir,start,Bit(Cape)));
+-    for(int i=CombatLog;i<Guild;++i)
++    for(int i=CombatLog;i<Cape;++i)
+     {
+         int value=i==AlchemyTabs?2:!Enabled(flags,i);
+         DWORD previous=flags;
+@@ -57,6 +61,8 @@
+     ui.ReceiveProfile(Version,flags);
+     ui.ReceiveProfile(Version,flags);
+     CHECK(!ui.bOldCombatLog && !ui.bDisableTargetMenu && ui.oldBuffWnd && layouts==1);
++    ui.ReceiveProfile(LegacyVersion,flags & ~Bit(Guild));
++    CHECK(!ui.bOldGuild);
+     CHECK(ui.bOldLogin && ui.bOldExchange && ui.OldAlchemyTabCount==4);
+     ui.BeginInterface();
+     CHECK(ui.bOldLogin && !ui.bOldExchange && ui.OldAlchemyTabCount==2);
+@@ -70,7 +76,7 @@
+     CHECK(menus==1 && layouts==2 && ui.bDisableTargetMenu && !ui.oldBuffWnd);
+     ui.BeginInterface();
+     ui.BeginCharacterSelect();
+-    CHECK(ui.bOldLogin && ui.bOldUnderBar && ui.bItemLinking && ui.OldAlchemyTabCount==4);
++    CHECK(!ui.bOldGuild && ui.bOldLogin && ui.bOldUnderBar && ui.bItemLinking && ui.OldAlchemyTabCount==4);
+     ui.ReceiveProfile(Version,flags);
+     CHECK(!warnings);
+     printf("PASS %d checks\n",count);
+diff --git a/tools/tests/UIWindowProfile.ps1 b/tools/tests/UIWindowProfile.ps1
+--- a/tools/tests/UIWindowProfile.ps1
++++ b/tools/tests/UIWindowProfile.ps1
+@@ -9,6 +9,8 @@
+     cmd /c "call toolchain\env.cmd && $cl /Fe$out\tip.exe tools\tests\LiveTooltip.cpp && $out\tip.exe"
+     if($LASTEXITCODE){throw 'OldTooltip regression failed'}
+     New-Item -ItemType Directory -Path "$out\wire" | Out-Null
++    cmd /c "call toolchain\env.cmd && $cl /Fe$out\guild.exe tools\tests\OldGuild.cpp && $out\guild.exe"
++    if($LASTEXITCODE){throw 'Guild test failed'}
+     $client=Get-Content SilkroadOnline/Client/client/Network/CNetProcessIn.cpp -Raw
+     $server=Get-Content SilkroadOnline/Server/SR_GameServer/Game.cpp -Raw
+     $a=$client.IndexOf('void CNetProcessIn::OnLiveTooltip(')
+diff --git a/tools/tests/UIWindowWire.cpp b/tools/tests/UIWindowWire.cpp
+--- a/tools/tests/UIWindowWire.cpp
++++ b/tools/tests/UIWindowWire.cpp
+@@ -44,6 +44,12 @@
+   return &outgoing;
+  }
+  void SendMsgToPeer(CMsg* msg){
++  if(msg->data.m_nWritten==5 && msg->data.buf[0]==2)
++  {
++   DWORD legacy=0;
++   memcpy(&legacy,msg->data.buf+1,4);
++   assert((legacy&UIProfile::Bit(UIProfile::Guild))==0);
++  }
+   CNetProcessIn net;
+   net.OnLiveTooltip(&msg->data);
+   assert(msg->data.m_nRead==msg->data.m_nWritten);
+@@ -83,21 +89,21 @@
+  assert(UIProfile::WindowStore::Publish(dir,windows,UIProfile::Defaults()));
+  assert(RefreshTooltipProfile());
+  SendLiveTooltip(&a);
+- assert(a.sent==1 && received==UIProfile::Defaults());
++ assert(a.sent==2 && received==UIProfile::Defaults());
+  assert(!RefreshTooltipProfile());
+  LiveTooltip::Profile tip;
+  assert(LiveTooltip::Publish(dir,tip,0) && RefreshTooltipProfile());
+  SendLiveTooltip(&b);
+- assert(b.sent==2 && !CUIWindowSwitch::Instance().bOldTooltip);
++ assert(b.sent==3 && !CUIWindowSwitch::Instance().bOldTooltip);
+  assert(UIProfile::WindowStore::Read(dir,windows));
+- assert(UIProfile::WindowStore::Publish(dir,windows,UIProfile::Bit(UIProfile::UnderBar)));
++ assert(UIProfile::WindowStore::Publish(dir,windows,(UIProfile::Bit(UIProfile::UnderBar)|UIProfile::Bit(UIProfile::Guild))));
+  assert(RefreshTooltipProfile());
+  SendLiveTooltip(&a);
+- assert(a.sent==3 && received==UIProfile::Bit(UIProfile::UnderBar));
++ assert(a.sent==5 && received==(UIProfile::Bit(UIProfile::UnderBar)|UIProfile::Bit(UIProfile::Guild)));
+  for(int n=0;n<=6;++n){
+   CMsgStreamBuffer invalid={0,n,{2,1,0,0,0,0,0,0}};
+   net.OnLiveTooltip(&invalid);
+-  assert(invalid.m_nRead==n && received==UIProfile::Bit(UIProfile::UnderBar));
++  assert(invalid.m_nRead==n && received==(UIProfile::Bit(UIProfile::UnderBar)|UIProfile::Bit(UIProfile::Guild)));
+  }
+- puts("PASS server sender / client receiver, v1 + v2, reconnect, malformed lengths and flags");
++ puts("PASS server sender / client receiver, v1 + v2 + v3, reconnect, malformed lengths and flags");
+ }

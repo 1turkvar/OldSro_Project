@@ -1043,7 +1043,7 @@ void CNIFUnderMenuBar::OnMenuButtonClick()
         break;
     case 83:  g_pCGInterface->ToggleWindow72();              break;
     case 93:  g_pCGInterface->TogglePartyMatchWnd(1);        break;
-    case 96:  static_cast<CNIFGuildWnd*>(g_NInterfaceResource.GetInterface(176))->ToggleGuildWindow();     break;
+    case 96:  g_pCGInterface->ToggleGuildWindow();     break;
     case 99:  g_pCGInterface->ToggleWindow77();              break;
     case 102: g_pCGInterface->ToggleMentorMatchWnd(1);       break;
     case 104:

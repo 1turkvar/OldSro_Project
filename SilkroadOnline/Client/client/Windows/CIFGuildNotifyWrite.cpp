@@ -1,5 +1,7 @@
 #include "ClientNet.h"                 // winsock2.h before windows.h (CInterfaceNetSender.h)
 #include "CIFGuildNotifyWrite.h"
+#include "OldGuildAccess.h"
+namespace { OldGuild::Approval s_approval; }
 #include "CIFEdit.h"
 #include "CIFStatic.h"
 #include "CIFDragableArea.h"                    // g_CIFDragableAreaRuntimeClass
@@ -163,6 +165,7 @@ void CIFGuildNotifyWrite::UpdateChildrenAndOrder()
 void CIFGuildNotifyWrite::SetNoticeType(BYTE byType)
 {
     m_byNoticeType = byType;
+    if(CUIWindowSwitch::Instance().bOldGuild && byType==NOTICE_GUILD) s_approval.Open(GetWindowId(),OldGuild::Local());
     if ( byType == NOTICE_GUILD )
         m_pCaption->SetText(g_TextStringManager.GetText(L"UIIT_STT_GUILD_COMMON_KNOW")->c_str());
     else if ( byType == NOTICE_TRAINING_CAMP )
@@ -199,6 +202,8 @@ char CIFGuildNotifyWrite::SubmitNotice()
             g_pCGInterface->ShowSystemMessage(SYSMSG_GUILD, TEXT_NO_TEXT, kSystemMessageColor, 0, 1);
             return 0;
         }
+        if(CUIWindowSwitch::Instance().bOldGuild &&
+       !s_approval.Take(GetWindowId(),OldGuild::Local(),OldGuild::Notice,0,OldGuild::Exists(0))) return 0;
         g_InterfaceNetSender.SendGuildNotice(&strTitle, &strText);
         break;
     case NOTICE_TRAINING_CAMP:

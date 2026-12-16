@@ -32,7 +32,7 @@ CUIWindowSwitch::CUIWindowSwitch()
       bOldQuest(true),
       bOldWorldMap(true),
       bOldItemMall(true),
-      bOldGuild(true),
+      bOldGuild(false),
       bOldStallNetwork(true),
       bOldEnchant(true),
       bOldCos(true),
@@ -67,6 +67,7 @@ void CUIWindowSwitch::BeginInterface()
     using namespace UIProfile;
     bOldMainPopupTabs=Enabled(pending,MainPopupTabs);
     bOldUnderBar=Enabled(pending,UnderBar);
+    bOldGuild=Enabled(pending,Guild);
     bOldQuest=Enabled(pending,Quest);
     bOldWorldMap=Enabled(pending,WorldMap);
     bOldItemMall=Enabled(pending,ItemMall);

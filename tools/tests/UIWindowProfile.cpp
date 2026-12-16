@@ -24,7 +24,7 @@ int main(int argc,char**)
     CUIWindowSwitch& ui=CUIWindowSwitch::Instance();
     if(argc>1)
     {
-        CHECK(!ui.bOldLogin && !ui.bOldUnderBar && ui.OldAlchemyTabCount==2);
+        CHECK(ui.bOldGuild && !ui.bOldLogin && !ui.bOldUnderBar && ui.OldAlchemyTabCount==2);
         CHECK(ui.bOldCombatLog && ui.bDisableTargetMenu && !ui.oldBuffWnd);
         printf("PASS restart %d\n",count);
         return 0;
@@ -33,11 +33,15 @@ int main(int argc,char**)
     CHECK(WindowStore::Read(dir,start) && !start.revision && start.old==Defaults());
     CHECK(ui.bOldTooltip && ui.bOldLogin && ui.bOldQuest && ui.OldAlchemyTabCount==4);
     DWORD flags=Defaults();
-    CHECK(!Set(flags,Tooltip,0) && !Set(flags,Guild,0) && !Set(flags,Cape,0));
+    CHECK(!Set(flags,Tooltip,0) && !Set(flags,Guild,2) && !Set(flags,Cape,0));
+    CHECK(!ui.bOldGuild && !Enabled(flags,Guild) && Editable(Guild) && !Live(Guild));
+    DWORD legacy=flags;
+    CHECK(!Decode(LegacyVersion,flags|Bit(Guild),legacy) && legacy==flags);
+    CHECK(Decode(LegacyVersion,flags,legacy));
     CHECK(!Set(flags,-1,0) && !Set(flags,Count,1));
     CHECK(!Set(flags,AlchemyTabs,3) && !Set(flags,WorldMap,2) && flags==Defaults());
     CHECK(!WindowStore::Publish(dir,start,Bit(Cape)));
-    for(int i=CombatLog;i<Guild;++i)
+    for(int i=CombatLog;i<Cape;++i)
     {
         int value=i==AlchemyTabs?2:!Enabled(flags,i);
         DWORD previous=flags;
@@ -57,6 +61,8 @@ int main(int argc,char**)
     ui.ReceiveProfile(Version,flags);
     ui.ReceiveProfile(Version,flags);
     CHECK(!ui.bOldCombatLog && !ui.bDisableTargetMenu && ui.oldBuffWnd && layouts==1);
+    ui.ReceiveProfile(LegacyVersion,flags & ~Bit(Guild));
+    CHECK(!ui.bOldGuild);
     CHECK(ui.bOldLogin && ui.bOldExchange && ui.OldAlchemyTabCount==4);
     ui.BeginInterface();
     CHECK(ui.bOldLogin && !ui.bOldExchange && ui.OldAlchemyTabCount==2);
@@ -70,7 +76,7 @@ int main(int argc,char**)
     CHECK(menus==1 && layouts==2 && ui.bDisableTargetMenu && !ui.oldBuffWnd);
     ui.BeginInterface();
     ui.BeginCharacterSelect();
-    CHECK(ui.bOldLogin && ui.bOldUnderBar && ui.bItemLinking && ui.OldAlchemyTabCount==4);
+    CHECK(!ui.bOldGuild && ui.bOldLogin && ui.bOldUnderBar && ui.bItemLinking && ui.OldAlchemyTabCount==4);
     ui.ReceiveProfile(Version,flags);
     CHECK(!warnings);
     printf("PASS %d checks\n",count);

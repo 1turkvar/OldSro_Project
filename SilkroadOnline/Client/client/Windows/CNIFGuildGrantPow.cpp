@@ -1,4 +1,6 @@
 #include "CNIFGuildGrantPow.h"
+#include "OldGuildAccess.h"
+namespace { OldGuild::Approval s_rights; }
 #include "CNIFGuildGrantPowSlot.h"
 #include "CNIFGuildWnd.h"
 #include "CNIFScrollBar.h"
@@ -140,6 +142,7 @@ void CNIFGuildGrantPow::RegisterSlot(CNIFGuildGrantPowSlot* pSlot)
 // 0x5AC000
 void CNIFGuildGrantPow::SetRowsEditable(BYTE bEditable)
 {
+    if(CUIWindowSwitch::Instance().bOldGuild) s_rights.Open(GetWindowId(),OldGuild::Local());
     for ( size_t i = 0; i < m_vecSlots.size(); ++i )
         m_vecSlots[i]->m_bEditable = bEditable;
 }
@@ -201,7 +204,9 @@ void CNIFGuildGrantPow::RebuildEntryList(const LVector<DWORD>::Type& vecMemberId
     for ( size_t i = 0; i < vecIds.size(); ++i )
     {
         const DWORD dwMemberId = vecIds[i];
-        const LWString& strName = g_charDependentData.FindGuildMember(dwMemberId)->strName;
+        const SGuildMember* current=g_charDependentData.FindGuildMember(dwMemberId);
+        if(!current) continue;
+        const LWString& strName = current->strName;
         if ( !g_charDependentData.IsGuildMaster(strName) )
             mapByName.insert(LMultiMap<LWString, DWORD>::Type::value_type(strName, dwMemberId));
     }
@@ -221,12 +226,18 @@ void CNIFGuildGrantPow::RebuildEntryList(const LVector<DWORD>::Type& vecMemberId
 // 0x5ACE60
 void CNIFGuildGrantPow::SendChangedRights()
 {
+    if(CUIWindowSwitch::Instance().bOldGuild)
+    {
+        const OldGuild::Member me=OldGuild::Local();
+        if(!me.master || !s_rights.Take(GetWindowId(),me,OldGuild::Grant,0,false)) return;
+    }
     typedef std::pair<DWORD, DWORD> SRightsChange;   // member id, edited rights
     LVector<SRightsChange>::Type vecChanged;
     for ( size_t i = 0; i < m_vecMemberIds.size(); ++i )
     {
         const DWORD dwMemberId = m_vecMemberIds[i];
         const SGuildMember* pMember = g_charDependentData.FindGuildMember(dwMemberId);
+        if(!pMember || i>=m_vecRights.size()) return;
         if ( m_vecRights.at(i) != pMember->dwGrantRights )
             vecChanged.push_back(SRightsChange(dwMemberId, m_vecRights.at(i)));
     }

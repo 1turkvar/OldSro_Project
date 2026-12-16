@@ -44,6 +44,12 @@ struct CGObjPC {
   return &outgoing;
  }
  void SendMsgToPeer(CMsg* msg){
+  if(msg->data.m_nWritten==5 && msg->data.buf[0]==2)
+  {
+   DWORD legacy=0;
+   memcpy(&legacy,msg->data.buf+1,4);
+   assert((legacy&UIProfile::Bit(UIProfile::Guild))==0);
+  }
   CNetProcessIn net;
   net.OnLiveTooltip(&msg->data);
   assert(msg->data.m_nRead==msg->data.m_nWritten);
@@ -83,21 +89,21 @@ int main(){
  assert(UIProfile::WindowStore::Publish(dir,windows,UIProfile::Defaults()));
  assert(RefreshTooltipProfile());
  SendLiveTooltip(&a);
- assert(a.sent==1 && received==UIProfile::Defaults());
+ assert(a.sent==2 && received==UIProfile::Defaults());
  assert(!RefreshTooltipProfile());
  LiveTooltip::Profile tip;
  assert(LiveTooltip::Publish(dir,tip,0) && RefreshTooltipProfile());
  SendLiveTooltip(&b);
- assert(b.sent==2 && !CUIWindowSwitch::Instance().bOldTooltip);
+ assert(b.sent==3 && !CUIWindowSwitch::Instance().bOldTooltip);
  assert(UIProfile::WindowStore::Read(dir,windows));
- assert(UIProfile::WindowStore::Publish(dir,windows,UIProfile::Bit(UIProfile::UnderBar)));
+ assert(UIProfile::WindowStore::Publish(dir,windows,(UIProfile::Bit(UIProfile::UnderBar)|UIProfile::Bit(UIProfile::Guild))));
  assert(RefreshTooltipProfile());
  SendLiveTooltip(&a);
- assert(a.sent==3 && received==UIProfile::Bit(UIProfile::UnderBar));
+ assert(a.sent==5 && received==(UIProfile::Bit(UIProfile::UnderBar)|UIProfile::Bit(UIProfile::Guild)));
  for(int n=0;n<=6;++n){
   CMsgStreamBuffer invalid={0,n,{2,1,0,0,0,0,0,0}};
   net.OnLiveTooltip(&invalid);
-  assert(invalid.m_nRead==n && received==UIProfile::Bit(UIProfile::UnderBar));
+  assert(invalid.m_nRead==n && received==(UIProfile::Bit(UIProfile::UnderBar)|UIProfile::Bit(UIProfile::Guild)));
  }
- puts("PASS server sender / client receiver, v1 + v2, reconnect, malformed lengths and flags");
+ puts("PASS server sender / client receiver, v1 + v2 + v3, reconnect, malformed lengths and flags");
 }

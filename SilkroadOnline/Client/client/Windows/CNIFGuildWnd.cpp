@@ -1,5 +1,8 @@
 #include "../Core/CClientLevelLimits.h"
 #include "CNIFGuildWnd.h"
+#include "CIFCommunity.h"
+#include "CUIWindowSwitch.h"
+#include "OldGuildAccess.h"
 #include "CGuildManager.h"
 #include "CNIFGuildUserSlot.h"
 #include "CNIFGuildNotifyView.h"
@@ -312,11 +315,33 @@ void CNIFGuildWnd::DestroyMsgBox()
     }
 }
 
-// 0x5B4630: the original ignores pBox (m_pMsgBox is the box).
-int CNIFGuildWnd::OnExpelBoxResult(CIFMessageBox* /*pBox*/, int nResult)
+namespace
 {
-    if ( nResult == 1 )
-        g_InterfaceNetSender.SendGuildExpel(m_dwSelectedMemberId);
+    void BindGuildBox(CIFMessageBox* box,DWORD target)
+    {
+        if(!box || !CUIWindowSwitch::Instance().bOldGuild) return;
+        OldGuild::Member me=OldGuild::Local();
+        box->SetParam("ClassicGuild",me.guild);
+        box->SetParam("ClassicSelf",me.self);
+        box->SetParam("ClassicTarget",target);
+    }
+}
+
+bool CNIFGuildWnd::CanConfirmClassic(CIFMessageBox* box,int command,DWORD target)
+{
+    if(!box) return false;
+    DWORD guild=box->GetParam("ClassicGuild");
+    if(guild==MAXDWORD) return true;
+    if(command!=OldGuild::Leave && target!=box->GetParam("ClassicTarget")) return false;
+    return OldGuild::Local().Confirm(guild,box->GetParam("ClassicSelf"),command,target,OldGuild::Exists(target));
+}
+
+int CNIFGuildWnd::OnExpelBoxResult(CIFMessageBox* pBox, int nResult)
+{
+    if(!pBox || pBox!=m_pMsgBox) return 1;
+    DWORD member=CUIWindowSwitch::Instance().bOldGuild ? pBox->GetParam("ClassicTarget") : m_dwSelectedMemberId;
+    if(nResult==1 && CanConfirmClassic(pBox,OldGuild::Expel,member))
+        g_InterfaceNetSender.SendGuildExpel(member);
     DestroyMsgBox();
     return 1;
 }
@@ -336,8 +361,34 @@ void CNIFGuildWnd::ShowCommunityView()
 }
 
 // 0x5B4980
+CNIFGuildWnd* CNIFGuildWnd::Controller()
+{
+    return g_pCGInterface ? static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd()) : NULL;
+}
+
+// The existing owner keeps its six page objects, input bindings and network handlers.
+void CNIFGuildWnd::OpenFromClassic(int tab)
+{
+    if(tab<0 || tab>5) return;
+    if(tab<3) ShowGuildView(); else ShowCommunityView();
+    SetVisible(1);
+    CNIFWnd* parent=tab<3 ? this : m_pCommunityView;
+    for(int i=0;i<3;++i)
+    {
+        CNIFTabButton* button=static_cast<CNIFTabButton*>(parent->FindChildById(CONTROL_TAB_GUILD+i));
+        if(button) button->SetActive(i==tab%3);
+    }
+    if(tab<3) SetGuildTab(tab+1);
+    if(tab==5)
+    {
+        CNIFLetter* letter=static_cast<CNIFLetter*>(parent->FindChildById(700));
+        if(letter) letter->SetComposeMode(0);
+    }
+}
+
 void CNIFGuildWnd::ToggleGuildWindow()
 {
+    if(CUIWindowSwitch::Instance().bOldGuild && !IsVisible() && CIFCommunity::ToggleClassic()) return;
     if ( IsVisible() )
     {
         ShowGuildView();
@@ -461,6 +512,7 @@ int CNIFGuildWnd::SetVisible(unsigned char bVisible)
 {
     if ( bVisible )
     {
+        CIFCommunity::HideClassic();
         RefreshGuildPanels();
         CGInterface::CenterNifWnd(176);
         CNIFWnd* pGrantPow = static_cast<CNIFWnd*>(
@@ -560,6 +612,7 @@ int CNIFGuildWnd::OnBindControls(const int* /*pInfo*/, const void* /*pArgument*/
 // 0x5B5EB0
 void CNIFGuildWnd::RefreshGuildInfo()
 {
+    CIFCommunity::InvalidateGuild();
     SGuildInfo* pGuild = g_charDependentData.GetGuild();
     CNIFGuildNotifySlot* pNoticeToggle = static_cast<CNIFGuildNotifySlot*>(
         static_cast<CNIFWnd*>(FindChildById(CONTROL_GUILD_PAGE))->FindChildById(CONTROL_NOTICE_TOGGLE));
@@ -633,6 +686,12 @@ void CNIFGuildWnd::OnMemberButtonClicked()
             return;
     }
 
+    RunMemberAction(nButton);
+}
+
+void CNIFGuildWnd::RunMemberAction(int nButton)
+{
+    if(nButton<0 || nButton>=MEMBER_BUTTON_COUNT) return;
     switch ( nButton )
     {
     case BUTTON_INVITE:
@@ -658,6 +717,8 @@ void CNIFGuildWnd::OnMemberButtonClicked()
             RECT rcBox = { 0, 0, 280, 144 };
             m_pMsgBox = static_cast<CIFMessageBox*>(
                 CGWnd::CreateWnd(this, &g_CIFMessageBoxRuntimeClass, &rcBox, 0, 0));
+            if(!m_pMsgBox) return;
+            BindGuildBox(m_pMsgBox,m_dwSelectedMemberId);
             m_pMsgBox->SwitchBoxType(CIFMessageBox::LAYOUT_SIMPLE);
             const SGuildMember* pMember = g_charDependentData.FindGuildMember(m_dwSelectedMemberId);
             if ( pMember )
@@ -670,6 +731,7 @@ void CNIFGuildWnd::OnMemberButtonClicked()
                 m_pMsgBox->SetNotifyTarget(this);
                 g_pCGInterface->CenterWndOnScreen(m_pMsgBox, 0);
             }
+            else DestroyMsgBox();
         }
         break;
 
@@ -681,6 +743,9 @@ void CNIFGuildWnd::OnMemberButtonClicked()
             RECT rcBox = { pt.x, pt.y, 280, 144 };
             m_pMsgBox = static_cast<CIFMessageBox*>(
                 CGWnd::CreateWnd(g_pCGInterface, &g_CIFMessageBoxRuntimeClass, &rcBox, 500, 0));
+            if(!m_pMsgBox) return;
+            BindGuildBox(m_pMsgBox,m_dwSelectedMemberId);
+            if(CUIWindowSwitch::Instance().bOldGuild) m_pMsgBox->SetNotifyTarget(this);
             m_pMsgBox->SetParam("UserName", m_dwSelectedMemberId);
             m_pMsgBox->SwitchBoxType(CIFMessageBox::LAYOUT_INSERT_MSG);
             m_pMsgBox->SetInputBoxLayout(CIFMessageBox::INPUTBOX_GUILD_NAME_GRANT);
@@ -724,6 +789,9 @@ void CNIFGuildWnd::OpenGuildPointUpWnd()
 // 0x5B69B0
 int CNIFGuildWnd::OnNicknameBoxResult(CIFMessageBox* pBox, int nResult)
 {
+    if(!pBox || pBox!=m_pMsgBox) return 1;
+    DWORD member=CUIWindowSwitch::Instance().bOldGuild ? pBox->GetParam("UserName") : m_dwSelectedMemberId;
+    if(!CanConfirmClassic(pBox,OldGuild::Nickname,member)){DestroyMsgBox();return 1;}
     if ( pBox->m_byLayout == CIFMessageBox::LAYOUT_INSERT_MSG                       // 0x63B5D0 (inline)
          && pBox->m_byInputBoxType == CIFMessageBox::INPUTBOX_GUILD_NAME_GRANT      // 0x63BE20 (inline)
          && nResult == 1 )
@@ -737,9 +805,11 @@ int CNIFGuildWnd::OnNicknameBoxResult(CIFMessageBox* pBox, int nResult)
         }
         CStringCheck* pFilter = static_cast<CGame*>(g_pMainFrame)->m_pStringCheck;   // 0x4F9C90 (inline)
         if ( pFilter->IsAllowedGuildName(strNickName) )
-            g_pCGInterface->GetMessageBoxManager()->CreateMessageBox(g_pCGInterface, MSGBOX_TYPE_GUILD_NICKNAME,
-                                                                     m_dwSelectedMemberId, g_dwLocalPlayerGID,
-                                                                     strNickName);
+        {
+            CIFMessageBox* confirm=g_pCGInterface->GetMessageBoxManager()->CreateMessageBox(
+                g_pCGInterface,MSGBOX_TYPE_GUILD_NICKNAME,member,g_dwLocalPlayerGID,strNickName);
+            BindGuildBox(confirm,member);
+        }
         else
             g_pCGInterface->ShowSystemMessage(16, 19533, 0xFFDBC99B, 0, 1);
     }
@@ -750,6 +820,7 @@ int CNIFGuildWnd::OnNicknameBoxResult(CIFMessageBox* pBox, int nResult)
 // 0x5B7B80
 void CNIFGuildWnd::OnGuildUpdate(CMsgStreamBuffer* pMsg)
 {
+    CIFCommunity::InvalidateGuild();
     SGuildInfo* pGuild = g_charDependentData.GetGuild();
     if ( !pGuild->by04 )
     {
@@ -850,6 +921,7 @@ void CNIFGuildWnd::SetGuildNotificationChecked(BYTE bChecked)
 // length after SortMemberList).
 void CNIFGuildWnd::RefreshMemberRows()
 {
+    CIFCommunity::InvalidateGuild();
     size_t nMember = (size_t)m_pScrollBar->m_nPos;
     for ( size_t nRow = 0; nRow < m_vecSlots.size(); ++nRow, ++nMember )
     {
@@ -870,6 +942,7 @@ void CNIFGuildWnd::SelectGuildUser(DWORD dwMemberId)
     for ( size_t i = 0; i < m_vecSlots.size(); ++i )
         m_vecSlots[i]->SetSelected(dwMemberId);
     m_dwSelectedMemberId = dwMemberId;
+    CIFCommunity::InvalidateGuild();
 }
 
 // 0x5B8720
@@ -1069,6 +1142,8 @@ void CNIFGuildWnd::AddMember(DWORD dwMemberId, const LWString& strName, DWORD dw
 // 0x5BAF30: the original copies the leaving member's name first (unused).
 void CNIFGuildWnd::RemoveMember(DWORD dwMemberId)
 {
+    if(CUIWindowSwitch::Instance().bOldGuild && m_dwSelectedMemberId==dwMemberId)
+        SelectGuildUser(0);
     g_charDependentData.RemoveGuildMember(dwMemberId);
     g_charDependentData.RecomputeGuildMemberRanks();
     RebuildMemberList();
@@ -1110,6 +1185,7 @@ void CNIFGuildWnd::RefreshGuildPanels()
 // 0x5BB1B0
 void CNIFGuildWnd::OnMemberUpdate(DWORD dwMemberId, BYTE byFlags, CMsgStreamBuffer* pMsg)
 {
+    CIFCommunity::InvalidateGuild();
     SGuildMember* pMember = g_charDependentData.FindGuildMember(dwMemberId);
     if ( !pMember && !BSAssertDialog(742, s_szSourceFile, "Illigal Guild Member : %d", dwMemberId) )
         __debugbreak();
@@ -1282,6 +1358,8 @@ void CNIFGuildWnd::OnMemberUpdate(DWORD dwMemberId, BYTE byFlags, CMsgStreamBuff
 // 0x5BBD60
 void CNIFGuildWnd::ResetGuild()
 {
+    if(CUIWindowSwitch::Instance().bOldGuild) SelectGuildUser(0);
+    CIFCommunity::InvalidateGuild();
     g_charDependentData.ClearAllGuildData();
     RefreshGuildPanels();
 }

@@ -107,6 +107,10 @@ public:
     void ShowGuildNotice(BYTE bShow);
     // 0x5B4980 (CGInterface): toggle the window, opened in the guild view.
     void ToggleGuildWindow();
+    static CNIFGuildWnd* Controller();
+    void OpenFromClassic(int tab);
+    void RunMemberAction(int button);
+    static bool CanConfirmClassic(CIFMessageBox* box,int command,DWORD target);
     // 0x5B49C0 (CIFLetterAlarmGuide): toggle the window, opened in the community view.
     void ToggleCommunityWindow();
     // 0x5B5460: switch to tab nTab (0 keeps the current one) and refresh the member buttons.

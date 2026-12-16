@@ -23,6 +23,7 @@
 #include "CIFAlchemyReinforce.h"
 #include "CIFUnderBar.h"
 #include "CUIWindowSwitch.h"
+#include "OldGuildRules.h"
 #include "CIFParty.h"
 #include "CIFApprenticeShip.h"                   // the main popup's apprenticeship panel (77)
 #include "CIFApprenticeShipHonorRanking.h"
@@ -1779,7 +1780,8 @@ char CGInterface::OnCreate(int nParam)
     m_windows.FindValueByKey(CONTROL_PLAYER_MINI_INFO, true)->SetVisible(1);
     m_windows.FindValueByKey(CONTROL_WINDOW_16, true)->SetVisible(1);
     m_windows.FindValueByKey(WND_SYSTEM_MENU, true)->SetVisible(0);
-    m_windows.FindValueByKey(CONTROL_WINDOW_23, true)->SetVisible(0);
+    if ( m_windows.FindValueByKey(CONTROL_WINDOW_23, true) )
+        m_windows.FindValueByKey(CONTROL_WINDOW_23, true)->SetVisible(0);
     m_windows.FindValueByKey(WND_EXCHANGE, true)->SetVisible(0);
 
     CIFMainPopup* pMainPopup = static_cast<CIFMainPopup*>(m_pMainPopupWnd);
@@ -3943,7 +3945,7 @@ void CGInterface::HandleEscape()
         pTop = m_windows.FindValueByKey(WND_STALL, true);
     else if ( m_windows.FindValueByKey(WND_EXCHANGE, true)->IsVisible() )
         pTop = m_windows.FindValueByKey(WND_EXCHANGE, true);
-    else if ( m_windows.FindValueByKey(WND_23, true)->IsVisible() )
+    else if ( m_windows.FindValueByKey(WND_23, true) && m_windows.FindValueByKey(WND_23, true)->IsVisible() )
         pTop = m_windows.FindValueByKey(WND_23, true);
     if ( pTop )
     {
@@ -6156,6 +6158,20 @@ namespace
 bool CGInterface::ExecuteActionAndClose(CIFMessageBox* pBox, int /*nUnused*/, LWString* /*pUnused*/)
 {
     const int nMsgType = pBox->m_nMsgType;
+    if(pBox->m_nAnswer==1 && pBox->GetParam("ClassicGuild")!=MAXDWORD)
+    {
+        bool allowed=true;
+        if(nMsgType==CIFMessageBox::MSGBOX_GUILD_SECESSION)
+        {
+            CIF_NPCWindow* npc=static_cast<CIF_NPCWindow*>(GetNpcWindow());
+            allowed=npc && npc->IsVisible() && npc->GetNpcUniqueId()==pBox->m_dwTargetId &&
+                GetSelectedObjectId()==pBox->m_dwTargetId &&
+                CNIFGuildWnd::CanConfirmClassic(pBox,OldGuild::Leave,0);
+        }
+        if(nMsgType==CIFMessageBox::MSGBOX_GUILD_NAME_GRANT)
+            allowed=CNIFGuildWnd::CanConfirmClassic(pBox,OldGuild::Nickname,pBox->GetParam("default"));
+        if(!allowed) return m_msgBoxManager.CloseMessageBoxByWnd(pBox);
+    }
     if ( nMsgType == CIFMessageBox::MSGBOX_PARTYMATCH_JOIN )
         OnMessageBoxResult(nMsgType, pBox->m_nAnswer, &pBox->m_wstrName, pBox->m_dwTargetId,
                            reinterpret_cast<DWORD>(pBox));
@@ -8371,7 +8387,8 @@ namespace
 // 0x799120: toggle the guild window (NIF 176), opened in the guild view.
 void CGInterface::ToggleGuildWindow()
 {
-    static_cast<CNIFGuildWnd*>(g_NInterfaceResource.GetInterface(NIF_COMMUNITY))->ToggleGuildWindow();
+    CNIFGuildWnd* guild=CNIFGuildWnd::Controller();
+    if(guild) guild->ToggleGuildWindow();
 }
 
 // 0x780610 (message map: WM_KEYDOWN)
@@ -9792,7 +9809,7 @@ void CGInterface::OnTimer(DWORD dwTimerId)
         if ( !m_bTimer13Active )
         {
             KillTimer(TIMER_GUILD_WAR_END);
-            static_cast<CNIFGuildWnd*>(GetCommunityWnd())->GetHostileGuildWnd()->SetEndWarEnabled(1);
+            CNIFGuildWnd::Controller()->GetHostileGuildWnd()->SetEndWarEnabled(1);
         }
         if ( m_bTimer13Active )
         {

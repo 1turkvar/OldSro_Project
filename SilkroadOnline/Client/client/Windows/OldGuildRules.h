@@ -1,0 +1,54 @@
+#pragma once
+namespace OldGuild
+{
+    enum { Invite=101, Grant=102, Expel=103, Leave=104, Nickname=105, Position=106,
+           Notice=62, Points=45, Rows=6 };
+    struct Member
+    {
+        unsigned long guild,self,rights;
+        bool master;
+        int level;
+        Member():guild(0),self(0),rights(0),master(false),level(0){}
+        bool Allows(int command,unsigned long target,bool exists) const
+        {
+            if(!guild || !self) return false;
+            switch(command)
+            {
+            case Invite: return (rights&1)!=0;
+            case Grant: case Points: return true;
+            case Notice: return (rights&16)!=0;
+            case Leave: return !master;
+            case Expel: return target && exists && target!=self && (rights&2)!=0;
+            case Nickname: return target && exists && master && level>=4;
+            case Position: return target && exists && master;
+            default: return false;
+            }
+        }
+        bool Confirm(unsigned long originalGuild,unsigned long originalSelf,int command,
+                     unsigned long target,bool exists) const
+        {
+            return guild==originalGuild && self==originalSelf && Allows(command,target,exists);
+        }
+    };
+    struct Approval
+    {
+        unsigned long window,guild,self;
+        Approval():window(0),guild(0),self(0){}
+        void Open(unsigned long id,const Member& member)
+        {
+            window=id; guild=member.guild; self=member.self;
+        }
+        bool Take(unsigned long id,const Member& member,int command,unsigned long target,bool exists)
+        {
+            if(!id || id!=window) return false;
+            window=0;
+            return member.Confirm(guild,self,command,target,exists);
+        }
+    };
+    inline int Page(int first,int count)
+    {
+        if(first<=0 || count<=Rows) return 0;
+        int last=((count-1)/Rows)*Rows;
+        return first>last?last:first;
+    }
+}

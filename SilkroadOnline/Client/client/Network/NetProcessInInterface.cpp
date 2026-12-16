@@ -494,7 +494,7 @@ void CNetProcessIn::OnExchangeSelfLocked(CMsgStreamBuffer* /*pMsg*/)
 void CNetProcessIn::OnAllianceGuilds(CMsgStreamBuffer* pMsg)
 {
     g_charDependentData.ReadAllianceGuilds(pMsg);
-    CNIFAllianceGuild* pAlliance = static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->GetAllianceGuildWnd();
+    CNIFAllianceGuild* pAlliance = CNIFGuildWnd::Controller()->GetAllianceGuildWnd();
     pAlliance->RebuildGuildIdList();
     pAlliance->UpdateAllianceInfo(0);
     g_guildManager.UpdateGuildNameColors();
@@ -507,7 +507,7 @@ void CNetProcessIn::OnAllianceGuilds(CMsgStreamBuffer* pMsg)
 void CNetProcessIn::OnHostileGuilds(CMsgStreamBuffer* pMsg)
 {
     g_charDependentData.ReadHostileGuilds(pMsg);
-    CNIFGuildWar* pGuildWar = static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->GetGuildWarWnd();
+    CNIFGuildWar* pGuildWar = CNIFGuildWnd::Controller()->GetGuildWarWnd();
     if ( pGuildWar )
         pGuildWar->OnGuildWarChanged();
     g_guildManager.UpdateGuildNameColors();
@@ -831,8 +831,8 @@ void CNetProcessIn::ApplyGuildInfoBlock(CMsgStreamBuffer* pMsg)
 {
     g_charDependentData.ClearAllGuildData();
     g_charDependentData.ReadGuildData(pMsg);
-    static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->RefreshGuildInfo();
-    static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->RebuildMemberList();
+    CNIFGuildWnd::Controller()->RefreshGuildInfo();
+    CNIFGuildWnd::Controller()->RebuildMemberList();
     g_pCGInterface->GetMainPopup()->m_pPartyWnd->RefreshParty();
 
     SGuildInfo* pGuild = g_charDependentData.GetGuild();
@@ -847,7 +847,7 @@ void CNetProcessIn::ApplyGuildInfoBlock(CMsgStreamBuffer* pMsg)
             g_pLocalPlayer->SetSiegeAuthority(pMember->byAuthority);
     }
     g_charDependentData.RecomputeGuildMemberRanks();
-    if ( CNIFGuildWar* pGuildWar = static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->GetGuildWarWnd() )
+    if ( CNIFGuildWar* pGuildWar = CNIFGuildWnd::Controller()->GetGuildWarWnd() )
         pGuildWar->SortContributions(0);
     if ( g_charDependentData.GetPendingVoteValue() )
     {
@@ -1174,7 +1174,7 @@ void CNetProcessIn::OnResult2Error21(CMsgStreamBuffer* pMsg)
 void CNetProcessIn::OnHostileGuildResult(CMsgStreamBuffer* pMsg)
 {
     ShowResult2Error(pMsg, 16);
-    static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->GetHostileGuildWnd()->m_by78C = 0;   // setter 0x5BBF60
+    CNIFGuildWnd::Controller()->GetHostileGuildWnd()->m_by78C = 0;   // setter 0x5BBF60
 }
 
 // 0x881FD0 [0xB304]
@@ -1737,7 +1737,7 @@ void CNetProcessIn::OnGuildNotice(CMsgStreamBuffer* pMsg)
 {
     BYTE byKind = 0;
     *pMsg >> byKind;
-    CNIFGuildWnd* pGuildWnd = static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd());
+    CNIFGuildWnd* pGuildWnd = CNIFGuildWnd::Controller();
     wchar_t szText[256];
     switch ( byKind )
     {
@@ -2178,8 +2178,8 @@ void CNetProcessIn::OnGuildDataRefresh(CMsgStreamBuffer* pMsg)
     {
         g_charDependentData.ReadGuildData(pMsg);
         g_charDependentData.RecomputeGuildMemberRanks();
-        static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->RefreshGuildInfo();
-        static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->RebuildMemberList();
+        CNIFGuildWnd::Controller()->RefreshGuildInfo();
+        CNIFGuildWnd::Controller()->RebuildMemberList();
         g_pCGInterface->GetMainPopup()->m_pPartyWnd->RefreshParty();
     }
     else if ( byResult == 2 )
@@ -2737,7 +2737,7 @@ void CNetProcessIn::OnGuildWarRequest(CMsgStreamBuffer* pMsg)
     {
         g_pCGInterface->ToggleRequestGuildWarWnd(0, 0);
     }
-    static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->GetHostileGuildWnd()->m_by78C = 2;   // setter 0x5BBF60
+    CNIFGuildWnd::Controller()->GetHostileGuildWnd()->m_by78C = 2;   // setter 0x5BBF60
 }
 
 // 0x885C20 [0xB501]
@@ -3878,8 +3878,8 @@ void CNetProcessIn::OnGuildCreated(CMsgStreamBuffer* pMsg)
     {
         g_charDependentData.ReadGuildData(pMsg);
         static_cast<CIF_NPCWindow*>(g_pCGInterface->GetNpcWindow())->GetTalk()->ShowNpcMenu();
-        static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->RefreshGuildInfo();
-        static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->RebuildMemberList();
+        CNIFGuildWnd::Controller()->RefreshGuildInfo();
+        CNIFGuildWnd::Controller()->RebuildMemberList();
         wchar_t szText[256];
         swprintf_s(szText, 256, g_TextStringManager.GetText(L"UIIT_MSG_GUILD_CREATE_RESULT")->c_str(),
                    g_charDependentData.GetGuild()->strName.c_str());

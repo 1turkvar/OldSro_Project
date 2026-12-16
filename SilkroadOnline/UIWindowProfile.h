@@ -8,17 +8,24 @@ namespace UIProfile
         AlchemyTabs, Cos, Exchange, SkillName, Target, Login, ExtQuickSlot,
         MacroBot, ItemLinking, AchievementTitle, Guild, Cape, Count
     };
-    enum { Version=2, PayloadBytes=5 };
+    enum { LegacyVersion=2, Version=3, PayloadBytes=5 };
     inline unsigned long Bit(int i){return 1UL<<i;}
-    inline unsigned long Mask(){return Bit(Guild)-2UL;}
-    inline unsigned long Defaults(){return Mask() & ~Bit(BuffWnd);}
+    inline unsigned long Mask(){return Bit(Cape)-2UL;}
+    inline unsigned long Defaults(){return Mask() & ~(Bit(BuffWnd)|Bit(Guild));}
     inline bool Valid(unsigned long flags){return !(flags & ~Mask());}
     inline bool Live(int i){return i>=Tooltip && i<=BuffWnd;}
-    inline bool Editable(int i){return i>=Tooltip && i<Guild;}
+    inline bool Editable(int i){return i>=Tooltip && i<Cape;}
     inline bool Enabled(unsigned long flags,int i){return (flags & Bit(i))!=0;}
     inline bool Decode(unsigned int version,unsigned long flags,unsigned long& pending)
     {
-        if(version!=Version || !Valid(flags)) return false;
+        if(!Valid(flags)) return false;
+        if(version==LegacyVersion)
+        {
+            if(flags & Bit(Guild)) return false;
+            // v2 has no opinion on the independent classic guild setting.
+            flags|=pending & Bit(Guild);
+        }
+        else if(version!=Version) return false;
         pending=flags;
         return true;
     }

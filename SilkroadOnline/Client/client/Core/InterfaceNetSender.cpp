@@ -327,7 +327,7 @@ namespace
     // The hostile-guild tab of the community window (the guild war requests set its +0x78C flag).
     CNIFHostileGuild* HostileGuildTab()
     {
-        return static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->GetHostileGuildWnd();
+        return CNIFGuildWnd::Controller()->GetHostileGuildWnd();
     }
 
     // A narrow text with a 16-bit length (CMsgStreamBuffer::operator<< of an LString copy; the

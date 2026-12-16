@@ -9,6 +9,8 @@ try {
     cmd /c "call toolchain\env.cmd && $cl /Fe$out\tip.exe tools\tests\LiveTooltip.cpp && $out\tip.exe"
     if($LASTEXITCODE){throw 'OldTooltip regression failed'}
     New-Item -ItemType Directory -Path "$out\wire" | Out-Null
+    cmd /c "call toolchain\env.cmd && $cl /Fe$out\guild.exe tools\tests\OldGuild.cpp && $out\guild.exe"
+    if($LASTEXITCODE){throw 'Guild test failed'}
     $client=Get-Content SilkroadOnline/Client/client/Network/CNetProcessIn.cpp -Raw
     $server=Get-Content SilkroadOnline/Server/SR_GameServer/Game.cpp -Raw
     $a=$client.IndexOf('void CNetProcessIn::OnLiveTooltip(')

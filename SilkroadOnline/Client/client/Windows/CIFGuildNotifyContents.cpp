@@ -1,4 +1,5 @@
 #include "CIFGuildNotifyContents.h"
+#include "CIFCommunity.h"
 #include "CIFTextBox.h"
 #include "CIFVerticalScroll.h"
 #include "CIFApprenticeShip.h"                  // g_CIFApprenticeShipRuntimeClass
@@ -144,6 +145,12 @@ void CIFGuildNotifyContents::SetNoticeText(const LWString* pText)
 // 0x70B100
 void CIFGuildNotifyContents::OnClose()
 {
+    if(GetParent() && GetParent()->GetParent()==CIFCommunity::Current() && GetParent()->GetParent())
+    {
+        SetVisible(0);
+        CIFCommunity::InvalidateGuild();
+        return;
+    }
     if ( GetParent()->IsKindOf(&g_CIFApprenticeShipRuntimeClass) )
         SetVisible(0);
 }

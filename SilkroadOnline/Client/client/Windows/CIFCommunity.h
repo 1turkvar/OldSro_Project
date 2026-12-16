@@ -32,6 +32,14 @@ public:
 public:
     // 0x707AA0
     CIFCommunity();
+    // No instance fields: the layout factory still allocates the original frame size.
+    static CIFCommunity* Current();
+    static bool ToggleClassic();
+    static void HideClassic();
+    static void InvalidateGuild();
+    void OnGuildClick();
+    virtual void UpdateChildrenAndOrder();
+    virtual int OnMouseWheel(int keys,int delta,int x,int y);
 
     // 0x707B20: factory create entry of the runtime-class record: MemCacheAlloc(0x7BC) + ctor; NULL
     // when the allocation fails.

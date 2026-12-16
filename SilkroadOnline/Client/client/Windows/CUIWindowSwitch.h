@@ -18,7 +18,7 @@ public:
     bool bOldQuest;           // Use CIFQuest (panel 76 of CIFMainPopup) instead of CNIFQuest
     bool bOldWorldMap;        // Use CIFWorldMap instead of CNIFWorldMap
     bool bOldItemMall;        // Use CIFItemMall instead of CIFNewItemMall
-    bool bOldGuild;           // Reserved flag (guild window uses CNIFGuildWnd via res_ui\guild.2dt)
+    bool bOldGuild;           // Classic guild at next interface creation. NIF remains the data and dialog owner.
     bool bOldStallNetwork;    // Use CIFStallNetwork instead of CNIFStallNetwork / CNIFOpenMarket
     bool bOldEnchant;         // Use legacy alchemy/enchant instead of CNIFEnchantWnd
     bool bOldCos;             // Use legacy COS command bar (toggle button + end cap)

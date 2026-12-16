@@ -1,5 +1,7 @@
 #include "ClientNet.h"                 // winsock2.h before windows.h (CInterfaceNetSender.h)
 #include "CIFGuildPositionGrant.h"
+#include "OldGuildAccess.h"
+namespace { OldGuild::Approval s_approval; }
 #include "CIFCheckBox.h"
 #include "CCharacterDependentData.h"            // g_charDependentData: the guild
 #include "SGuildInfo.h"
@@ -137,6 +139,7 @@ char CIFGuildPositionGrant::CloseWindow()
 char CIFGuildPositionGrant::OnCreate(int nParam)
 {
     CIFMainFrame::OnCreate(nParam);
+    if(CUIWindowSwitch::Instance().bOldGuild) s_approval.Open(GetWindowId(),OldGuild::Local());
     m_resource.SetResourceNameAndHash(s_szLayout);
     m_resource.CreateControlsFromLayout(LString("Create"), this);
     for ( int i = 0; i < POSITION_COUNT; ++i )
@@ -194,6 +197,8 @@ void CIFGuildPositionGrant::SubmitPositionGrant()
 {
     if ( m_nPosition == NO_POSITION_CHOSEN || !m_dwMemberId )
         return;
+    if(CUIWindowSwitch::Instance().bOldGuild &&
+       !s_approval.Take(GetWindowId(),OldGuild::Local(),OldGuild::Position,m_dwMemberId,OldGuild::Exists(m_dwMemberId))) {CloseWindow();return;}
     g_InterfaceNetSender.SendRequest70FF(m_dwMemberId, (BYTE)m_nPosition);
     CloseWindow();
 }

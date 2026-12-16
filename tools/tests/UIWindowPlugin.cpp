@@ -75,11 +75,25 @@ int main(int argc,char** argv)
     HWND list=GetDlgItem(h,IDC_ROWS);
     REQUIRE(!ListView_GetItemCount(list));
     settings.bySecurityGroup=1;
+    SendMessageA(h,WM_COMMAND,MAKEWPARAM(IDC_SOURCE,CBN_SELCHANGE),0);
+    REQUIRE(ListView_GetItemCount(list)==UIProfile::Count);
+    char first[32]={0};
+    GetDlgItemTextA(h,IDC_CURRENT,first,sizeof(first));
+    REQUIRE(!strcmp(first,"1"));
     SendMessageA(h,WM_COMMAND,IDC_QUERY,0);
     REQUIRE(ListView_GetItemCount(list)==UIProfile::Count);
     for(int i=0;i<UIProfile::Count;++i)
     {
         SelectRow(list,i);
+        char value[32]={0},field[32]={0};
+        ListView_GetItemText(list,i,1,value,32);
+        GetDlgItemTextA(h,IDC_CURRENT,field,sizeof(field));
+        const char* expected=i==UIProfile::Cape ? "1 (locked)" : i==UIProfile::AlchemyTabs ? "4" :
+            (i==UIProfile::Guild || i==UIProfile::BuffWnd) ? "0" : "1";
+        char description[192]={0};
+        ListView_GetItemText(list,i,2,description,192);
+        REQUIRE(strstr(description,i==UIProfile::Cape?"Plugin build | ":"Default | ")==description);
+        REQUIRE(!strcmp(value,expected) && !strcmp(field,expected));
         REQUIRE(!!IsWindowEnabled(GetDlgItem(h,IDC_UPDATE))==UIProfile::Editable(i));
         REQUIRE(!!IsWindowEnabled(GetDlgItem(h,IDC_NEW))==UIProfile::Editable(i));
     }
@@ -110,6 +124,23 @@ int main(int argc,char** argv)
     LiveTooltip::Profile tip;
     REQUIRE(LiveTooltip::Read(server,tip) && tip.revision==1 && !tip.old);
     REQUIRE(UIProfile::WindowStore::Read(server,profile) && profile.revision==2);
+    SelectRow(list,UIProfile::Guild);
+    REQUIRE(!UIProfile::Enabled(profile.old,UIProfile::Guild));
+    DWORD prior=profile.old;
+    Save(h,"2");
+    REQUIRE(UIProfile::WindowStore::Read(server,profile) && profile.revision==2);
+    Save(h,"1");
+    REQUIRE(UIProfile::WindowStore::Read(server,profile) && profile.revision==3);
+    REQUIRE(profile.old==(prior|UIProfile::Bit(UIProfile::Guild)));
+    char saved[32]={0};
+    ListView_GetItemText(list,UIProfile::Guild,1,saved,32);
+    REQUIRE(!strcmp(saved,"1"));
+    ListView_GetItemText(list,UIProfile::Guild,2,saved,32);
+    REQUIRE(strstr(saved,"Published | ")==saved);
+    GetDlgItemTextA(h,IDC_CURRENT,saved,sizeof(saved));
+    REQUIRE(!strcmp(saved,"1"));
+    Save(h,"0");
+    REQUIRE(UIProfile::WindowStore::Read(server,profile) && profile.revision==4 && profile.old==prior);
     KillTimer(NULL,timer);
     SendMessageA(h,WM_COMMAND,IDC_CLEAR,0);
     REQUIRE(!ListView_GetItemCount(list));

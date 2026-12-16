@@ -1,4 +1,6 @@
 #include "CIFGuildPointUp.h"
+#include "OldGuildAccess.h"
+namespace { OldGuild::Approval s_approval; }
 #include "CIFEdit.h"
 #include "CIFStatic.h"
 #include "CIFDragableArea.h"                    // g_CIFDragableAreaRuntimeClass
@@ -99,6 +101,7 @@ void* CIFGuildPointUp::GetSharedDispatchMetadata()
 char CIFGuildPointUp::OnCreate(int nParam)
 {
     CIFFrame::OnCreate(nParam);
+    if(CUIWindowSwitch::Instance().bOldGuild) s_approval.Open(GetWindowId(),OldGuild::Local());
     m_resource.SetResourceNameAndHash(s_szLayout);
     m_resource.CreateControlsFromLayout(LString("Create"), this);
 
@@ -149,6 +152,8 @@ void CIFGuildPointUp::OnOkButton()
         g_pCGInterface->ShowSystemMessageByType(0,text);
         return;
     }
+    if(CUIWindowSwitch::Instance().bOldGuild &&
+       !s_approval.Take(GetWindowId(),OldGuild::Local(),OldGuild::Points,0,OldGuild::Exists(0))) {CGWnd::ScheduleWindowDelete(this);return;}
     m_pOkButton->SetEnabled(false);
     g_InterfaceNetSender.SendRequest7258((DWORD)amount);
     CGWnd::ScheduleWindowDelete(this);

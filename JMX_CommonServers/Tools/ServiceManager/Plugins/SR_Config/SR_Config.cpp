@@ -2,6 +2,7 @@
 #include "../../../../../SilkroadOnline/Server/ServerCommon/LiveTooltipFile.h"
 #include "Tools/ServiceManager/Framework/ISMPlugin.h"
 #include <commctrl.h>
+#include "../../../../../SilkroadOnline/OldCapeOptions.h"
 #include "ConfigStore.h"
 #include "resource.h"
 
@@ -32,7 +33,7 @@ namespace
         {"SroMacroBot","Next UI | Macro and auto potion menus"},
         {"ItemLinking","Next UI | Client item links only"},
         {"AchievementTitleSystem","Next UI | Client title window only"},
-        {"OldGuild","Locked | No legacy guild window implemented"},
+        {"OldGuild","Next UI | 1 classic guild window, 0 modern"},
         {"OldCape","Locked | Shared PvP and item rules require matching builds"}
     };
     C_ASSERT(_countof(switches)==UIProfile::Count);
@@ -330,6 +331,7 @@ class CSR_Config : public ISMPlugin
     }
     const char* SwitchText(int i) const
     {
+        if(i==UIProfile::Cape) return OldCapeOptions::Enabled?"1 (locked)":"0 (locked)";
         int v=SwitchValue(i);
         if(v<0) return UIProfile::Editable(i)?"Invalid":"Locked";
         return v==4?"4":v==2?"2":v?"1":"0";
@@ -349,7 +351,11 @@ class CSR_Config : public ISMPlugin
             row.pszText=const_cast<char*>(switches[i].name);
             if(ListView_InsertItem(Rows(),&row)!=i){Text(IDC_STATUS,"List failed. Query again.");return false;}
             ListView_SetItemText(Rows(),i,1,const_cast<char*>(SwitchText(i)));
-            ListView_SetItemText(Rows(),i,2,const_cast<char*>(switches[i].help));
+            char description[192];
+            const char* origin=i==UIProfile::Cape?"Plugin build":SwitchValue(i)<0?"Invalid":
+                (i==UIProfile::Tooltip?tooltip.revision:windows.revision)?"Published":"Default";
+            sprintf_s(description,sizeof(description),"%s | %s",origin,switches[i].help);
+            ListView_SetItemText(Rows(),i,2,description);
         }
         loaded=true;
         char status[240];
@@ -357,6 +363,8 @@ class CSR_Config : public ISMPlugin
             !hasTooltip?"INVALID":tooltip.revision?"published":"default",
             !hasWindows?"INVALID":windows.revision?"published":"default");
         Text(IDC_STATUS,status);
+        ListView_SetItemState(Rows(),0,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
+        Select();
         return true;
     }
     void SaveSwitch(int i,const char* text)
@@ -433,6 +441,7 @@ class CSR_Config : public ISMPlugin
         EnableWindow(GetDlgItem(window,IDC_LIMIT_PUBLISH),FALSE);
         Text(IDC_UPDATE,SwitchMode()?"Publish live":levels?"Stage":"Update");
         ListView_DeleteAllItems(Rows());
+        ListView_SetColumnWidth(Rows(),2,SwitchMode()?460:300);
         data=Snapshot();
         Select();
         Text(IDC_STATUS,SwitchMode()?"Group 1 only. Query before publishing. Requires matching client and GameServer.":"Choose a local source and press Query. Changes require a server restart.");
@@ -552,7 +561,11 @@ class CSR_Config : public ISMPlugin
             self->Select();
         else if(m==WM_COMMAND)
         {
-            if(LOWORD(w)==IDC_SOURCE && HIWORD(w)==CBN_SELCHANGE) self->Clear();
+            if(LOWORD(w)==IDC_SOURCE && HIWORD(w)==CBN_SELCHANGE)
+            {
+                if(self->SwitchMode()) self->Query();
+                else self->Clear();
+            }
             else if(LOWORD(w)==IDC_CLEAR) self->Clear();
             else if(LOWORD(w)==IDC_QUERY) self->Query();
             else if(LOWORD(w)==IDC_LIMIT_SAVE) self->CommitLevels(false);
