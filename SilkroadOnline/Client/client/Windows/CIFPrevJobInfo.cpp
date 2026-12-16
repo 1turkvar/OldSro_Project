@@ -1,4 +1,4 @@
-#include "../../../Server/ServerCommon/LevelLimits.h"
+#include "../Core/CClientLevelLimits.h"
 #include "CIFPrevJobInfo.h"
 #include "CIFGauge.h"
 #include "CGInterface.h"                        // g_pCGInterface
@@ -81,7 +81,7 @@ static void ShowJobRow(CInterfaceResource& resource, const SJobRow& row, BYTE by
         swprintf_s(szClassKey, 256, row.pszEuropeanClass, byLevel);
     pClass->SetText(g_TextStringManager.GetText(szClassKey)->c_str());
 
-    if ( byLevel >= LevelLimits::Get(LevelLimits::Job) )
+    if ( byLevel >= CClientLevelLimits::JobLevelCap() )
     {
         pPercent->SetText(s_szFullPercent);
         pGauge->m_fTarget  = 1.0f;

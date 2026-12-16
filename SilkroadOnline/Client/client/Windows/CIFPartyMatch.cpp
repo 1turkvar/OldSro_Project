@@ -1,4 +1,4 @@
-#include "../../../Server/ServerCommon/LevelLimits.h"
+#include "../Core/CClientLevelLimits.h"
 #include "CIFPartyMatch.h"
 #include "CIFChatViewer.h"
 #include "CIFPartyJoinProgress.h"
@@ -261,14 +261,14 @@ char CIFPartyMatch::OnCreate(int nParam)
 
     // The level range: three digits, numbers 1 .. 110 (clamped).
     const int anLevelControls[2] = { CONTROL_MIN_LEVEL, CONTROL_MAX_LEVEL };
-    const int anLevelDefaults[2] = { DEFAULT_MIN_LEVEL, LevelLimits::Get(LevelLimits::Player) };
+    const int anLevelDefaults[2] = { DEFAULT_MIN_LEVEL, CClientLevelLimits::PlayerLevelCap() };
     for ( int i = 0; i < 2; ++i )
     {
         CIFEdit* pLevel = static_cast<CIFEdit*>(m_resource.FindValueByKey(anLevelControls[i], true));
         pLevel->SetMaxLength(LEVEL_LENGTH);
         pLevel->AddEditStyle(EDIT_STYLE_NUMBER);
         pLevel->SetNumericLowerBound(DEFAULT_MIN_LEVEL);
-        pLevel->SetMaxNumber(LevelLimits::Get(LevelLimits::Player));
+        pLevel->SetMaxNumber(CClientLevelLimits::PlayerLevelCap());
         pLevel->SetClampToMin(1);
         pLevel->SetClampToMax(1);
         pLevel->SetText(FormatToStaticWString(L"%d", anLevelDefaults[i]));
@@ -794,7 +794,7 @@ void CIFPartyMatch::FilterPartyList()
         nMinLevel = _wtol(m_resource.FindValueByKey(CONTROL_MIN_LEVEL, true)->GetText());
     int nMaxLevel = _wtol(m_resource.FindValueByKey(CONTROL_MAX_LEVEL, true)->GetText());
     if ( !nMaxLevel )
-        nMaxLevel = LevelLimits::Get(LevelLimits::Player);
+        nMaxLevel = CClientLevelLimits::PlayerLevelCap();
     if ( nMinLevel > nMaxLevel )
         return;
 

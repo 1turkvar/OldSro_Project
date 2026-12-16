@@ -1,4 +1,4 @@
-#include "../../../Server/ServerCommon/LevelLimits.h"
+#include "../Core/CClientLevelLimits.h"
 #include "SMasterySlotTable.h"
 
 #include "BSLib/BSDebug.h"                  // BSAssertDialog
@@ -53,13 +53,12 @@ void SMasterySlotTable::AddSlot(DWORD dwRow, DWORD dwColumn, DWORD dwSkillID, BY
     }
     const SSkillRecord* skill = g_GlobalDataManager.GetSkillData(dwSkillID);
     if (!skill) return;
-    const LevelLimits::Profile& profile = LevelLimits::Current();
-    if (profile.LegacySkill())
+    if (CClientLevelLimits::LegacySkill())
     {
-        if (skill->abyReqCommonMasteryLevel[0] > 110) return;
+        if (skill->abyReqCommonMasteryLevel[0] > CClientLevelLimits::SkillLearnCap()) return;
     }
     else for (int i=0;i<2;++i)
-        if (!profile.AllowsSkill(skill->adwReqCommonMastery[i],skill->abyReqCommonMasteryLevel[i])) return;
+        if (!CClientLevelLimits::AllowsSkill(skill->adwReqCommonMastery[i],skill->abyReqCommonMasteryLevel[i])) return;
 
     SMasterySkillSlot* pSlot = new SMasterySkillSlot;
     pSlot->dwRow = dwRow;

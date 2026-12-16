@@ -1,4 +1,4 @@
-#include "../../../Server/ServerCommon/LevelLimits.h"
+#include "../Core/CClientLevelLimits.h"
 #include "CIFApprenticeShipSlot.h"
 #include "CIFPlayerMiniInfo.h"                  // the face render target of window 11
 #include "CIFStatic.h"
@@ -120,13 +120,13 @@ namespace
     // The member may graduate: the master's view (above the level) / the member's own (from it on).
     bool CanGraduateAbove(const STrainingCampMember* pMember)
     {
-        return (pMember->byValue44 == MEMBER_STUDENT && pMember->byValue59 > LevelLimits::Get(LevelLimits::Graduate))
-            || (pMember->byValue44 == MEMBER_ASSISTANT && pMember->byValue59 > LevelLimits::Get(LevelLimits::Mentor));
+        return (pMember->byValue44 == MEMBER_STUDENT && pMember->byValue59 > CClientLevelLimits::StudentGraduation())
+            || (pMember->byValue44 == MEMBER_ASSISTANT && pMember->byValue59 > CClientLevelLimits::AssistantGraduation());
     }
     bool CanGraduateFrom(const STrainingCampMember* pMember)
     {
-        return (pMember->byValue44 == MEMBER_STUDENT && pMember->byValue59 >= LevelLimits::Get(LevelLimits::Graduate))
-            || (pMember->byValue44 == MEMBER_ASSISTANT && pMember->byValue59 >= LevelLimits::Get(LevelLimits::Mentor));
+        return (pMember->byValue44 == MEMBER_STUDENT && pMember->byValue59 >= CClientLevelLimits::StudentGraduation())
+            || (pMember->byValue44 == MEMBER_ASSISTANT && pMember->byValue59 >= CClientLevelLimits::AssistantGraduation());
     }
 }
 
@@ -302,12 +302,12 @@ void CIFApprenticeShipSlot::OnClickAction()
         // The member's own row: graduate (a student through the judge window) or leave the camp.
         if ( !(m_pMember->strName == g_pLocalPlayer->GetCharName()) )   // 0x4E9530
             return;
-        if ( m_pMember->byValue44 == MEMBER_STUDENT && m_pMember->byValue59 >= LevelLimits::Get(LevelLimits::Graduate) )
+        if ( m_pMember->byValue44 == MEMBER_STUDENT && m_pMember->byValue59 >= CClientLevelLimits::StudentGraduation() )
         {
             g_pCGInterface->ShowApprenticeshipJudge(1);
             return;
         }
-        if ( m_pMember->byValue44 == MEMBER_ASSISTANT && m_pMember->byValue59 >= LevelLimits::Get(LevelLimits::Mentor) )
+        if ( m_pMember->byValue44 == MEMBER_ASSISTANT && m_pMember->byValue59 >= CClientLevelLimits::AssistantGraduation() )
         {
             pszTextKey = L"UIIT_STT_TC_GRADUATION";
             dwBoxType  = BOX_GRADUATION;

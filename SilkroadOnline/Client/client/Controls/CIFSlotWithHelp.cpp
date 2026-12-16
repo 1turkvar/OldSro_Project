@@ -1,4 +1,4 @@
-#include "../../../Server/ServerCommon/LevelLimits.h"
+#include "../Core/CClientLevelLimits.h"
 #include "NavMesh_new/RegionManagerBody.h"      // SNavCallBack (winsock2.h before windows.h)
 #include "CIFCOSManager.h"
 #include "CIFCOSStatus.h"
@@ -1429,7 +1429,7 @@ void CIFSlotWithHelp::AppendMasteryHelp(CIFHelperBubbleWindow* pBubble)
         pBubble->AddTextLine(strBonus, 0, kColorRequirement, 0, 1);
     strBonus.assign(L"", (size_t)0);
 
-    if ( byLevel < LevelLimits::Current().MasteryLimit(120) )
+    if ( byLevel < CClientLevelLimits::MasteryLimit(120) )
     {
         // The next level's requirements.
         strBonus.assign(1, L'\n');

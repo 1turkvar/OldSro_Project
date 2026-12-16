@@ -1,4 +1,4 @@
-#include "../../../Server/ServerCommon/LevelLimits.h"
+#include "../Core/CClientLevelLimits.h"
 #include "NavMesh_new/RegionManagerBody.h"   // IRegionManager / g_pRegionManager (winsock2.h before windows.h)
 #include "CAlramGuideMgrWnd.h"
 #include "PerformancePanel.h"
@@ -5387,7 +5387,6 @@ namespace
     const BYTE  kTalkOptionShop       = 1;       // m_set4FC: the NPC sells (the inventory opens beside)
     const BYTE  kCosTypeTradeCos      = 1;       // CIFCOSManager::SelectCOSByType
     const int   CURSOR_NPC_TRADE      = 149;
-    const BYTE  kLevelPvpFree         = LevelLimits::Get(LevelLimits::Pvp);      // below it a player without a PVP cape cannot attack players
     const int   TEXT_PVP_LEVEL        = 12310;
     const int   TEXT_COS_NOT_ATTACKABLE = 12323;
     const int   SYSMSG_TYPE_ATTACK    = 4;
@@ -5434,7 +5433,7 @@ void CGInterface::HandleDoubleClick(const MSG* pMsg)
             return;
         if ( !static_cast<CICharactor*>(pObject)->CanAttack(bForce) )
             return;
-        if ( !LocalPlayerHasPvpCape() && g_pLocalPlayer->m_byLevel < kLevelPvpFree )
+        if ( !LocalPlayerHasPvpCape() && g_pLocalPlayer->m_byLevel < CClientLevelLimits::PvpMinLevel() )
             return;
         SendSelectTargetPacket(dwId);
     }
@@ -5447,7 +5446,7 @@ void CGInterface::HandleDoubleClick(const MSG* pMsg)
             return;
         if ( !static_cast<CICharactor*>(pObject)->CanAttack(bForce) )
             return;
-        if ( !LocalPlayerHasPvpCape() && g_pLocalPlayer->m_byLevel < kLevelPvpFree )
+        if ( !LocalPlayerHasPvpCape() && g_pLocalPlayer->m_byLevel < CClientLevelLimits::PvpMinLevel() )
             return;
     }
     else if ( !pObject->IsKindOf(&g_CICMonsterRuntimeClass) )
@@ -5493,7 +5492,7 @@ char CGInterface::HandleObjectInteraction(CIGIDObject* pObject)
             if ( nRelation != kRelationOnlyTarget && nRelation != kRelationOther )
                 return 0;
         }
-        else if ( !LocalPlayerHasPvpCape() && g_pLocalPlayer->m_byLevel < kLevelPvpFree
+        else if ( !LocalPlayerHasPvpCape() && g_pLocalPlayer->m_byLevel < CClientLevelLimits::PvpMinLevel()
                   && !g_charDependentData.HasHostileGuilds() )
         {
             ShowSystemMessage(SYSMSG_TYPE_ATTACK, TEXT_PVP_LEVEL, SYSMSG_ATTACK_COLOR, 0, 1);
@@ -5517,7 +5516,7 @@ char CGInterface::HandleObjectInteraction(CIGIDObject* pObject)
         {
             if ( pCos->CanAttack(bAlt) )
             {
-                if ( !LocalPlayerHasPvpCape() && g_pLocalPlayer->m_byLevel < kLevelPvpFree )
+                if ( !LocalPlayerHasPvpCape() && g_pLocalPlayer->m_byLevel < CClientLevelLimits::PvpMinLevel() )
                 {
                     ShowSystemMessage(SYSMSG_TYPE_ATTACK, TEXT_PVP_LEVEL, SYSMSG_ATTACK_COLOR, 0, 1);
                     return 0;
@@ -5997,7 +5996,6 @@ namespace
     const int   SYSMSG_TYPE_ITEM       = 1;
     const int   SYSMSG_TYPE_STALL      = 18;
 
-    const BYTE  kMaxLevelFreeRebirth   = LevelLimits::Get(LevelLimits::Revive);       // up to it the player may also revive in place
     const int   kCursorItemUse         = 166;      // the cursor of the silk-mall item use (SetCursor)
     const size_t kCrestImageSize       = 0x100;    // 16 x 16 palette indices
     const WORD  kTextGuildRefuse       = 0x4C16;
@@ -6369,7 +6367,7 @@ void CGInterface::OnMessageBoxResult(int nMsgType, int nAnswer, LWString* pName,
         // 1: at the rebirth point; 2: in place (only up to level 10)
         if ( nAnswer == 1 )
             SendByte(kOpRebirth, 1);
-        else if ( g_pLocalPlayer->GetMaxLevel() <= kMaxLevelFreeRebirth )
+        else if ( g_pLocalPlayer->GetMaxLevel() <= CClientLevelLimits::FreeReviveThrough() )
             SendByte(kOpRebirth, 2);
         break;
     case CIFMessageBox::MSGBOX_SKILL_RESURRECTION:

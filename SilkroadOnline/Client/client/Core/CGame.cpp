@@ -1,4 +1,4 @@
-#include "../../../Server/ServerCommon/LevelProfileFile.h"
+#include "../Core/CClientLevelLimits.h"
 #include "NavMesh_new/RegionManagerBody.h"      // g_pRegionManager (winsock2.h before windows.h)
 #include "AnimationSetNames.h"            // g_aAnimationSetNames (0x00EC6280)
 #include "CGame.h"
@@ -2318,8 +2318,7 @@ char CGame::LoadGameData()
     // The data tables of Media.pk2, with the indexes built after the skills and the objects.
     const LString& strMediaPath = m_settings.strMediaPath;
     char szPath[512];
-    if (!LevelLimits::Read(LevelLimits::Directory(),LevelLimits::Current()))
-        LevelLimits::Current().revision=-1;
+    CClientLevelLimits::Load();
     LoadDataTables(m_pMediaFM, strMediaPath, kSkillTables);
     g_GlobalDataManager.BuildSkillAndMasteryIndexes();
     LoadDataTables(m_pMediaFM, strMediaPath, kObjectTables);
@@ -2341,23 +2340,8 @@ char CGame::LoadGameData()
     g_GlobalDataManager.LoadBinaryData(m_pMediaFM, szPath);
 
     LoadDataTables(m_pMediaFM, strMediaPath, kWorldTables);
-    if (LevelLimits::Current().Custom())
-    {
-        int hash=0;
-        for (int i=1;i<=LevelLimits::Get(LevelLimits::Player);++i)
-        {
-            SLevelRecord* row=g_GlobalDataManager.GetLevelData((BYTE)i);
-            if (!row || row->byLvl!=i || row->nExp_C<=0 || row->nExp_M<0)
-            {
-                LevelLimits::Current().revision=-1;
-                break;
-            }
-            hash=LevelLimits::AddReference(hash,row->nExp_C,row->nExp_M);
-        }
-        if (hash!=LevelLimits::Current().reference) LevelLimits::Current().revision=-1;
-    }
-    if (LevelLimits::Current().revision<0)
-        MessageBoxA(NULL,"LevelLimits.dat or Media leveldata mismatch. Login blocked.","Level limits",MB_ICONERROR);
+    if (!CClientLevelLimits::ValidateMedia(g_GlobalDataManager))
+        MessageBoxA(NULL,"Check CClientLevelLimits.h, LevelLimits.dat and Media leveldata. Login blocked.","Level limits",MB_ICONERROR);
 
     // The item option tables, the region codes and the sound tables.
     g_GlobalEffectManager.LoadItemOptionAndTypeNumberTables();

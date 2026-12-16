@@ -1,4 +1,4 @@
-#include "../../../Server/ServerCommon/LevelLimits.h"
+#include "../Core/CClientLevelLimits.h"
 #include "CIFSkillSlot.h"
 #include "CIFSkillPracticeBox.h"
 #include "CIFSkillRemovalBox.h"
@@ -268,7 +268,7 @@ void CIFSkillSlot::UpdateUpgradeButton()
     {
         DWORD id=pNextRecord->adwReqCommonMastery[i];
         BYTE required=pNextRecord->abyReqCommonMasteryLevel[i];
-        if (id && (!LevelLimits::Current().AllowsSkill(id,required) ||
+        if (id && (!CClientLevelLimits::AllowsSkill(id,required) ||
             !lists.FindMastery(id) || lists.FindMastery(id)->byLevel<required))
         {
             m_pButton->SetVisible(0);

@@ -1,4 +1,4 @@
-#include "../../../Server/ServerCommon/LevelLimits.h"
+#include "../Core/CClientLevelLimits.h"
 #include "CIFSkill.h"
 #include "CIFMainPopup.h"
 #include "CIFInventory.h"
@@ -54,10 +54,10 @@ namespace
     {
         if ( g_pLocalPlayer->GetEffectiveReferenceData()->byCountry == COUNTRY_EUROPEAN )
         {
-            return LevelLimits::Current().EuropeanLimit(g_pLocalPlayer->m_byLevel);
+            return CClientLevelLimits::EuropeanLimit(g_pLocalPlayer->m_byLevel);
         }
         if ( g_pLocalPlayer->GetEffectiveReferenceData()->byCountry == COUNTRY_CHINESE )
-            return LevelLimits::Get(LevelLimits::China);
+            return CClientLevelLimits::ChineseMasteryTotal();
         return 0;
     }
 

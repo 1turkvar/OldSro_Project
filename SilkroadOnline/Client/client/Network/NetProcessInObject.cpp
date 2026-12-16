@@ -1,6 +1,6 @@
 // NetProcessInObject.cpp (D:\vss-od\Silkroad\Client\client\NetProcessInObject.cpp): the CNetProcessIn handlers
 // of the object spawns and the multi-message transfers collected in the chunk stream.
-#include "../../../Server/ServerCommon/LevelLimits.h"
+#include "../Core/CClientLevelLimits.h"
 #include "Landscape/MapEngine/SWorld.h"   // g_World (accessor 0x9EDD60 inlined; first: winsock2.h)
 #include "CIFCOSSetup.h"
 #include "CIFSlotWithHelp.h"            // ResetAllSlotAlpha
@@ -585,6 +585,7 @@ void CNetProcessIn::OnCharacterDataEnd(CMsgStreamBuffer* pMsg)
     BYTE byServerLevelCap = 0;
     if ( pMsg->m_nWritten - pMsg->m_nRead == 1 )
         *pMsg >> byServerLevelCap;
+    CClientLevelLimits::ObserveServerCap(byServerLevelCap);
     m_pChunkStream->BeginRead();
     OnMyCharacterEntered(m_pChunkStream);
     if ( g_pCGInterface )
@@ -1957,7 +1958,7 @@ void CNetProcessIn::OnExperienceGain(CMsgStreamBuffer* pMsg)
             bLevelUp = true;
             while ( pLevel->nExp_C <= n64Offset )
             {
-                if ( byLevel >= LevelLimits::Get(LevelLimits::Player) )
+                if ( byLevel >= CClientLevelLimits::ExperienceCap() )
                 {
                     n64Offset = pLevel->nExp_C - 1;
                     break;
@@ -2102,7 +2103,7 @@ void CNetProcessIn::OnCosUpdate(CMsgStreamBuffer* pMsg)
                 BYTE byLevel = pCos->byField12;
                 do
                 {
-                    SLevelRecord* next=byLevel<LevelLimits::Get(LevelLimits::Pet)
+                    SLevelRecord* next=byLevel<CClientLevelLimits::PetExperienceCap()
                         ? g_GlobalDataManager.GetLevelData(byLevel+1) : NULL;
                     if (!next || next->nExp_C<=0)
                     {

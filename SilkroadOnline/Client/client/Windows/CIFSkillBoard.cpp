@@ -1,4 +1,4 @@
-#include "../../../Server/ServerCommon/LevelLimits.h"
+#include "../Core/CClientLevelLimits.h"
 #include "CIFSkillBoard.h"
 #include "CUIWindowSwitch.h"
 #include "CIFSkillPracticeBox.h"
@@ -242,7 +242,7 @@ void CIFSkillBoard::RefreshMasteryControls()
     {
         // The next level: within the character level, below 120, enough skill points.
         const SLevelRecord* cost = g_GlobalDataManager.GetLevelData(byLevel);
-        const bool bCanLearn = cost && byLevel + 1 <= g_pLocalPlayer->m_byLevel && byLevel < LevelLimits::Current().MasteryLimit(120)
+        const bool bCanLearn = cost && byLevel + 1 <= g_pLocalPlayer->m_byLevel && byLevel < CClientLevelLimits::MasteryLimit(120)
             && (DWORD)cost->nExp_M <= g_pLocalPlayer->m_dwSkillPoints;
         m_pButton->SetVisible(bCanLearn ? 1 : 0);
     }

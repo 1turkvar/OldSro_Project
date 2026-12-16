@@ -1,4 +1,4 @@
-#include "../../../Server/ServerCommon/LevelLimits.h"
+#include "../Core/CClientLevelLimits.h"
 #include "CNIFGuildWnd.h"
 #include "CGuildManager.h"
 #include "CNIFGuildUserSlot.h"
@@ -603,7 +603,7 @@ void CNIFGuildWnd::RefreshGuildInfo()
             pNoticeToggle->SetNoticeTitle(pGuild->strNoticeTitle);
         else
             pNoticeToggle->SetNoticeTitle(LWString(Text(L"UIIT_MSG_GUILD_COMMON_NOTEXIST")));
-        if ( pGuild->byLevel >= LevelLimits::Get(LevelLimits::Guild) )
+        if ( pGuild->byLevel >= CClientLevelLimits::GuildLevelCap() )
         {
             m_pPointGauge->m_fTarget  = 0.0f;
             m_pPointGauge->m_fCurrent = 0.0f;
@@ -830,7 +830,7 @@ void CNIFGuildWnd::OnGuildUpdate(CMsgStreamBuffer* pMsg)
             static_cast<CIF_NPCWindow*>(g_pCGInterface->GetNpcWindow())->GetTalk()->ShowGuildSoldierAbilityMenu(&nIndex);
         }
     }
-    if ( pGuild->byLevel >= LevelLimits::Get(LevelLimits::Guild) )
+    if ( pGuild->byLevel >= CClientLevelLimits::GuildLevelCap() )
     {
         m_pPointGauge->m_fTarget  = 0.0f;
         m_pPointGauge->m_fCurrent = 0.0f;

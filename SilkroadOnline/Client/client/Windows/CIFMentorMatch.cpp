@@ -1,4 +1,4 @@
-#include "../../../Server/ServerCommon/LevelLimits.h"
+#include "../Core/CClientLevelLimits.h"
 #include "CIFMentorMatch.h"
 #include "CIFMentorMatchSlot.h"
 #include "CIFPartyJoinProgress.h"
@@ -401,13 +401,13 @@ void CIFMentorMatch::RefreshButtonStates()
 
     // Join: no registration, below the master level, camps listed.
     EnableButton(m_resource.FindValueByKey(CONTROL_JOIN, true),
-                 !own.dwRegId && pPlayer->m_byLevel < LevelLimits::Get(LevelLimits::Mentor) && !m_vecShownIds.empty());
+                 !own.dwRegId && pPlayer->m_byLevel < CClientLevelLimits::AssistantGraduation() && !m_vecShownIds.empty());
     EnableButton(m_resource.FindValueByKey(CONTROL_WHISPER, true), !m_vecShownIds.empty());
 
     // Register: no registration, the master of a camp with room for a guardian or a student.
     bool bCanRegister = false;
     STrainingCampInfo* pCamp = g_charDependentData.GetTrainingCamp();
-    if ( !own.dwRegId && pCamp->byValue20 && pPlayer->m_byLevel >= LevelLimits::Get(LevelLimits::Mentor)
+    if ( !own.dwRegId && pCamp->byValue20 && pPlayer->m_byLevel >= CClientLevelLimits::AssistantGraduation()
          && pCamp->strName == pPlayer->GetCharName() )                                // inlined 0x989D20
         bCanRegister = !g_charDependentData.IsCategoryFull(GRADE_GUARDIAN)
                        || !g_charDependentData.IsCategoryFull(GRADE_STUDENT);

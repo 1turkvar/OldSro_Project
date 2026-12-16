@@ -1,4 +1,4 @@
-#include "../../../Server/ServerCommon/LevelLimits.h"
+#include "../Core/CClientLevelLimits.h"
 #include "NavMesh_new/RegionManagerBody.h"   // (winsock2.h before windows.h, as the other window users)
 #include "CPSQuickStart.h"
 #include <new>                                  // placement new
@@ -289,7 +289,7 @@ int CPSQuickStart::ReturnZeroForArgument(void* pArg)
                     break;
                 }
             }
-            if ( nFound < 0 || !LevelLimits::Current().Valid() )
+            if ( nFound < 0 || !CClientLevelLimits::IsValid() )
             {
                 // (The original traces "------Wrong Character Name------" through 0x49D620.)
                 ChangeProcess(&g_CPSQuitRuntimeClass);
@@ -298,9 +298,7 @@ int CPSQuickStart::ReturnZeroForArgument(void* pArg)
             {
                 CMsgStreamBuffer msg(OPCODE_JOIN);
                 msg.WriteString(WideToLString(strName).c_str());
-                const LevelLimits::Profile& limits=LevelLimits::Current();
-                if (limits.Custom())
-                    msg << (DWORD)LevelLimits::Format << (DWORD)limits.revision << (DWORD)limits.Digest();
+                CClientLevelLimits::WriteJoinProfile(msg);
                 SendNetMessage(&msg);
             }
             for ( int i = 0; i < nCount; ++i )
