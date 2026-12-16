@@ -1,4 +1,5 @@
 #include "CIFWholeChat.h"
+#include "CIFChatViewer.h"
 #include "CIFStatic.h"
 #include "CIFEdit.h"
 #include "CIFButton.h"
@@ -42,6 +43,11 @@ namespace
     const UINT  INPUT_MAX_LENGTH     = 100;
     const int   SYSTEM_MESSAGE_NOTICE = 0;
 
+    // WholeChat is a singleton window with a fixed binary layout.
+    CIFWholeChat* s_sender = NULL;
+    DWORD s_sentAt = 0;
+    wchar_t s_draft[INPUT_MAX_LENGTH + 1];
+
     void ShowNotice(const wchar_t* pszKey)
     {
         g_pCGInterface->ShowSystemMessageByType(SYSTEM_MESSAGE_NOTICE, g_TextStringManager.GetText(pszKey)->c_str());
@@ -61,6 +67,9 @@ CIFWholeChat::CIFWholeChat()   // : CIFFrame() (0x8151E0)
 // 0x7EF300 (scalar deleting 0x7EF530): ~CIFFrame (0x815210).
 CIFWholeChat::~CIFWholeChat()
 {
+    if (s_sender == this)
+        s_sender = NULL;
+    CIFChatViewer::ResetGlobalLinks();
 }
 
 // 0x7EF4C0
@@ -170,6 +179,15 @@ void CIFWholeChat::UpdateRemainingCount(int nCount)
 {
     if ( nCount < 0 )
         nCount = (int)g_pCGInterface->GetMainPopup()->GetInventory()->GetItemAt(m_nInventorySlot)->GetOverlapCount();
+    else if (s_sender == this)
+    {
+        s_sender = NULL;
+        if (wcscmp(m_pInput->GetText(), s_draft) == 0)
+        {
+            CIFChatViewer::ResetGlobalLinks();
+            m_pInput->SetText(L"");
+        }
+    }
     m_nRemainingCount = nCount;
     static_cast<CIFButton*>(m_resource.FindValueByKey(CONTROL_SEND, true))->SetEnabled(nCount != 0);
     static_cast<CIFStatic*>(m_resource.FindValueByKey(CONTROL_COUNT, true))->SetTextFormatted(L"%d", nCount);
@@ -178,7 +196,11 @@ void CIFWholeChat::UpdateRemainingCount(int nCount)
 // 0x7EF550
 void CIFWholeChat::SubmitMessage()
 {
-    const LWString strMessage(m_pInput->GetText());
+    if (s_sender == this && GetTickCount() - s_sentAt < 5000)
+        return;
+    LWString strMessage(m_pInput->GetText());
+    if (strMessage.size() > INPUT_MAX_LENGTH)
+        return;
     if ( m_nRemainingCount > 0 )
     {
         CStringCheck* pFilter = static_cast<CGame*>(g_pMainFrame)->m_pStringCheck;   // 0x4F9C90 (inline)
@@ -186,10 +208,20 @@ void CIFWholeChat::SubmitMessage()
             ShowNotice(L"UIIT_STT_WHOLECHAT_INPUTMSG");
         else if ( pFilter->IsBannedText(strMessage) )
             ShowNotice(L"UIIT_MSG_WHOLECHATERR_NOTINUSEMSG");
+        else if (!CIFChatViewer::FormatGlobalLinks(strMessage))
+        {
+            ShowNotice(L"UIIT_MSG_WHOLECHATERR_NOTINUSEMSG");
+            return;
+        }
+        else if (g_pCGInterface->UseGlobalChatItem(GetInventorySlot(), strMessage))
+        {
+            wcscpy_s(s_draft, _countof(s_draft), m_pInput->GetText());
+            s_sentAt = GetTickCount();
+            s_sender = this;
+        }
         else
-            g_pCGInterface->UseGlobalChatItem(GetInventorySlot(), strMessage);
+            ShowNotice(L"UIIT_MSG_WHOLECHATERR_NOTINUSEMSG");
     }
-    m_pInput->SetText(L"");
 }
 
 // 0x7EF490

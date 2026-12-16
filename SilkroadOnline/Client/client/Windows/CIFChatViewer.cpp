@@ -1,4 +1,5 @@
 #include "CIFChatViewer.h"
+#include "CIFWholeChat.h"
 #include "CSOItem.h"
 #include "Data/CItemData.h"
 #include "CControler.h"
@@ -163,6 +164,13 @@ namespace
         LWString strDisplayName;
     };
     LVector<SPendingItemLink>::Type s_vecItemLinks;
+    LVector<SPendingItemLink>::Type s_globalLinks;
+    bool s_pendingGlobal;
+    CIFEdit* GlobalInput()
+    {
+        CIFWnd* window = g_pCGInterface ? g_pCGInterface->m_windows.FindValueByKey(56, true) : NULL;
+        return window && window->IsVisible() ? static_cast<CIFWholeChat*>(window)->m_pInput : NULL;
+    }
     LWString s_strAwaitingLinkName;
     DWORD s_pendingRef, s_pendingTime;
     struct Snapshot
@@ -176,16 +184,16 @@ namespace
     unsigned s_nextSnapshot;
     Serial s_requested;
 
-    BYTE ApplyItemLinkTokens(LWString* text, Serial* ids)
+    BYTE ApplyItemLinkTokens(LWString* text, Serial* ids, const LVector<SPendingItemLink>::Type& entries)
     {
         BYTE count = 0;
         size_t start = 0;
         while (count < ItemLinkCommon::MaxLinksPerMessage)
         {
             size_t best = LWString::npos, length = 0, index = 0;
-            for (size_t i = 0; i < s_vecItemLinks.size(); ++i)
+            for (size_t i = 0; i < entries.size(); ++i)
             {
-                LWString marker = L"<" + s_vecItemLinks[i].strDisplayName + L">";
+                LWString marker = L"<" + entries[i].strDisplayName + L">";
                 size_t pos = text->find(marker, start);
                 if (pos < best)
                 {
@@ -196,7 +204,7 @@ namespace
             }
             if (best == LWString::npos)
                 break;
-            const SPendingItemLink& item = s_vecItemLinks[index];
+            const SPendingItemLink& item = entries[index];
             wchar_t token[40];
             swprintf_s(token, 40, L"%c%I64u:%lu%c", ItemLinkCommon::TokenDelimiterW,
                 item.dwLinkId, item.ref, ItemLinkCommon::TokenDelimiterW);
@@ -1005,7 +1013,7 @@ int CIFChatViewer::OnKeyDownSubmitChat(int nKey, int /*nParam2*/, int /*nParam3*
         chat.strReceiver.assign(whisper.strName, 0, LWString::npos);
         chat.strMessage.assign(whisper.strMessage, 0, LWString::npos);
         Serial ids[ItemLinkCommon::MaxLinksPerMessage];
-        BYTE count = CUIWindowSwitch::Instance().bItemLinking ? ApplyItemLinkTokens(&chat.strMessage, ids) : 0;
+        BYTE count = CUIWindowSwitch::Instance().bItemLinking ? ApplyItemLinkTokens(&chat.strMessage, ids, s_vecItemLinks) : 0;
         // The union chat starts with "-<guild name>): ".
         if ( m_byChatMode == CHAT_UNION && g_pLocalPlayer && g_charDependentData.HasAllianceGuilds() )
         {
@@ -1019,7 +1027,7 @@ int CIFChatViewer::OnKeyDownSubmitChat(int nKey, int /*nParam2*/, int /*nParam3*
         WideToMulti(chat.strMessage.c_str(), &strNarrowText);
         if (count && m_byChatMode == CHAT_GLOBAL)
         {
-            g_pCGInterface->ShowSystemMessageByType(SYSMSG_TYPE_CHAT, L"Global sohbette item link kullanilamaz.");
+            g_pCGInterface->ShowSystemMessageByType(SYSMSG_TYPE_CHAT, L"Global icin Global Chat parsomenini kullanin.");
             return 1;
         }
         if (count && strNarrowText.size() > ItemLinkCommon::MaxChatBytes)
@@ -1714,6 +1722,7 @@ bool CIFChatViewer::BeginPendingItemLink(const LWString& name, DWORD ref)
     if (!CUIWindowSwitch::Instance().bItemLinking || name.empty() || !ref ||
         (!s_strAwaitingLinkName.empty() && GetTickCount() - s_pendingTime < 5000))
         return false;
+    s_pendingGlobal = GlobalInput() != NULL;
     s_strAwaitingLinkName = name;
     s_pendingRef = ref;
     s_pendingTime = GetTickCount();
@@ -1734,31 +1743,58 @@ void CIFChatViewer::CompletePendingItemLink(Serial dwLinkId)
     entry.strDisplayName = LinkLabel(dwLinkId, entry.ref, s_strAwaitingLinkName);
     s_strAwaitingLinkName.clear();
 
-    if ( g_pCGInterface && g_pCGInterface->GetChatViewer() )
     {
         CIFChatViewer* pChat = static_cast<CIFChatViewer*>(g_pCGInterface->GetChatViewer());
-        if ( pChat->m_pInputEdit )
+        CIFEdit* input = s_pendingGlobal ? GlobalInput() : pChat->m_pInputEdit;
+        LVector<SPendingItemLink>::Type& entries = s_pendingGlobal ? s_globalLinks : s_vecItemLinks;
+        if (input)
         {
             LWString strCur;
-            if ( const wchar_t* pszCur = pChat->m_pInputEdit->GetText() )
-                strCur.assign(pszCur);
-            for (size_t i = s_vecItemLinks.size(); i > 0; --i)
-            {
-                if (strCur.find(L"<" + s_vecItemLinks[i - 1].strDisplayName + L">") == LWString::npos)
-                    s_vecItemLinks.erase(s_vecItemLinks.begin() + i - 1);
-            }
-            if (s_vecItemLinks.size() >= ItemLinkCommon::MaxLinksPerMessage)
+            if (const wchar_t* current = input->GetText())
+                strCur.assign(current);
+            for (size_t i = entries.size(); i > 0; --i)
+                if (strCur.find(L"<" + entries[i - 1].strDisplayName + L">") == LWString::npos)
+                    entries.erase(entries.begin() + i - 1);
+            if (entries.size() >= ItemLinkCommon::MaxLinksPerMessage)
                 return;
-            s_vecItemLinks.push_back(entry);
-            if ( !strCur.empty() && strCur[strCur.size() - 1] != L' ' )
+            if (!strCur.empty() && strCur[strCur.size() - 1] != L' ')
                 strCur += L' ';
-            strCur += L'<';
-            strCur += entry.strDisplayName;
-            strCur += L"> ";
-            pChat->m_pInputEdit->SetText(strCur.c_str());
-            pChat->FocusInput();
+            strCur += L"<" + entry.strDisplayName + L"> ";
+            if (s_pendingGlobal && strCur.size() > 100)
+            {
+                g_pCGInterface->ShowSystemMessageByType(SYSMSG_TYPE_CHAT, L"Global mesaj cok uzun.");
+                return;
+            }
+            entries.push_back(entry);
+            input->SetText(strCur.c_str());
+            input->SetFocusWindow();
         }
     }
+}
+
+void CIFChatViewer::ResetGlobalLinks()
+{
+    s_globalLinks.clear();
+    if (s_pendingGlobal)
+        CancelPendingItemLink();
+}
+
+bool CIFChatViewer::FormatGlobalLinks(LWString& text)
+{
+    if (text.find(ItemLinkCommon::TokenDelimiterW) != LWString::npos ||
+        (s_pendingGlobal && !s_strAwaitingLinkName.empty() && GetTickCount() - s_pendingTime < 5000))
+        return false;
+    Serial ids[ItemLinkCommon::MaxLinksPerMessage];
+    if (!s_globalLinks.empty())
+    {
+        if (!CUIWindowSwitch::Instance().bItemLinking)
+            return false;
+        ApplyItemLinkTokens(&text, ids, s_globalLinks);
+        for (size_t i = 0; i < s_globalLinks.size(); ++i)
+            if (text.find(L"<" + s_globalLinks[i].strDisplayName + L">") != LWString::npos)
+                return false;
+    }
+    return !text.empty() && WideToLString(text).size() <= ItemLinkCommon::MaxChatBytes;
 }
 
 void CIFChatViewer::CancelPendingItemLink()
@@ -1770,6 +1806,7 @@ void CIFChatViewer::ClearPendingItemLinks()
 {
     s_strAwaitingLinkName.clear();
     s_vecItemLinks.clear();
+    ResetGlobalLinks();
     SetHoveredLink(0);
     s_vecDisplayedLinks.clear();
     ZeroMemory(s_snapshots, sizeof(s_snapshots));

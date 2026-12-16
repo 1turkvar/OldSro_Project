@@ -1,5 +1,7 @@
 #include "SR_GameServer/ConsignmentMgr.h"
+#include "SR_GameServer/TitleAchievementManager.h"
 #include "SR_GameServer/Game.h"
+#include "SR_GameServer/GlobalItemLink.h"
 #include "SR_GameServer/ItemChest.h"
 #include "SR_GameServer/GameLog.h"
 
@@ -735,6 +737,9 @@ void CGame::Shutdown()
     RunCharDataQueries(&lstQuery);
     g_mapParamDef.clear();                                          // 0x4B40A0
     GetSingleton_CMap()->Clear();
+    // Not in the original (fix): the worlds go here, not in the static destructor of their manager:
+    // by then the pools of their layers and triggers are already destroyed.
+    GetSingleton_CGameWorldMgr()->DeleteWorlds();
     if (!g_pTrainingCampManager)
         BSAssertFail();
     g_pTrainingCampManager->Clear();
@@ -1166,17 +1171,26 @@ void CGame::OnShardMsg_7025_Chat(CMsg* pMsg, WORD wOpcode)
         }
         else if (byType == 6)
         {
-            std::string strSender;
-            std::string strText;
+            std::string strSender, strText, body;
             *pMsg >> strSender >> strText;
+            const bool linked = !strText.empty() && strText[0] == 0x1E;
+            if (linked && !GlobalItemLink::Decode(strText, body))
+                return;
             CMsg* pOut = g_pBSNet->AllocMsg(FALSE);
-            pOut->SetOpcode(0x3026);
-            BYTE byOutType = 6;
-            pOut->WriteBytes(&byOutType, 1);
-            *pOut << strSender << strText;
-            GetSingleton_CGameWorldMgr()->Broadcast(pOut);
-            // BUG(GS-2210): the broadcast released the packet already.
-            g_pBSNet->ReleaseMsg(pOut);
+            if (!pOut)
+                return;
+            if (linked)
+            {
+                pOut->SetOpcode(ItemLinkCommon::OpcodeChatAck);
+                pOut->WriteBytes(body.data(), (WORD)body.size());
+            }
+            else
+            {
+                pOut->SetOpcode(0x3026);
+                pOut->WriteBytes(&byType, 1);
+                *pOut << strSender << strText;
+            }
+            GetSingleton_CGameWorldMgr()->Broadcast(pOut); // takes ownership
         }
         else if (byType == 7)
         {
@@ -3127,6 +3141,7 @@ void CGame::OnTimer_1s()
     s_dwLastTick = dwNow;
     m_OverlappedJobMgr.Update();
     Consignment::Tick();
+    Titles::Tick();
 }
 
 // 0x414100

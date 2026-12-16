@@ -1,4 +1,5 @@
 #include "SR_GameServer/GItemExpendable.h"
+#include "SR_GameServer/TitleAchievementManager.h"
 
 #include <math.h>
 #include <time.h>
@@ -861,6 +862,7 @@ void CGItemExpendable::UsePotion(CMsg* pMsg, WORD* pwResult, DWORD dwArg3)
         else
             fDelay = bOverTime ? 1.1f : 4.0999999f;
         OwnerPC()->StartItemCooldown(nCoolID, fDelay);
+        if(byTID4==1 || byTID4==2) Titles::Post(OwnerPC(),TitleAchievementCommon::Potion,byTID4);
         *pwResult = 1;
         return;
     }
@@ -1196,24 +1198,9 @@ void CGItemExpendable::UseSummonOrScroll(CMsg* pMsg, WORD* pwResult, DWORD dwArg
         return;
     case 5:
     {
-        if (OwnerPC()->NotifyIfBlocked(0) == 1)
-        {
-            *pwResult = 2;
-            pMsg->SkipRemaining();
-            return;
-        }
-        std::string strText;
-        CGObjChar::ReadChatText(pMsg, strText);
-        CMsg* pOut = g_pBSNet->AllocMsg(FALSE);
-        pOut->SetOpcode(0x7808);
-        BYTE byKind = 6;
-        WORD wOpcode = 0x7025;
-        pOut->WriteBytes(&wOpcode, 2);
-        pOut->WriteBytes(&byKind, 1);
-        *pOut << GObj_Cast(OwnerPC())->GetCharName();
-        *pOut << strText.c_str();
-        CMainProcess::SendToShardManager(pOut);
-        *pwResult = 1;
+        // Global chat is committed only by CGObjPC::OnUseItemReq.
+        pMsg->SkipRemaining();
+        *pwResult = 2;
         return;
     }
     case 6:

@@ -78,6 +78,8 @@ public:
 
     // Item linking helpers (kept out of instance fields to preserve sizeof == 0x4CC).
     static bool FormatItemLinkText(const wchar_t* text, LWString* display);
+    static void ResetGlobalLinks();
+    static bool FormatGlobalLinks(LWString& text);
     static bool BeginPendingItemLink(const LWString& strDisplayName, DWORD ref);
     static void DisplayItemLink(unsigned __int64 id, const BYTE* data, WORD size);
     static void CacheItemLink(unsigned __int64 id, const BYTE* data, WORD size);
