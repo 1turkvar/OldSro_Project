@@ -404,6 +404,7 @@ void CNIFGuildWnd::ToggleGuildWindow()
 // 0x5B49C0
 void CNIFGuildWnd::ToggleCommunityWindow()
 {
+    if(CUIWindowSwitch::Instance().bOldGuild && !IsVisible() && CIFCommunity::ToggleClassic(3)) return;
     if ( IsVisible() )
     {
         ShowCommunityView();

@@ -1591,7 +1591,7 @@ namespace
         bool        bClearOption12E;     // SClientSettings::byLoginOption12E
         bool        bClearOption129;     // SClientSettings::byLoginOption129
     };
-    // "Vietnam" is compared too, without any effect.
+    // Vietnam only changes wrapping below. Keep the configured UI and login language.
     const SLanguageName kLanguageNames[] =
     {
         { "Korean",    0, false, false, false },
@@ -2000,6 +2000,10 @@ void CGame::LoadStartupOptions()
             {
                 pLine->SkipTo('"', true);
                 pLine->ReadToken(&strToken, &separators, true, false);
+                // Localized Media.pk2 can declare Vietnam even with Turkish text.
+                // Prefer the last space without overriding the language or login flags.
+                if ( !strcmp(strToken.c_str(), "Vietnam") )
+                    m_settings.by12C = 0;
                 for ( size_t i = 0; i < sizeof(kLanguageNames) / sizeof(kLanguageNames[0]); ++i )
                 {
                     const SLanguageName& language = kLanguageNames[i];

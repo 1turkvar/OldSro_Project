@@ -1,4 +1,5 @@
 #include "CNIFBlockWnd.h"
+#include "CIFCommunity.h"
 #include "CNIFBlockSlot.h"
 #include "CNIFStatic.h"
 #include "CNIFScrollBar.h"
@@ -224,7 +225,9 @@ void CNIFBlockWnd::OnDeleteClicked()
     wchar_t szText[128];
     swprintf_s(szText, 128, g_TextStringManager.GetText(L"UIIT_STT_BLOCKMAN_DELETE_WND")->c_str(),
                m_strSelectedName.c_str());
+    if ( !pBox ) return;
     pBox->SetMessageText(LWString(szText), (DWORD)-1, 1);
+    if ( CIFCommunity::ShowingClassicPage(4) ) pBox->AddToTopLevelList();
     if ( m_byTab == TAB_SESSION )
         pBox->SetParam("type", BOX_KIND_DELETE_SESSION);
     else if ( m_byTab == TAB_PC )

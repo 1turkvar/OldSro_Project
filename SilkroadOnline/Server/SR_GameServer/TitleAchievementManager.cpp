@@ -19,6 +19,8 @@
 #include <set>
 #include <strsafe.h>
 
+#include "VipBuffManager.inl"
+
 namespace Titles {
 namespace T=TitleAchievementCommon;
 struct Session

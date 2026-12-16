@@ -1,4 +1,5 @@
 #include "CNIFFriendWnd.h"
+#include "CIFCommunity.h"
 #include "CIFChatViewer.h"
 #include "CNIFFriendSlot.h"
 #include "CNIFStatic.h"
@@ -184,6 +185,7 @@ void CNIFFriendWnd::OnDeleteFriendClicked()
     pBox->SetMessageText(LWString(szText), (DWORD)-1, 1);
     pBox->SetParam("type", MSGBOX_KIND_DELETE_FRIEND);
     pBox->SetParam("del_friend_id", dwFriendId);
+    if ( CIFCommunity::ShowingClassicPage(3) ) pBox->AddToTopLevelList();
 }
 
 // 0x5A7840: the type is read from the open box, the name from the box that sent the result.

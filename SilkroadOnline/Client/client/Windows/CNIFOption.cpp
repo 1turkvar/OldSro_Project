@@ -1,4 +1,5 @@
 #include "CNIFOption.h"
+#include "GraphicsBackend.h"
 #include "CIFTitleWnd.h"
 #include "CUIWindowSwitch.h"
 #include "CIFCOSManager.h"
@@ -428,12 +429,10 @@ void CNIFOption::OnGraphicsScroll(int /*nArg1*/, int /*nArg2*/)
 {
     if ( !m_pGraphicsScroll )
         return;
-    // Entry 14 is never shown: a page reaching it shows entry 15 in its place.
+    // The renderer occupies the former gap between the two effect rows.
     int nEntry = m_pGraphicsScroll->m_nPos * 2;
     for ( size_t nRow = 0; nRow < m_vecVideoSlots.size(); ++nRow )
     {
-        if ( nEntry == 14 || nEntry == 15 )
-            ++nEntry;
         if ( nEntry < VIDEO_OPTION_COUNT )
         {
             m_vecVideoSlots[nRow]->SetOptionData(&m_aVideoOption[nEntry]);
@@ -694,7 +693,7 @@ void CNIFOption::InitializeGraphicsOptions()
     m_pResolutionCombo->SetDropDownColor(kDropDownColor);
     m_pResolutionCombo->SetSelection(nModeRows - 1);
 
-    // The quality settings (entry 0 the preset, 14 unused).
+    // Row 14 is global and never enters the quality profile.
     SVideoOptionEntry* aEntry = m_aVideoOption;
     SetVideoOptionText(aEntry[0], 0, L"UILM_TEXT_GRAPHIC_QUALITY", L"UIIT_STT_VIDIO_TTDESC_03");
     aEntry[0].dwKind = CNIFVideoOptionSlot::KIND_PRESET;
@@ -754,12 +753,19 @@ void CNIFOption::InitializeGraphicsOptions()
     AddChoiceText(aEntry[15], L"UIIT_STT_OPTIMIZE_A_E_CLOTHES");
     AddChoiceText(aEntry[15], L"UIIT_CTL_WARENETWORK_DETAIL_NORMAL");
 
-    // The rows show the first entries (skipping entry 14 as OnGraphicsScroll does).
+    SVideoOptionEntry& renderer = aEntry[GraphicsBackend::Row];
+    renderer.byIndex = GraphicsBackend::Row;
+    renderer.dwKind = GraphicsBackend::Independent;
+    renderer.strName = GraphicsBackend::Label;
+    renderer.strTooltip = L"D3D9On12, D3D9 komutlar\u0131n\u0131 DirectX 12 ile i\u015fler. Yeniden ba\u015flatma gerekir.";
+    renderer.vecChoices.push_back(LWString(GraphicsBackend::Native));
+    renderer.vecChoices.push_back(LWString(GraphicsBackend::Experimental));
+    renderer.bySelection = GraphicsBackend::Requested() ? 1 : 0;
+
+    // The rows show the first entries.
     int nEntry = 0;
     for ( size_t nRow = 0; nRow < m_vecVideoSlots.size(); ++nRow )
     {
-        if ( nEntry == 14 || nEntry == 15 )
-            ++nEntry;
         if ( nEntry < VIDEO_OPTION_COUNT )
         {
             m_vecVideoSlots[nRow]->SetOptionData(&m_aVideoOption[nEntry]);
@@ -783,6 +789,7 @@ void CNIFOption::InitializeGraphicsOptions()
 // 0x5FE330
 void CNIFOption::LoadGraphicsSettings()
 {
+    m_aVideoOption[GraphicsBackend::Row].bySelection = GraphicsBackend::Requested() ? 1 : 0;
     m_displaySettings = g_Game.m_displaySettings;
     const SDisplayConfig& config = GetCurrentConfig();
     LoadQualityLevels(config.current);
@@ -816,6 +823,7 @@ void CNIFOption::LoadGraphicsSettings()
 // 0x5FDAE0
 void CNIFOption::ApplyGraphicsSettings()
 {
+    GraphicsBackend::Apply(m_aVideoOption[GraphicsBackend::Row].bySelection);
     SDisplayConfig& config = GetCurrentConfig();
     config.nScreenWidth = GetCurrentDisplayConfig()->nScreenWidth;
     config.nScreenHeight = GetCurrentDisplayConfig()->nScreenHeight;
@@ -860,6 +868,7 @@ void CNIFOption::ApplyGraphicsSettings()
 // 0x5FC340
 void CNIFOption::ResetGraphicsOptions()
 {
+    m_aVideoOption[GraphicsBackend::Row].bySelection = 0;
     m_pBrightnessCombo->SetSelection(kDefaultBrightness);
     m_pResolutionCombo->SetSelection(m_nDefaultModeIndex);
     m_aVideoOption[0].bySelection = SDisplayConfig::PRESET_MIDDLE;

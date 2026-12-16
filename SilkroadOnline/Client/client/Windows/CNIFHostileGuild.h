@@ -27,6 +27,7 @@ class CNIFHostileSlot;
 // OnButtonClicked (0x5BD180, two entries), OnSimpleMsgBoxResult (0x5BBF80).
 class CNIFHostileGuild : public CNIFFrame
 {
+    friend class ClassicPages;
 public:
     // --- CNIFFrame slot overrides ---
     // slot 0 (0x5BCF50): the CNIFHostileGuild runtime-class record (0xEE87F0).

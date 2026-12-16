@@ -16,7 +16,7 @@ class CIFVideoOptionSlot;
 // window (CIFOption control 10, resinfo\ifoption_video.txt): the resolution combo (11, one row per
 // "W x H" of the adapters' 24 / 32-bit modes of at least 800 x 600), the brightness combo (13), the two
 // profile tabs (25 / 26: the two display configurations) and a scroll list (20) of 15 setting rows
-// (CIFVideoOptionSlot 100..115 without 114: the quality preset, then the single settings). The page
+// (CIFVideoOptionSlot 100..115: preset, quality settings and renderer). The page
 // edits a copy of the game's display settings; ApplySettings hands it back. sizeof 0xC40 (the factory
 // CreateObject 0x6F3120 allocates 3136 bytes). Runtime-class record 0xEEB0F8 (registered at 0xD6E220,
 // deleter 0x6F2C90), base CIFFrame.
@@ -43,9 +43,8 @@ public:
     enum
     {
         PROFILE_COUNT           = SDisplaySettings::CONFIG_COUNT,
-        OPTION_ROW_COUNT        = 16,   // rows 1..15 are SDisplayQuality entries 1..15; row 14 is never made
+        OPTION_ROW_COUNT        = 16,   // row 14 is independent of SDisplayQuality
         OPTION_ROW_PRESET       = 0,    // the quality preset (SDisplayConfig::byPreset)
-        OPTION_ROW_UNUSED       = 14,
     };
 
     // --- CIFFrame slot overrides ---
@@ -120,7 +119,7 @@ public:
     int                     m_nDefaultResolution;       // +0x7C0 the 1280 x 1024 row (0: none)
     int                     m_nAppliedResolution;       // +0x7C4 the resolution row last applied
     CIFScrollManager*       m_pScroll;                  // +0x7C8 control 20
-    CIFVideoOptionSlot*     m_apOptionSlot[OPTION_ROW_COUNT];   // +0x7CC (row 14 stays unset)
+    CIFVideoOptionSlot*     m_apOptionSlot[OPTION_ROW_COUNT];   // +0x7CC
     SDisplaySettings        m_settings;                 // +0x80C the edited copy of g_Game.m_displaySettings
     LList<D3DDISPLAYMODE*>::Type m_listDisplayModes;    // +0x868 every mode a row was looked up for
     CIFListCtrl             m_resolutionList;           // +0x874 the resolution rows (text, item data: the

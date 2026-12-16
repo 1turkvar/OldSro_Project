@@ -1,4 +1,6 @@
 #include "CGFXVideo3d.h"
+#include "GraphicsBackend.h"
+#include "ClientLog.h"
 #include "BSLib/BSDebug.h"   // BSDebugOutput (0x49D640)
 #include "CMsgHandler.h"
 #include <string.h>                 // memset
@@ -143,13 +145,6 @@ bool CGFXVideo3d::InitializeDisplay(HWND hWnd, CMsgHandler* pSink, DWORD dwUserP
     m_nResolutionX = 1024;
     m_nResolutionY = 768;
 
-    m_pD3D = Direct3DCreate9(D3D_SDK_VERSION);
-    if (m_pD3D == NULL)
-    {
-        DisplayErrorMsg(D3DAPPERR_NODIRECT3D, MSGERR_APPMUSTEXIT);
-        return false;
-    }
-
     // Switch off the Sticky Keys shortcut (and its confirmation) while the client runs.
     s_stickyKeys.cbSize = sizeof(STICKYKEYS);
     SystemParametersInfoA(SPI_GETSTICKYKEYS, sizeof(STICKYKEYS), &s_stickyKeys, 0);
@@ -158,32 +153,44 @@ bool CGFXVideo3d::InitializeDisplay(HWND hWnd, CMsgHandler* pSink, DWORD dwUserP
     s_stickyKeys.dwFlags &= ~(SKF_AVAILABLE | SKF_HOTKEYACTIVE);
     SystemParametersInfoA(SPI_SETSTICKYKEYS, sizeof(STICKYKEYS), &s_stickyKeys, 0);
 
-    // The framework's Create without the window creation.
-    m_d3dEnumeration.m_pD3D = m_pD3D;
-    m_d3dEnumeration.m_ConfirmDeviceCallback = ConfirmDeviceHelper;
-    HRESULT hr = m_d3dEnumeration.Enumerate();
-    if (SUCCEEDED(hr))
+    if (m_hWndFocus == NULL)
+        m_hWndFocus = m_hWnd;
+    m_dwWindowStyle = GetWindowLongA(m_hWnd, GWL_STYLE);
+    GetWindowRect(m_hWnd, &m_rcWindowBounds);
+    GetClientRect(m_hWnd, &m_rcWindowClient);
+
+    HRESULT hr = D3DAPPERR_NODIRECT3D;
+    const bool requested = GraphicsBackend::Requested();
+    for (int attempt = requested ? 1 : 0; attempt >= 0; --attempt)
     {
-        if (m_hWndFocus == NULL)
-            m_hWndFocus = m_hWnd;
-
-        m_dwWindowStyle = GetWindowLongA(m_hWnd, GWL_STYLE);
-        GetWindowRect(m_hWnd, &m_rcWindowBounds);
-        GetClientRect(m_hWnd, &m_rcWindowClient);
-
-        hr = ChooseInitialD3DSettings();
-        if (SUCCEEDED(hr))
+        const bool on12 = attempt != 0;
+        m_pD3D = GraphicsBackend::Create(on12);
+        hr = D3DAPPERR_NODIRECT3D;
+        if (m_pD3D)
         {
-            hr = Initialize3DEnvironment();
+            m_d3dEnumeration.m_pD3D = m_pD3D;
+            m_d3dEnumeration.m_ConfirmDeviceCallback = ConfirmDeviceHelper;
+            hr = m_d3dEnumeration.Enumerate();
             if (SUCCEEDED(hr))
+                hr = ChooseInitialD3DSettings();
+            if (SUCCEEDED(hr))
+                hr = Initialize3DEnvironment(on12);
+            if (SUCCEEDED(hr))
+            {
+                ClientLog_Write(CLOG_RENDER, "Renderer", "requested=%s active=%s",
+                    requested ? "D3D9On12" : "D3D9", GraphicsBackend::IsOn12(m_pd3dDevice) ? "D3D9On12" : "D3D9");
                 return true;
+            }
+            Cleanup3DEnvironment();
+            g_pd3dDevice = NULL;
+            m_d3dEnumeration.m_pD3D = NULL;
+            m_pD3D->Release();
+            m_pD3D = NULL;
+            // Enumerate frees the previous adapter list. Drop every pointer into it.
+            m_d3dSettings = CD3DSettings();
         }
-    }
-
-    if (m_pD3D)
-    {
-        m_pD3D->Release();
-        m_pD3D = NULL;
+        if (on12)
+            ClientLog_Write(CLOG_WARN, "Renderer", "D3D9On12 failed hr=0x%08X, retrying D3D9", (unsigned)hr);
     }
     return DisplayErrorMsg(hr, MSGERR_APPMUSTEXIT) == S_OK;
 }

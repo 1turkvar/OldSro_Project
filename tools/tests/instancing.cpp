@@ -7,6 +7,7 @@
 #include "PerformancePanel.h"
 #include "FrameTiming.h"
 #include "PresentPolicy.h"
+#include "GraphicsBackend.h"
 #include "PerformanceLog.h"
 
 #define CHECK(x) do { if (!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
@@ -616,13 +617,15 @@ static void Run()
     g_instanceStream.Release();
 }
 
-int main()
+int main(int argc, char** argv)
 {
+    const bool on12 = argc == 2 && !strcmp(argv[1], "--on12");
+    CHECK(argc == 1 || on12);
     ClientLog_Init(NULL);
     CheckLog();
     CheckCrowd();
     CheckMeter();
-    IDirect3D9* api = Direct3DCreate9(D3D_SDK_VERSION);
+    IDirect3D9* api = GraphicsBackend::Create(on12);
     CHECK(api);
     D3DADAPTER_IDENTIFIER9 id;
     OK(api->GetAdapterIdentifier(0,0,&id));
@@ -653,6 +656,9 @@ int main()
     CHECK(pp.hDeviceWindow);
     OK(api->CreateDevice(0,D3DDEVTYPE_HAL,pp.hDeviceWindow,
                          D3DCREATE_MIXED_VERTEXPROCESSING | D3DCREATE_MULTITHREADED,&pp,&d));
+    const bool active = GraphicsBackend::IsOn12(d);
+    CHECK(!on12 || active);
+    printf("Renderer requested=%s active=%s\n", on12 ? "D3D9On12" : "D3D9", active ? "D3D9On12" : "D3D9");
     CheckBones();
     Run();
     for (UINT buffers = 3; buffers > 0; --buffers)
@@ -663,6 +669,7 @@ int main()
         fast.BackBufferCount = Buffers(fast,mode);
         const UINT expected = fast.BackBufferCount;
         OK(d->Reset(&fast));
+        CHECK(GraphicsBackend::IsOn12(d) == active);
         D3DPRESENT_PARAMETERS actual = {0};
         CHECK(!ReadBack(NULL,actual) && ReadBack(d,actual));
         CHECK(actual.BackBufferCount == expected && actual.PresentationInterval == InitialInterval(caps.PresentationIntervals,mode));

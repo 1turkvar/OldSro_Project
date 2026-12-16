@@ -108,7 +108,7 @@ public:
     // 0x00BB0EF0: both of the above; D3DAPPERR_NOCOMPATIBLEDEVICES when neither found anything.
     HRESULT ChooseInitialD3DSettings();
     // 0x00BB15C0: create the device for m_d3dSettings; falls back to the reference device.
-    HRESULT Initialize3DEnvironment();
+    HRESULT Initialize3DEnvironment(bool requireOn12 = false);
     // 0x00BB0F40: Reset the device when the client area changed size.
     HRESULT HandlePossibleSizeChange();
     // 0x00BB0150: Reset the device with m_d3dpp (error message boxes per D3DERR).

@@ -1,3 +1,4 @@
+#include "SR_GameServer/VipBuffManager.h"
 #include "SR_GameServer/WorldLayerObjContainer.h"
 
 #include "SR_GameServer/MsgBlockTerrain.h"
@@ -822,7 +823,15 @@ int CMsgBlock::SendObjectsTo(CGObj* pObj, BYTE byMode)
     pMsg = pObj->AllocMsgForPeer(0x3018);
     if (!pMsg)
         return 0;
-    return pObj->SendMsgToPeer(pMsg);
+    int sent=pObj->SendMsgToPeer(pMsg);
+    if(byMode==1)
+    {
+        LayerPCMap::iterator it;
+        DWORD count=0;
+        GetObjLayerPCs(pObj,&it,&count);
+        for(DWORD i=0;i<count;++i,++it)VipBuff::Notify(pPC,it->second);
+    }
+    return sent;
 }
 
 LONG CMsgBlock::NotifyEnter(CGObj* pObj, BYTE byReason)
@@ -846,6 +855,9 @@ LONG CMsgBlock::NotifyEnter(CGObj* pObj, BYTE byReason)
     }
     stream.Detach(pMsg);
     SendToLayerPCs(GetLayerID(pObj), pMsg);
+    if(bPC==1 && VipBuff::Active(static_cast<CGObjPC*>(pObj)))
+        for(LayerPCMap::iterator it=pLayer->mapPC.begin();it!=pLayer->mapPC.end();++it)
+            VipBuff::Notify(it->second,static_cast<CGObjPC*>(pObj));
     pMsg->SkipRemaining();
     return g_pBSNet->ReleaseMsg(pMsg);
 }

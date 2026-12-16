@@ -17,6 +17,7 @@ try {
 #include <string>
 #include <map>
 #include "SilkroadOnline/TitleData.h"
+#include "SilkroadOnline/VipBuff.h"
 using namespace TitleData;
 typedef std::wstring LWString;
 struct Font {
@@ -61,9 +62,16 @@ const wchar_t* TitlePattern(const Title& t){return t.id==1?L"Hero %s":t.name;}
     $suffix=@'
 int main(){
     LWString text;
-    assert(ComposeTitle(L"Test %s",L"Name",text) && text==L"Test Name");
-    assert(ComposeTitle(L"%ls 100%%",L"Name",text) && text==L"Name 100%");
-    assert(ComposeTitle(L"Master",L"Name",text) && text==L"Master Name");
+    assert(ComposeTitle(L"Test %s",L"Name",text) && text==L"<Test> Name");
+    assert(ComposeTitle(L"%ls 100%%",L"Name",text) && text==L"Name <100%>");
+    assert(ComposeTitle(L"Master",L"Name",text) && text==L"<Master> Name");
+    assert(ComposeTitle(L"<Big Spender> %s",L"Name",text) && text==L"<Big Spender> Name");
+    assert(ComposeTitle(L"Japan 03",L"[Name]",text) && text==L"<Japan 03> [Name]");
+    assert(ComposeTitle(L"%s <Master>",L"Name",text) && text==L"Name <Master>");
+    for(int i=0;i<_countof(titles);++i){
+        assert(ComposeTitle(titles[i].name,L"Test_1",text));
+        assert(text[0]==L'<' && text.find(L"> Test_1")!=LWString::npos);
+    }
     assert(!ComposeTitle(L"%s%s",L"Name",text));
     assert(!ComposeTitle(L"%n",L"Name",text));
     assert(!ComposeTitle(L"bad%",L"Name",text));
@@ -87,16 +95,22 @@ int main(){
     CIFTitleWnd::ApplyName(&a,1);CIFTitleWnd::ApplyName(&b,1);
     for(int flags=0;flags<4;++flags){
         CIFTitleWnd::ApplyVisibility((flags&1)!=0,(flags&2)!=0);
-        assert(a.m_nameFont.text==(flags&1?L"Hero Test_1":L"Test_1"));
-        assert(b.m_nameFont.text==(flags&2?L"Hero Test12":L"Test12"));
+        assert(a.m_nameFont.text==(flags&1?L"<Hero> Test_1":L"Test_1"));
+        assert(b.m_nameFont.text==(flags&2?L"<Hero> Test12":L"Test12"));
         assert(a.m_strTitle==L"Hwan" && b.m_strTitle==L"Other Hwan");
         assert(a.m_strName==L"Test_1" && b.m_strName==L"Test12");
     }
     a.kind=1;CIFTitleWnd::RefreshName(&a);assert(a.m_nameFont.text==L"*Test_1");
-    a.kind=4;CIFTitleWnd::RefreshName(&a);assert(a.m_nameFont.text==L"Hero Test_1");
-    CIFTitleWnd::ApplyName(&a,9999);assert(a.m_nameFont.text==L"Hero Test_1");
+    a.kind=4;CIFTitleWnd::RefreshName(&a);assert(a.m_nameFont.text==L"<Hero> Test_1");
+    CIFTitleWnd::ApplyName(&a,9999);assert(a.m_nameFont.text==L"<Hero> Test_1");
     CIFTitleWnd::ApplyName(&a,0);assert(a.m_nameFont.text==L"Test_1" && a.m_strTitle==L"Hwan");
-    CIFTitleWnd::Forget(&b);assert(owners.empty());
+    vipOwners[&b]=VipBuff::Gold;
+    CIFTitleWnd::RefreshName(&b);assert(b.m_nameFont.text==L"[Gold] <Hero> Test12");
+    CIFTitleWnd::ApplyVisibility(true,false);assert(b.m_nameFont.text==L"[Gold] Test12");
+    assert(b.m_strName==L"Test12" && b.m_strTitle==L"Other Hwan");
+    vipOwners[&b]=VipBuff::Iron;
+    CIFTitleWnd::RefreshName(&b);assert(b.m_nameFont.text==L"Test12");
+    CIFTitleWnd::Forget(&b);assert(owners.empty() && !ClientVipTier(&b));
     puts("PASS label formats, own/other visibility, job transition, Hwan, unequip, cleanup");
 }
 '@
@@ -106,7 +120,8 @@ int main(){
         (Read-TitleSection 'bool ComposeTitle' 'const wchar_t* TitlePattern')
         (Read-TitleSection 'bool CIFTitleWnd::IsTitleVisible' 'const wchar_t* CIFTitleWnd::VisibilityLabel')
         (Read-TitleSection 'static void RefreshVisibility' 'static void DraftLink')
-        (Read-TitleSection 'void CIFTitleWnd::ApplyName' 'void CIFTitleWnd::HandleServerAnswer')
+        (Read-TitleSection 'void CIFTitleWnd::ApplyName' 'void ApplyVipStatus')
+        (Read-TitleSection 'static bool FormatAchievement' 'void CIFTitleWnd::HandleServerAnswer')
         $suffix)
     $code.Replace('.\\Title.ini','.\\build\\title-tests\\visibility-test.ini')|Set-Content "$dir/visibility.cpp" -Encoding ascii
     cmd /c 'call toolchain\env.cmd && cl /nologo /EHsc /MT /I. build\title-tests\visibility.cpp /Fobuild\title-tests\visibility.obj /Febuild\title-tests\visibility.exe && build\title-tests\visibility.exe'

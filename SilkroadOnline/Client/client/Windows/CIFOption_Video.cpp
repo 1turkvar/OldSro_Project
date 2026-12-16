@@ -1,4 +1,5 @@
 #include "CIFOption_Video.h"
+#include "GraphicsBackend.h"
 #include "ClientResolution.h"                   // ApplyClientResolution (0x835510)
 #include "CIFOption.h"                          // g_CIFOptionRuntimeClass (the parent window)
 #include "CIFVideoOptionSlot.h"
@@ -64,7 +65,7 @@ namespace
         return g_TextStringManager.GetText(pszKey)->c_str();
     }
 
-    // The row labels (rows 1..15; row 14 is never made).
+    // Localized quality labels. Renderer text is supplied separately.
     struct SRowSetup
     {
         int             nRow;
@@ -114,10 +115,10 @@ namespace
     };
     const wchar_t* const s_apszDigits[] = { L"1", L"2", L"3", L"4", L"5" };
 
-    // The row nRow is a setting row (not the preset row, not the unused row 14).
+    // Only per-profile quality settings are stored in SDisplayQuality.
     bool IsSettingRow(int nRow)
     {
-        return nRow != CIFOption_Video::OPTION_ROW_PRESET && nRow != CIFOption_Video::OPTION_ROW_UNUSED;
+        return nRow != CIFOption_Video::OPTION_ROW_PRESET && nRow != GraphicsBackend::Row;
     }
 }
 
@@ -256,8 +257,6 @@ char CIFOption_Video::OnCreate(int nParam)
     m_pScroll->SetVisibleItemCount(SCROLL_VISIBLE_ROWS);
     for ( int nRow = 0; nRow < OPTION_ROW_COUNT; ++nRow )
     {
-        if ( nRow == OPTION_ROW_UNUSED )
-            continue;
         m_apOptionSlot[nRow] = static_cast<CIFVideoOptionSlot*>(CGWnd::CreateWnd(
             this, &g_CIFVideoOptionSlotRuntimeClass, &kRowRect, CONTROL_OPTION_SLOT + nRow, 0));
         m_apOptionSlot[nRow]->SetPrimaryTextureName(LString(s_szRowFrame), 0, 0);
@@ -274,6 +273,11 @@ char CIFOption_Video::OnCreate(int nParam)
     for ( int i = 0; i < _countof(s_aRowLabels); ++i )
         m_apOptionSlot[s_aRowLabels[i].nRow]->m_pLabel->SetText(Text(s_aRowLabels[i].pszLabel));
 
+    CIFVideoOptionSlot* renderer = m_apOptionSlot[GraphicsBackend::Row];
+    renderer->SetKind(GraphicsBackend::Independent);
+    renderer->m_pLabel->SetText(GraphicsBackend::Label);
+    renderer->m_pCombo->AppendItem(GraphicsBackend::Native);
+    renderer->m_pCombo->AppendItem(GraphicsBackend::Experimental);
     // The choices.
     for ( int i = 0; i < _countof(s_aRowChoices); ++i )
     {
@@ -289,8 +293,6 @@ char CIFOption_Video::OnCreate(int nParam)
     }
     for ( int nRow = 0; nRow < OPTION_ROW_COUNT; ++nRow )
     {
-        if ( nRow == OPTION_ROW_UNUSED )
-            continue;
         CIFComboBox* pCombo = m_apOptionSlot[nRow]->m_pCombo;
         pCombo->SetMaxVisibleItems(pCombo->GetItemCount());
         pCombo->SetDropDownColor(kDropDownColor);
@@ -357,6 +359,7 @@ void CIFOption_Video::DetectCustomQuality()
 // 0x6F2ED0
 void CIFOption_Video::ResetDefaults()
 {
+    m_apOptionSlot[GraphicsBackend::Row]->m_pCombo->SetSelection(0);
     m_pBrightnessCombo->SetSelection(kDefaultBrightness);
     m_pResolutionCombo->SetSelection(m_nDefaultResolution);
     m_apOptionSlot[OPTION_ROW_PRESET]->m_pCombo->SetSelection(SDisplayConfig::PRESET_MIDDLE);
@@ -375,6 +378,7 @@ void CIFOption_Video::ResetDefaults()
 // 0x6F4210
 void CIFOption_Video::ApplySettings()
 {
+    GraphicsBackend::Apply(GetRowSelection(GraphicsBackend::Row));
     SDisplayConfig& config = ShownConfig();
     config.nScreenWidth  = GetCurrentDisplayConfig()->nScreenWidth;
     config.nScreenHeight = GetCurrentDisplayConfig()->nScreenHeight;
@@ -459,6 +463,7 @@ void CIFOption_Video::SelectVideoProfile(BYTE byProfile)
 // 0x6F46B0
 void CIFOption_Video::LoadSettings()
 {
+    m_apOptionSlot[GraphicsBackend::Row]->m_pCombo->SetSelection(GraphicsBackend::Requested() ? 1 : 0);
     const SDisplaySettings& gameSettings = g_Game.m_displaySettings;   // 0x4F9CC0 (inline)
     m_settings = gameSettings;
     const SDisplayConfig& config = gameSettings.aConfig[gameSettings.nSelected];

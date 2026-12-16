@@ -1,4 +1,5 @@
 #include "FrameTiming.h"
+#include "GraphicsBackend.h"
 #include "PerformanceLog.h"
 // Rendering counters stop before the overlay. Timings include the overlay and separate Present.
 namespace PerformancePanel
@@ -254,7 +255,7 @@ namespace PerformancePanel
             L"  %.1f FPS     %.2f ms    Maks. %.1f ms  \n"
             L"  %s  \n"
             L"  Present %.2f ms    Maks. %.2f ms  \n"
-            L"  D3D9 VSync %s   BB %u   GPU %u/%u  \n"
+            L"  %s VSync %s   BB %u   GPU %u/%u  \n"
             L"  Olas\u0131 s\u0131n\u0131r   %s  \n"
             L"  Draw / kare    %.0f     3D  %.0f  \n"
             L"  Oyuncu %.0f    Kalabal\u0131k %s  \n"
@@ -266,6 +267,7 @@ namespace PerformancePanel
             L"  Tahmini tasarruf    %.1f draw  \n"
             L"  %s  ",
             w.Fps(),w.Average(w.ms),w.peak,timing,w.Average(w.present),w.peakPresent,
+            GraphicsBackend::IsOn12(g_pd3dDevice) ? L"D3D9On12" : L"D3D9",
             interval,pp.BackBufferCount,w.gpuSamples,w.frames,Hint(w),
             w.Average(w.calls),w.Average(w.world),
             w.Average(w.users),g_GlobalObj.m_bManyCharacters ? L"ON" : L"OFF",

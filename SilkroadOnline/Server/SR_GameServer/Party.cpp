@@ -1,4 +1,5 @@
 #include "SR_GameServer/Party.h"
+#include "SR_GameServer/VipBuffManager.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -1168,7 +1169,7 @@ BOOL CParty::ShareKillExp(CGObjChar* pKiller, CGObjChar* pNPC, DWORD dwDamage, W
 }
 
 // sub_5BCF30
-void CParty::GiveHwanPoints(CGObjChar* pTarget, DWORD dwCount)
+void CParty::GiveHwanPoints(CGObjChar* pTarget, DWORD dwCount, bool vipOnly)
 {
     if (!(m_byType & PARTY_TYPE_8_MEMBERS))
     {
@@ -1181,7 +1182,7 @@ void CParty::GiveHwanPoints(CGObjChar* pTarget, DWORD dwCount)
         if (!pMember || pMember->GetLifeState() != 1)
             continue;
         DWORD dwMemberWorld = WorldOf(pMember);
-        if (WorldOf(pTarget) == dwMemberWorld)
+        if (WorldOf(pTarget) == dwMemberWorld && (!vipOnly || VipBuff::Active(pMember)==VipBuff::Top))
             pMember->AddHwanCount((int)dwCount, (int)GObj_Cast(pTarget)->m_dwGameID);
     }
 }

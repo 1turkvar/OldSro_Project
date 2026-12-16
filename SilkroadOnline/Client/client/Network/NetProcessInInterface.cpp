@@ -52,6 +52,7 @@
 #include "SGuildVote.h"
 #include "CNIFHostileGuild.h"
 #include "CNIFLetter.h"
+#include "CIFCommunity.h"
 #include "CIFStoreForPackage.h"
 #include "SServerNotice.h"
 #include "CSOItem.h"
@@ -70,6 +71,7 @@
 #include "CICMonster.h"                 // g_CICMonsterRuntimeClass
 #include "CICCos.h"                     // g_CICCosRuntimeClass
 #include "CIFChatViewer.h"
+#include "SilkroadOnline/VipBuff.h"
 #include "CIFTitleWnd.h"
 #include "CSOItem.h"
 #include "SilkroadOnline/ItemLinkCommon.h"              // RememberWhisperTarget
@@ -3307,8 +3309,9 @@ void CNetProcessIn::OnMessengerNotice(CMsgStreamBuffer* pMsg)
         g_charDependentData.AddStoredEntry(strSender, dwValue, dwPackedTime, 0);
         static_cast<CNIFLetter*>(g_pCGInterface->FindWnd177Child700())->RebuildLetterList();
         // The letter icon unless the letter page is in view.
-        if ( !g_pCGInterface->GetCommunityTabWnd()->IsVisible()
-             || !static_cast<CGWnd*>(g_pCGInterface->FindWnd177Child700())->IsVisible() )
+        if ( !CIFCommunity::ShowingClassicPage(5) &&
+             (!g_pCGInterface->GetCommunityTabWnd()->IsVisible()
+              || !static_cast<CGWnd*>(g_pCGInterface->FindWnd177Child700())->IsVisible()) )
             g_pCGInterface->ToggleLetterAlarmIcon(1);
         break;
     }
@@ -5620,6 +5623,17 @@ void CNetProcessIn::OnItemLinkInfoAnswer(CMsgStreamBuffer* pMsg)
         CIFChatViewer::CacheItemLink(ids[j], snapshots[j], sizes[j]);
     CMsgStreamBuffer region(0x3026, body, left, 1);
     OnChatMessage(&region);
+}
+
+void ApplyVipStatus(DWORD gid,BYTE tier);
+
+void CNetProcessIn::OnVipBuff(CMsgStreamBuffer* pMsg)
+{
+    if(pMsg->m_nWritten-pMsg->m_nRead!=5){pMsg->SkipRemaining();return;}
+    DWORD gid=0;
+    BYTE tier=0;
+    *pMsg >> gid >> tier;
+    if(gid && tier<=VipBuff::Top)ApplyVipStatus(gid,tier);
 }
 
 void CNetProcessIn::OnTitleAchievementAnswer(CMsgStreamBuffer* pMsg)

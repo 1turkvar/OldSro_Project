@@ -8,6 +8,7 @@
 #include "SR_GameServer/UsedItemLimit.h"         // CUsedObjectLimit (service objects)
 
 #include "Common/SroMacro.h"
+#include "SR_GameServer/VipBuffManager.h"
 #include "SR_GameServer/AsyncQuery_LogWriter.h"
 #include "BSLib/DB/Database.h"
 #include <map>
@@ -1938,7 +1939,9 @@ namespace
             state=msg->ReadForwardOnly<BYTE>();
             BYTE bit=(BYTE)(1U<<feature);
             bool current=(session.active&bit)!=0;
-            ok=state<=1 && (current==(state!=0) ||
+            const bool allowed=!VipBuff::RequireVipMacro || !state || feature==Potion ||
+                VipBuff::AllowsMacro(VipBuff::Active(pc),feature==Hunt);
+            ok=allowed && state<=1 && (current==(state!=0) ||
                 ((!state || (canStart && pc->GetCurHP()>0 && HasMacroSetup(session.profile,feature))) &&
                  !(feature==SroMacro::Skill && !state && (session.active&4)) &&
                  !(feature==Hunt && state && (!(session.active&2) || GetTickCount()-session.huntChanged<3000U))));

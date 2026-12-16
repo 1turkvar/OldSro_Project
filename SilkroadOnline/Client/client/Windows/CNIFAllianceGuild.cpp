@@ -335,12 +335,14 @@ void CNIFAllianceGuild::ShowQuestionMsgBox(BYTE byKind)
         pBox = static_cast<CIFMessageBox*>(g_pCGInterface->CreateSimpleMsgBox(
             g_pCGInterface->GetCommunityTabWnd(), LWString(szText),
             LWString(L"UIIT_STT_GUILD_RESPECT_ALLY_EXPULSION"), 1, this));
+        if ( !pBox ) return;
         pBox->SetParam("ban_guild_id", m_dwSelectedGuildId);
     }
     else
     {
         return;
     }
+    if ( !pBox ) return;
     pBox->SetParam("type", byKind);
     m_dwSimpleMsgBoxId = pBox->m_dwPayloadWndId;
 }

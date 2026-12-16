@@ -1,5 +1,6 @@
 #include "../ServerCommon/LevelLimits.h"
 #include "SR_GameServer/ConsignmentMgr.h"
+#include "SR_GameServer/VipBuffManager.h"
 #include "SR_GameServer/TitleAchievementManager.h"
 #include "../../GoriExchange.h"
 #include "SR_GameServer/GObjPC.h"
@@ -4747,6 +4748,7 @@ void CGObjPC::SendEnterWorldData()
     SendMsgToPeer(pMsg);
     SendLiveTooltip(this);
     Titles::Post(this,TitleAchievementCommon::Sync);
+    VipBuff::Enter(this);
 }
 
 // CGObjPC::vf313 (0x4E3F30): the vital change of CGObjChar's slot 313 also goes to the client

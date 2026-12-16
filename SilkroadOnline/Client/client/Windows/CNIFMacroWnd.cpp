@@ -1,5 +1,6 @@
 #include "NavMesh_new/RegionManagerBody.h"
 #include "CNIFMacroWnd.h"
+#include "SilkroadOnline/VipBuff.h"
 #include "CIFTitleWnd.h"
 #include <math.h>
 #include "CGInterface.h"
@@ -4239,6 +4240,7 @@ void CNIFMacroWnd::SetMacroStatus(int page, const wchar_t* text, bool notify)
     }
 }
 
+BYTE ClientVipTier(CIGIDObject* obj);
 void CNIFMacroWnd::StartMacro(int page)
 {
     EndTrip(L"");
@@ -4249,6 +4251,11 @@ void CNIFMacroWnd::StartMacro(int page)
         return;
     }
 
+    if(VipBuff::RequireVipMacro && !VipBuff::AllowsMacro(ClientVipTier(g_pLocalPlayer),page==PAGE_HUNTING))
+    {
+        SetMacroStatus(page,page==PAGE_HUNTING?L"Platinum VIP required.":L"Gold VIP required.",true);
+        return;
+    }
     const int order=page==PAGE_SKILL ? BUFF_ORDER : ATTACK_ORDER;
     if (m_gridReady)
     {
@@ -4746,6 +4753,13 @@ void CNIFMacroWnd::OnTimer(DWORD dwTimerId)
     {
         StopMacro(MacroText(L"UIIT_OLDSRO_MACRO_KARAKTER_DURUMU_DEGISTI_MACRO_DURDURULDU", L"Karakter durumu de\u011fi\u015fti. Macro durduruldu."));
         return;
+    }
+    if(VipBuff::RequireVipMacro)
+    {
+        BYTE tier=ClientVipTier(g_pLocalPlayer);
+        if(m_huntEnabled && !VipBuff::AllowsMacro(tier,true))StopMode(PAGE_HUNTING,L"Platinum VIP required.");
+        if(m_buffEnabled && !VipBuff::AllowsMacro(tier,false))StopMode(PAGE_SKILL,L"Gold VIP required.");
+        if(!IsRunning())return;
     }
     AccountTime(0);
     RefreshSession();

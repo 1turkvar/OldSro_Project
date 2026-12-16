@@ -1,5 +1,6 @@
 #include "CD3DApplication.h"
 #include "PresentPolicy.h"
+#include "GraphicsBackend.h"
 #include "CD3DSettingsDialog.h"
 #include "CMsgHandler.h"
 #include "DXUtil.h"                 // DXUtil_Timer, D3DUtil_SetDeviceCursor, D3DUtil_D3DFormatToString
@@ -838,7 +839,7 @@ void CD3DApplication::UpdateStats()
 }
 
 // 0xBB15C0
-HRESULT CD3DApplication::Initialize3DEnvironment()
+HRESULT CD3DApplication::Initialize3DEnvironment(bool requireOn12)
 {
     HRESULT hr;
 
@@ -881,6 +882,12 @@ HRESULT CD3DApplication::Initialize3DEnvironment()
         m_d3dpp = requested;
         hr = m_pD3D->CreateDevice(m_d3dSettings.AdapterOrdinal(), pDeviceInfo->DeviceType, m_hWndFocus,
                                   behaviorFlags, &m_d3dpp, &m_pd3dDevice);
+    }
+    if (requireOn12 && SUCCEEDED(hr) && !GraphicsBackend::IsOn12(m_pd3dDevice))
+    {
+        m_pd3dDevice->Release();
+        m_pd3dDevice = NULL;
+        hr = D3DERR_NOTAVAILABLE;
     }
     g_pd3dDevice = m_pd3dDevice;
     ClientLog_Write(
@@ -976,6 +983,9 @@ HRESULT CD3DApplication::Initialize3DEnvironment()
         Cleanup3DEnvironment();
     }
 
+    // Let the caller retry the native hardware path before the reference rasterizer.
+    if (requireOn12)
+        return hr;
     // If that failed, fall back to the reference rasterizer
     if (hr != D3DAPPERR_MEDIANOTFOUND && hr != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) &&
         pDeviceInfo->DeviceType == D3DDEVTYPE_HAL)

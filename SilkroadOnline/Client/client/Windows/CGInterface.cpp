@@ -746,7 +746,7 @@ void CGInterface::ToggleTitleWnd(bool bOpen)
     if ( CIFWnd* pWnd = GetTitleWnd() )
     {
         pWnd->SetVisible(1);
-        pWnd->AddToTopLevelList();
+        OnWndToggled(pWnd);
         static_cast<CIFTitleWnd*>(pWnd)->RefreshUI();
         CIFTitleWnd::RequestSync();
         return;
@@ -762,7 +762,6 @@ void CGInterface::ToggleTitleWnd(bool bOpen)
     if ( pWnd )
     {
         pWnd->SetVisible(1);
-        pWnd->AddToTopLevelList();
         OnWndToggled(pWnd);
     }
 }
@@ -3815,6 +3814,14 @@ namespace
 // 0x79D620
 void CGInterface::HandleEscape()
 {
+    // ESC is delivered as WM_CHAR. Do not also close on WM_KEYDOWN.
+    CIFTitleWnd* title=static_cast<CIFTitleWnd*>(GetTitleWnd());
+    if ( title && title->IsVisible() )
+    {
+        if ( !title->ClosePopup() )
+            title->CloseWindow();
+        return;
+    }
     if ( CNIFWnd* pGiftList = g_NInterfaceResource.GetInterface(CNIFGiftlist::NIF_ID) )
     {
         if ( pGiftList->IsVisible() )
@@ -8410,12 +8417,6 @@ int CGInterface::OnKeyDown(int nChar, int nRepCnt, DWORD dwFlags)
         return 1;
     }
 
-    if ( nChar==VK_ESCAPE && GetTitleWnd() && GetTitleWnd()->IsVisible() )
-    {
-        if(static_cast<CIFTitleWnd*>(GetTitleWnd())->ClosePopup()) return 1;
-        ToggleTitleWnd(false);
-        return 1;
-    }
     if ( CUIWindowSwitch::Instance().bSroMacroBot &&
          nChar == VK_F7 && (GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000) )
     {
@@ -8514,9 +8515,12 @@ int CGInterface::OnKeyDown(int nChar, int nRepCnt, DWORD dwFlags)
     case 0x8022:
         if ( CIFChatViewer* viewer=static_cast<CIFChatViewer*>(GetChatViewer()) )
             if(viewer->GetInputEdit() && viewer->GetInputEdit()->IsFocused()) return 0;
-        if ( !(HIWORD(dwFlags)&KF_REPEAT) && g_pLocalPlayer &&
-             (!IsUiBlockingInput(1) || (GetTitleWnd() && GetTitleWnd()->IsVisible())) )
-            ToggleTitleWnd(!GetTitleWnd() || !GetTitleWnd()->IsVisible());
+        if ( !(HIWORD(dwFlags)&KF_REPEAT) && g_pLocalPlayer )
+        {
+            CIFWnd* title=GetTitleWnd();
+            if ( title && title->IsVisible() ) ToggleTitleWnd(false);
+            else if ( !IsUiBlockingInput(1) ) ToggleTitleWnd(true);
+        }
         return 1;
     case COMMAND_HWAN:
         ReleaseHwanIfFull();

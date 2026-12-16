@@ -367,10 +367,11 @@ static LString s_astrCommonIconNames[] =
     LString("icon\\etc\\mark_aggressive2.ddj"),
     LString("icon\\etc\\mark_aggressive3.ddj"),
     LString("icon\\etc\\mark_defensive2.ddj"),
-    LString("icon\\etc\\mark_defensive3.ddj")
+    LString("icon\\etc\\mark_defensive3.ddj"),
+    LString("icon\\item\\etc\\honor_medals.ddj") // 12, VIP badge
 };
 static const int kCommonIconCount = sizeof(s_astrCommonIconNames) / sizeof(s_astrCommonIconNames[0]);
-C_ASSERT(sizeof(s_astrCommonIconNames) / sizeof(s_astrCommonIconNames[0]) == 12);
+C_ASSERT(sizeof(s_astrCommonIconNames) / sizeof(s_astrCommonIconNames[0]) == 13);
 static const int kHitDigitCount = 10;
 static const char kHitCountPrefix[] = "interface\\hitcount\\hitcount_";
 

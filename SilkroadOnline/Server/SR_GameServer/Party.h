@@ -195,7 +195,7 @@ public:
     // experience (type bit 0, else an assert) gives every living member in the target's world
     // the Hwan points (CGObjPC::AddHwanCount with the target's game ID). eax: a leftover; the only
     // caller ignores it.
-    void GiveHwanPoints(CGObjChar* pTarget, DWORD dwCount);
+    void GiveHwanPoints(CGObjChar* pTarget, DWORD dwCount, bool vipOnly);
     // sub_5BCFF0 (party in eax; job, player, vector pushed; sub_5BD180, sub_5BD510): the living
     // members in the player's world within 1000 of the player whose job state (slot 71) is
     // byJob, appended to the vector.

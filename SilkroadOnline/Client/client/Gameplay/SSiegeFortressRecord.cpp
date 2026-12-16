@@ -1,4 +1,6 @@
 #include "SSiegeFortressRecord.h"
+#include "RefDataString.h"
+#include <string.h>
 
 #include "gfx/gfxmainframe/StringProcessW.h"       // CStringProcessW (ReadInt / ReadToken)
 #include "gfx/gfxmainframe/StringSeparatorsW.h"    // STRING_SEPARATORS_W
@@ -24,7 +26,9 @@ DWORD SSiegeFortressRecord::ReadRecord(CStringProcessW* pLine, STRING_SEPARATORS
     wValue96 = (WORD)pLine->ReadInt(NULL, true);
     dwValue98 = pLine->ReadInt(NULL, true);
     pLine->ReadToken(&strToken, pSeparators, true, false);
-    strText9C = WideToLString(strToken);
+    const LString icon = WideToLString(strToken);
+    const bool rooted = !_strnicmp(icon.c_str(), "icon\\", 5) || !_strnicmp(icon.c_str(), "icon/", 5);
+    SetRefDataString(&strText9C, icon.c_str(), rooted ? REFDATA_FOLDER_NONE : REFDATA_FOLDER_ICON);
     pLine->ReadToken(&strToken, pSeparators, true, false);
     strText20.assign(strToken, 0, LWString::npos);
     return dwID;

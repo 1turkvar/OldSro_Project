@@ -1,3 +1,5 @@
+#include "SilkroadOnline/VipBuff.h"
+#include "CIFMagicStateBoard.h"
 #include "CIFTitleWnd.h"
 #include "Common/SroMacro.h"
 #include "ClientLog.h"
@@ -217,6 +219,8 @@ CIFTitleWnd::~CIFTitleWnd(){KillTimer(751);}
 namespace {
 typedef std::map<CIGIDObject*,DWORD> TitleOwners;
 TitleOwners owners;
+typedef std::map<CIGIDObject*,BYTE> VipOwners;
+VipOwners vipOwners;
 bool showOwn=true,showOthers=true;
 bool visibilityPending=false,visibilityDirty=false;
 BYTE confirmedVisibility=3;
@@ -244,6 +248,7 @@ bool ComposeTitle(const wchar_t* pattern,const wchar_t* name,LWString& out)
 {
     if(!pattern || !*pattern || !name || !*name || wcslen(pattern)>256 || wcslen(name)>128) return false;
     LWString result;
+    size_t pos=LWString::npos;
     bool inserted=false;
     for(const wchar_t* p=pattern;*p;++p)
     {
@@ -252,11 +257,27 @@ bool ComposeTitle(const wchar_t* pattern,const wchar_t* name,LWString& out)
         if(*p==L'%'){result+=L'%';continue;}
         if(*p==L'l' && p[1]==L's') ++p;
         if(*p!=L's' || inserted) return false;
-        result.append(name);
+        pos=result.size();
         inserted=true;
     }
-    if(!inserted){result+=L' ';result.append(name);}
-    out=result;
+    // Keep the character name outside the brackets, including suffix templates.
+    if(!inserted) pos=result.size();
+    size_t begin=0,end=result.size();
+    while(begin<end && (result[begin]==L' ' || result[begin]==L'\t')) ++begin;
+    while(end>begin && (result[end-1]==L' ' || result[end-1]==L'\t')) --end;
+    if(begin==end || (pos>begin && pos<end)) return false;
+    const bool suffix=pos<=begin;
+    LWString title(result,begin,end-begin);
+    if(title[0]!=L'<' || title[title.size()-1]!=L'>')
+    {
+        if(title.find(L'<')!=LWString::npos || title.find(L'>')!=LWString::npos) return false;
+        title=L"<"+title+L">";
+    }
+    if(title.size()<=2) return false;
+    LWString label;
+    if(suffix) {label=name;label+=L' ';label.append(title);}
+    else {label=title;label+=L' ';label.append(name);}
+    out=label;
     return true;
 }
 const wchar_t* TitlePattern(const Title& t)
@@ -275,11 +296,11 @@ const wchar_t* TitlePattern(const Title& t)
 const wchar_t* TitleName(const Title& t)
 {
     const wchar_t* pattern=TitlePattern(t);
-    if(!wcschr(pattern,L'%')) return pattern;
     static LWString previews[_countof(titles)];
     const LWString* token=g_TextStringManager.GetText(L"UIIT_STT_TITLE_NAME2");
     LWString& preview=previews[t.id-1];
-    if(!ComposeTitle(pattern,token && !token->empty()?token->c_str():L"[Name]",preview)) return t.name;
+    const wchar_t* name=token && !token->empty() && *token!=L"0"?token->c_str():L"[Name]";
+    if(!ComposeTitle(pattern,name,preview) && !ComposeTitle(t.name,name,preview)) return t.name;
     return preview.c_str();
 }
 const wchar_t* AchievementName(const Achievement& a)
@@ -821,14 +842,47 @@ void CIFTitleWnd::ApplyName(CIGIDObject* obj,DWORD id)
     else owners.erase(obj);
     RefreshName(user);
 }
-bool CIFTitleWnd::FormatName(CIGIDObject* obj,LWString& label)
+BYTE ClientVipTier(CIGIDObject* obj)
+{
+    VipOwners::iterator it=vipOwners.find(obj);
+    return it==vipOwners.end()?0:it->second;
+}
+void ApplyVipStatus(DWORD gid,BYTE tier)
+{
+    bool own=gid==g_dwLocalPlayerGID;
+    CIGIDObject* obj=own && g_pLocalPlayer?g_pLocalPlayer:CIGIDObject::GetGidObject(gid);
+    if(!obj || !obj->IsKindOf(&g_CICUserRuntimeClass) || obj->m_dwGID!=gid)return;
+    if(tier)vipOwners[obj]=tier;
+    else vipOwners.erase(obj);
+    CIFTitleWnd::RefreshName(obj);
+    if(own && g_pCGInterface)
+    {
+        CIFWnd* wnd=g_pCGInterface->m_windows.FindValueByKey(22,false);
+        if(wnd && wnd->IsKindOf(&g_CIFMagicStateBoardRuntimeClass))
+            static_cast<CIFMagicStateBoard*>(wnd)->SetVipTier(tier);
+        ClientLog_Write(CLOG_NET,"VIP","gid=%lu tier=%u",gid,(unsigned)tier);
+    }
+}
+static bool FormatAchievement(CIGIDObject* obj,LWString& label)
 {
     TitleOwners::iterator it=owners.find(obj);
-    if(it==owners.end() || !IsTitleVisible(obj==g_pLocalPlayer)) return false;
+    if(it==owners.end() || !CIFTitleWnd::IsTitleVisible(obj==g_pLocalPlayer)) return false;
     const Title* t=Lookup(it->second);
     if(!t || static_cast<CICUser*>(obj)->GetObjectKind()!=CICharactor::KIND_DEFAULT) return false;
     return ComposeTitle(TitlePattern(*t),obj->m_strName.c_str(),label) ||
            ComposeTitle(t->name,obj->m_strName.c_str(),label);
+}
+bool CIFTitleWnd::FormatName(CIGIDObject* obj,LWString& label)
+{
+    bool visible=FormatAchievement(obj,label);
+    VipOwners::iterator it=vipOwners.find(obj);
+    if(it==vipOwners.end() || it->second==VipBuff::Iron || static_cast<CICUser*>(obj)->GetObjectKind()!=CICharactor::KIND_DEFAULT)return visible;
+    if(!visible)label=obj->m_strName;
+    LWString badge(L"[");
+    badge+=VipBuff::Name(it->second);
+    badge+=L"] ";
+    label=badge+label;
+    return true;
 }
 void CIFTitleWnd::RefreshName(CIGIDObject* obj)
 {
@@ -849,6 +903,7 @@ void CIFTitleWnd::RefreshName(CIGIDObject* obj)
 void CIFTitleWnd::Forget(CIGIDObject* obj)
 {
     owners.erase(obj);
+    vipOwners.erase(obj);
 }
 void CIFTitleWnd::HandleServerAnswer(CMsgStreamBuffer* msg)
 {
@@ -892,4 +947,4 @@ void CIFTitleWnd::HandleServerAnswer(CMsgStreamBuffer* msg)
         if(w) w->RefreshUI();
     }
 }
-void CIFTitleWnd::ClearCache(){visibilityPending=visibilityDirty=false;owners.clear();memset(&cache,0,sizeof(cache));}
+void CIFTitleWnd::ClearCache(){visibilityPending=visibilityDirty=false;owners.clear();vipOwners.clear();memset(&cache,0,sizeof(cache));}

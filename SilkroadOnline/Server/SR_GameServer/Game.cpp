@@ -1,5 +1,6 @@
 #include "SR_GameServer/ConsignmentMgr.h"
 #include "../ServerCommon/LiveTooltipFile.h"
+#include "SR_GameServer/VipBuffManager.h"
 #include "SR_GameServer/TitleAchievementManager.h"
 #include "SR_GameServer/Game.h"
 #include "SR_GameServer/GlobalItemLink.h"
@@ -3194,6 +3195,7 @@ void CGame::OnTimer_1s()
     m_OverlappedJobMgr.Update();
     Consignment::Tick();
     Titles::Tick();
+    VipBuff::Tick();
     if(RefreshTooltipProfile())
         for(GamePCMap::iterator it=m_mapPCByJID.begin();it!=m_mapPCByJID.end();++it)
             SendLiveTooltip(it->second);

@@ -1,3 +1,4 @@
+#include "SilkroadOnline/VipBuff.h"
 #include "CIFMagicStateBoard.h"
 #include "CUIWindowSwitch.h"
 #include "SOwnedTimerData.h"            // the owned data of the kind-12 states
@@ -819,6 +820,21 @@ CIFWnd* CIFMagicStateBoard::BuildHoveredStateTooltip(CIFHelperBubbleWindow* pBub
         break;
     }
 
+    case SMagicState::KIND_VIP:
+    {
+        VipBuff::Bonus b=VipBuff::Get(pState->dwId);
+        tip.Format(L"VIP Membership - %s",VipBuff::Name(pState->dwId));
+        tip.Title();
+        tip.Separator();
+        if(b.hit){tip.Format(L"Attack rating +%d%%",b.hit);tip.Line();}
+        if(b.hpmp){tip.Format(L"Max HP and MP +%d%%",b.hpmp);tip.Line();}
+        if(b.attack){tip.Format(L"Physical and magical damage +%d%%",b.attack);tip.Line();}
+        if(b.absorb){tip.Format(L"Physical and magical absorption +%d%%",b.absorb);tip.Line();}
+        if(b.parry){tip.Format(L"Parry ratio +%d%%",b.parry);tip.Line();}
+        if(b.speed){tip.Format(L"Movement speed +%d%%",b.speed);tip.Line();}
+        if(b.hwan){tip.Format(L"Berserk gain chance +%d%%",b.hwan);tip.Line();}
+        break;
+    }
     case SMagicState::KIND_SERVER_LEVEL_CAP:
         tip.Format(L"Current server level cap: %u", (unsigned int)pState->dwId);
         tip.Title();
@@ -869,6 +885,8 @@ void CIFMagicStateBoard::LayoutStateIcons()
                       ptOrigin.y + CELL_HEIGHT * (nTimed / COLUMN_COUNT));
         if ( state.byKind == SMagicState::KIND_SERVER_LEVEL_CAP )
             pSlot->SetIcon(LString("icon\\item\\etc\\exp_scroll.ddj"));
+        else if ( state.byKind == SMagicState::KIND_VIP )
+            pSlot->SetIcon(LString("icon\\item\\etc\\honor_medals.ddj"));
         else
             pSlot->SetIcon(GetStateIconPath(state.byKind, state.dwId, state.bPaused));
         pSlot->m_pGauge->SetVisible(state.llDuration != NO_END ? 1 : 0);
@@ -972,7 +990,7 @@ int CIFMagicStateBoard::FindAvailableSlotId()
     bool bAny = false;
     for ( StateList::iterator it = m_listTimed.begin(); it != m_listTimed.end(); ++it )
     {
-        if ( it->byKind == SMagicState::KIND_SERVER_LEVEL_CAP )
+        if ( it->byKind == SMagicState::KIND_SERVER_LEVEL_CAP || it->byKind == SMagicState::KIND_VIP )
             continue;
         const int nId = it->pSlot->GetControlId();
         if ( (unsigned int)(nId - nLast) > 1 )
@@ -1009,7 +1027,8 @@ void CIFMagicStateBoard::CreateStateSlot(SMagicState* pState, BYTE bOwn)
     if ( pState->pSlot )
         CGWnd::ScheduleWindowDelete(pState->pSlot);
     // The cap is prepended visually. Its control ID stays outside the ordered buff IDs.
-    const int nSlotId = pState->byKind == SMagicState::KIND_SERVER_LEVEL_CAP ? 0x7FFF : FindAvailableSlotId();
+    const int nSlotId = pState->byKind == SMagicState::KIND_SERVER_LEVEL_CAP ? 0x7FFF :
+        pState->byKind == SMagicState::KIND_VIP ? 0x7FFE : FindAvailableSlotId();
     RECT rcSlot = { 0, 0, ICON_SIZE, ICON_SIZE };
     pState->pSlot = static_cast<CIFStateSlot*>(
         CGWnd::CreateWnd(this, &g_CIFStateSlotRuntimeClass, &rcSlot, nSlotId, 0));
@@ -1157,6 +1176,31 @@ void CIFMagicStateBoard::UpdateState(const SMagicState* pState, BYTE bAdd)
             return;
         }
     }
+}
+
+void CIFMagicStateBoard::SetVipTier(BYTE tier)
+{
+    // Iron is a name badge only. The cap always owns the first cell.
+    bool show=tier>=VipBuff::Bronze && tier<=VipBuff::Top;
+    for(StateList::iterator it=m_listTimed.begin();it!=m_listTimed.end();++it)
+    {
+        if(it->byKind!=SMagicState::KIND_VIP)continue;
+        if(show)it->dwId=tier;
+        else {ReleaseStateSlot(&*it);m_listTimed.erase(it);}
+        LayoutStateIcons();
+        return;
+    }
+    if(!show)return;
+    SMagicState state;
+    state.byKind=SMagicState::KIND_VIP;
+    state.dwId=tier;
+    state.llDuration=state.llSecondTotal=NO_END;
+    CreateStateSlot(&state,0);
+    if(!state.pSlot)return;
+    StateList::iterator at=m_listTimed.begin();
+    if(at!=m_listTimed.end() && at->byKind==SMagicState::KIND_SERVER_LEVEL_CAP)++at;
+    m_listTimed.insert(at,state);
+    LayoutStateIcons();
 }
 
 void CIFMagicStateBoard::SetServerLevelCap(BYTE byLevelCap)

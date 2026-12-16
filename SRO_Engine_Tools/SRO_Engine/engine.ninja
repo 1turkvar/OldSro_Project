@@ -1,0 +1,10 @@
+builddir = build
+rule compile
+  command = cl /nologo /O2 /EHsc /MT /W4 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0501 /I../.. /I../../toolchain/dxsdk/Include /c $in /Fo$out
+rule link
+  command = link /nologo /subsystem:windows /manifest:no /out:$out $in user32.lib gdi32.lib comdlg32.lib shell32.lib /libpath:../../toolchain/dxsdk/Lib/x86 d3d9.lib d3dx9.lib
+gfx = ../../JMX_Library/gfx/GFXFileManager
+world = ../../SilkroadOnline/Client/Landscape/MapEngine
+build build/cipher.obj: compile $gfx/CBlowFish.cpp | $gfx/CBlowFish.h
+build build/engine.obj: compile Engine.cpp | Scene.h Assets.h $world/SMapObjectRecord.h ../../SilkroadOnline/Client/client/Core/SDDJRecord.h Terrain.h Normals.h View.h Pages.h Document.h Tests.h $gfx/CBlowFish.h $gfx/SPackHeader.h $gfx/SPackObj.h $world/SBlockMapData.h $world/SMapVertex.h
+build build/SRO_Engine.exe: link build/engine.obj build/cipher.obj

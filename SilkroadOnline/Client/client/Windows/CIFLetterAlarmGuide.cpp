@@ -1,4 +1,5 @@
 #include "CIFLetterAlarmGuide.h"
+#include "CIFCommunity.h"
 #include "CGInterface.h"
 #include "CNIFGuildWnd.h"
 #include "CNIFCommunityWnd.h"
@@ -97,6 +98,8 @@ char CIFLetterAlarmGuide::CloseWindow()
 // slot 29 (0x711930)
 int CIFLetterAlarmGuide::StubReturnZero29(int /*nFlags*/, int /*x*/, int /*y*/)
 {
+    if ( CIFCommunity::ToggleClassic(5,true) )
+        return (unsigned char)CloseWindow();
     if ( !g_pCGInterface->GetCommunityTabWnd()->IsVisible() )
         static_cast<CNIFGuildWnd*>(g_pCGInterface->GetCommunityWnd())->ToggleCommunityWindow();
     static_cast<CNIFCommunityWnd*>(g_pCGInterface->GetCommunityTabWnd())->OpenCommunityTab(TAB_LETTER);

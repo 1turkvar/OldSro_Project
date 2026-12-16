@@ -159,6 +159,7 @@ public:
     void OnChatAnswer(CMsgStreamBuffer* pMsg);
     void OnItemLinkCreateAnswer(CMsgStreamBuffer* pMsg);
     void OnItemLinkInfoAnswer(CMsgStreamBuffer* pMsg);
+    void OnVipBuff(CMsgStreamBuffer* pMsg);
     void OnTitleAchievementAnswer(CMsgStreamBuffer* pMsg);
     // 0x877810 [0x3026]: a chat line of another character (or a text key, 13), shown unless it is the
     // local player's own.

@@ -1,3 +1,4 @@
+#include "SilkroadOnline/VipBuff.h"
 #include "CNetProcessIn.h"
 #include "SilkroadOnline/LiveTooltip.h"
 #include "SilkroadOnline/UIWindowProfile.h"
@@ -96,6 +97,7 @@ namespace
         { ItemLinkCommon::OpcodeInfoAck, &CNetProcessIn::OnItemLinkInfoAnswer },
         { 0xB602, &CNetProcessIn::OnTitleAchievementAnswer },
         { 0x3601, &CNetProcessIn::OnTitleAchievementAnswer },
+        { VipBuff::Status, &CNetProcessIn::OnVipBuff },
         { 0x3612, &CNetProcessIn::OnTitleAchievementAnswer },
         { 0x3026, &CNetProcessIn::OnChatMessage },  // 0x877810
         { 0x3091, &CNetProcessIn::OnObjectActionState },
@@ -262,7 +264,7 @@ namespace
         { 0xB05E, &CNetProcessIn::OnFortressAnswer },
         { 0x3078, &CNetProcessIn::OnItemRemainTime },
     };
-    C_ASSERT(sizeof(kPacketHandlers) / sizeof(kPacketHandlers[0]) == 230);
+    C_ASSERT(sizeof(kPacketHandlers) / sizeof(kPacketHandlers[0]) == 231);
 }
 
 // 0x871800

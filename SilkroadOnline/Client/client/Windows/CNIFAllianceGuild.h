@@ -29,6 +29,7 @@ class CNIFAllianceSlot;
 // OnButtonClicked (0x57D060, three entries), OnSimpleMsgBoxResult (0x57AC10).
 class CNIFAllianceGuild : public CNIFFrame
 {
+    friend class ClassicPages;
 public:
     // --- CNIFFrame slot overrides ---
     // slot 0 (0x57C420): the CNIFAllianceGuild runtime-class record (0xEE8070).

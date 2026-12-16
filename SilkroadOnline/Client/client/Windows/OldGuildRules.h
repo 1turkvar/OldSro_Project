@@ -3,6 +3,16 @@ namespace OldGuild
 {
     enum { Invite=101, Grant=102, Expel=103, Leave=104, Nickname=105, Position=106,
            Notice=62, Points=45, Rows=6 };
+    inline int PageId(int tab)
+    {
+        const int ids[]={10,11,12,13,15,14};
+        return tab>=0 && tab<6 ? ids[tab] : -1;
+    }
+    inline int Scroll(int pos,int count,int rows)
+    {
+        if(pos<0 || count<=rows) return 0;
+        return pos>count-rows ? count-rows : pos;
+    }
     struct Member
     {
         unsigned long guild,self,rights;

@@ -19,6 +19,7 @@ struct SMagicState
         KIND_COMPOSITE    = 5,      // a click opens the composite item window
         KIND_TC_BUFF      = 7,      // a click past an hour offers to pass the buff
         KIND_TIMED_EVENT  = 14,     // removed when its time is up
+        KIND_VIP = 0xFE,
         KIND_SERVER_LEVEL_CAP = 0xFF, // local display entry, never received as a buff
     };
 

@@ -1,5 +1,20 @@
 #include "CIFCommunity.h"
 #include "OldGuildAccess.h"
+#include "CNIFAllianceGuild.h"
+#include "CNIFHostileGuild.h"
+#include "CNIFGuildWar.h"
+#include "CNIFFriendWnd.h"
+#include "CNIFBlockWnd.h"
+#include "CNIFLetter.h"
+#include "CNIFLetterSlot.h"
+#include "CNIFMultiLetter.h"
+#include "CNIFScrollBar.h"
+#include "CNIFButton.h"
+#include "SAllianceGuild.h"
+#include "SHostileGuildInfo.h"
+#include "SFriend.h"
+#include "SStoredEntry.h"
+#include "CInterfaceNetSender.h"
 #include "CGInterface.h"
 #include "CNIFGuildWnd.h"
 #include "CNIFStatic.h"
@@ -27,6 +42,7 @@ SGWndRuntimeClass g_CIFCommunityRuntimeClass("CIFCommunity", CIFCommunity::Creat
 
 // 0xDAF910: the CIFCommunity message map, walked by CObjChild::DispatchMessageToHandlers.
 BEGIN_MSGMAP(CIFCommunity, CIFMainFrame)
+    MSGMAP_ENTRY(0x1, 0x0, 1000, 1299, MSGSIG_V, CIFCommunity::OnGuildClick)
     MSGMAP_ENTRY(0x1, 0x0, 45, 45, MSGSIG_V, CIFCommunity::OnGuildClick)
     MSGMAP_ENTRY(0x1, 0x0, 61, 62, MSGSIG_V, CIFCommunity::OnGuildClick)
     MSGMAP_ENTRY(0x1, 0x0, 101, 106, MSGSIG_V, CIFCommunity::OnGuildClick)
@@ -92,10 +108,36 @@ char CIFCommunity::OnCreate(int nParam)
     return 1;
 }
 
+class ClassicPages
+{
+    CIFWnd* pages[6];
+    CIFWnd* relations[2];
+    CIFWnd* body;
+    int sub,offset,contribution,mode;
+    DWORD refreshAt,selectedMail,mailTime;
+    LWString mailSender;
+    DWORD keys[11],times[11];
+    LWString names[11];
+    bool mailSelected;
+    bool Build(CIFWnd* parent,int tab);
+    void Update(CNIFGuildWnd* owner);
+    void Action(int id,CNIFGuildWnd* owner);
+public:
+    int active;
+    ClassicPages():body(NULL),sub(0),offset(0),contribution(0),mode(0),refreshAt(0),
+        selectedMail(0),mailTime(0),mailSelected(false),active(0)
+    {ZeroMemory(pages,sizeof(pages));ZeroMemory(relations,sizeof(relations));}
+    bool Show(CIFWnd* guild,int tab,CNIFGuildWnd* owner);
+    void Click(int id,CNIFGuildWnd* owner);
+    void Tick(CNIFGuildWnd* owner);
+    void Wheel(int delta,int y,CNIFGuildWnd* owner);
+};
+
 // Frame 23 remains a CIFMainFrame. Store view state on its owned child, never on NIF 176.
 class CIFGuild : public CIFWnd
 {
 public:
+    ClassicPages classic;
     bool ready,dirty;
     int first;
     DWORD guild,ids[OldGuild::Rows];
@@ -150,6 +192,8 @@ namespace
     }
 }
 
+#include "OldGuildPages.inl"
+
 bool CIFGuild::Build()
 {
     m_resource.SetResourceNameAndHash("resinfo\\ifguild.txt");
@@ -170,9 +214,23 @@ bool CIFGuild::Build()
     }
     for(int i=0;i<_countof(sections)-1;++i)
         if(!m_resource.CreateControlsFromLayout(LString(sections[i]),this)) return false;
-    const int required[]={3,32,38,39,40,41,42,43,44,45,61,62,63,82,101,102,103,104,105,106,121,122,123,124,126};
+    const int required[]={1,2,3,31,32,80,81,38,39,40,41,42,43,44,45,61,62,63,82,101,102,103,104,105,106,121,122,123,124,126};
     for(int i=0;i<_countof(required);++i) if(!Item(required[i])) return false;
     if(!Item(32)->IsKindOf(&g_CIFGaugeRuntimeClass) || !Item(61)->IsKindOf(&g_CIFSelectableAreaRuntimeClass)) return false;
+    // The classic layout mixes zero-sized (native DDJ) and explicit rectangles.
+    // The installed header is 588 px wide, while frame 2 is only 440 px.
+    for(int cmd=101;cmd<=106;++cmd)
+        if(!Item(cmd)->IsKindOf(&g_CIFButtonRuntimeClass)) return false;
+    POINT origin;
+    GetPosition(&origin);
+    Item(3)->SetExtent(440,99);
+    Item(31)->SetExtent(290,28);
+    Item(1)->MoveTo(origin.x+12,origin.y+109);
+    Item(1)->SetExtent(428,199);
+    Item(80)->MoveTo(origin.x+347,origin.y+139);
+    Item(80)->SetExtent(94,165);
+    Item(81)->m_dwBackColor=0xFF101010;
+    Item(123)->SetText(g_TextStringManager.GetText(L"UIIT_STT_GUILD_POSITION")->c_str());
     Item(82)->SetVisible(0);
     Item(40)->SetVisible(0);
     Item(63)->SetVisible(0);
@@ -181,9 +239,8 @@ bool CIFGuild::Build()
                             LString("interface\\guild\\gil_windo02_off.ddj"),LString());
     title->SetSelected(0);
     // Both name and role occupy the same slot in the resource. Keep both reachable.
-    POINT origin;
-    GetPosition(&origin);
     Item(106)->MoveTo(origin.x+353,origin.y+277);
+    Item(106)->SetText(g_TextStringManager.GetText(L"UIIT_STT_GUILD_POSITION")->c_str());
     const int x[]={18,39,170,211,261};
     const int width[]={21,131,41,50,65};
     for(int row=0;row<OldGuild::Rows;++row)
@@ -242,12 +299,24 @@ void CIFGuild::Refresh(CNIFGuildWnd* owner)
     gauge->m_fTarget=gauge->m_fCurrent=guild && owner->m_pPointGauge ? owner->m_pPointGauge->m_fTarget : 0;
     Item(61)->SetText(guild && !info->strNoticeTitle.empty() ? info->strNoticeTitle.c_str() :
                        g_TextStringManager.GetText(L"UIIT_MSG_GUILD_COMMON_NOTEXIST")->c_str());
-    if(notice->IsVisible()) notice->SetNoticeText(&info->strNoticeText);
+    if(!guild) notice->SetVisible(0);
+    else if(notice->IsVisible()) notice->SetNoticeText(&info->strNoticeText);
     static_cast<CIFSelectableArea*>(Item(61))->SetSelected(notice->IsVisible());
     Item(61)->SetEnabled(guild!=0);
-    Item(62)->SetEnabled(me.Allows(OldGuild::Notice,0,false));
+    const bool edit=me.Allows(OldGuild::Notice,0,false);
+    Item(62)->SetEnabled(edit);
+    Item(62)->SetFrontColor(edit?0:0x80000000);
     Item(45)->SetEnabled(guild!=0);
-    for(int i=101;i<=106;++i) Item(i)->SetEnabled(me.Allows(i,selected,selected!=0));
+    Item(45)->SetFrontColor(guild?0:0x80000000);
+    for(int i=101;i<=106;++i)
+    {
+        // CGWnd::SetEnabled controls routing. CIFButton also selects the disabled skin.
+        CIFButton* button=static_cast<CIFButton*>(Item(i));
+        const bool enabled=me.Allows(i,selected,selected!=0);
+        button->SetVisible(1);
+        button->CGWnd::SetEnabled(enabled);
+        button->SetEnabled(enabled);
+    }
     if(!guild) Item(38)->SetText(g_TextStringManager.GetText(L"UIIT_STT_NO_GUILD")->c_str());
     if(guild) static_cast<CIFStatic*>(Item(39))->SetTextFormatted(L"%u",(unsigned)me.level);
     const wchar_t* header=owner->m_byNameColumn==1?L"UIIT_STT_TITLE":
@@ -286,10 +355,13 @@ void CIFGuild::Click(int id,CNIFGuildWnd* owner)
     if(!ready || !owner || !g_pLocalPlayer) return;
     if(id>=800 && id<=805)
     {
-        if(id==800){notice->SetVisible(0);dirty=true;}
-        else owner->OpenFromClassic(id-800);
+        notice->SetVisible(0);
+        if(!classic.Show(this,id-800,owner))
+            ClientLog_Write(CLOG_WARN,"OldGuild","Classic tab unavailable id=%d",id);
+        dirty=true;
         return;
     }
+    if(classic.active){classic.Click(id,owner);return;}
     OldGuild::Member me=OldGuild::Local();
     if(!me.guild || me.guild!=guild || owner->m_pMsgBox) return;
     if(id==61)
@@ -363,12 +435,20 @@ void CIFCommunity::InvalidateGuild()
     if(panel) panel->dirty=true;
 }
 
-bool CIFCommunity::ToggleClassic()
+bool CIFCommunity::ShowingClassicPage(int tab)
+{
+    CIFCommunity* frame=Current();
+    CIFGuild* p=Panel(frame);
+    return p && frame->IsVisible() && p->ready && p->classic.active==tab;
+}
+
+bool CIFCommunity::ToggleClassic(int tab,bool forceOpen)
 {
     CIFCommunity* frame=Current();
     CNIFGuildWnd* owner=CNIFGuildWnd::Controller();
     if(!frame || !owner || !g_pLocalPlayer) return false;
-    if(frame->IsVisible()){frame->SetVisible(0);return true;}
+    if(frame->IsVisible() && !forceOpen){frame->SetVisible(0);return true;}
+    if(owner->IsVisible()) owner->SetVisible(0);
     if(owner->m_pMsgBox) return false;
     CIFGuild* panel=Panel(frame);
     if(!panel)
@@ -388,6 +468,7 @@ bool CIFCommunity::ToggleClassic()
     owner->RefreshGuildPanels();
     panel->notice->SetVisible(0);
     panel->Refresh(owner);
+    if(!panel->classic.Show(panel,tab,owner)) return false;
     frame->SetVisible(1);
     frame->RequestTailReorder();
     return true;
@@ -404,7 +485,11 @@ void CIFCommunity::UpdateChildrenAndOrder()
     CIFMainFrame::UpdateChildrenAndOrder();
     if(!IsVisible() || !CUIWindowSwitch::Instance().bOldGuild) return;
     CIFGuild* panel=Panel(this);
-    if(panel && panel->dirty) panel->Refresh(CNIFGuildWnd::Controller());
+    if(panel && panel->ready)
+    {
+        if(panel->classic.active) panel->classic.Tick(CNIFGuildWnd::Controller());
+        else if(panel->dirty) panel->Refresh(CNIFGuildWnd::Controller());
+    }
 }
 
 int CIFCommunity::OnMouseWheel(int keys,int delta,int x,int y)
@@ -412,6 +497,7 @@ int CIFCommunity::OnMouseWheel(int keys,int delta,int x,int y)
     CIFGuild* panel=Panel(this);
     if(!panel || !panel->ready || !delta || !IsVisible())
         return CIFMainFrame::OnMouseWheel(keys,delta,x,y);
+    if(panel->classic.active){panel->classic.Wheel(delta,y,CNIFGuildWnd::Controller());return 1;}
     if(panel->notice->IsVisible()) return panel->notice->OnMouseWheel(keys,delta,x,y);
     panel->Click(delta>0?810:811,CNIFGuildWnd::Controller());
     return 1;

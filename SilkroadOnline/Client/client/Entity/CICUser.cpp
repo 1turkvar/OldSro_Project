@@ -460,6 +460,7 @@ void CICUser::OnTransformChanged(int nKind, int nParam)
 }
 
 // Part of 0x9DEA30: the job icon right of the name, the name-flag icon left of it.
+BYTE ClientVipTier(CIGIDObject* obj);
 void CICUser::DrawNameIcons(SNGFontVertex* quad)
 {
     float fRight = quad[1].x;   // right edge of the name background
@@ -486,7 +487,12 @@ void CICUser::DrawNameIcons(SNGFontVertex* quad)
     {
         g_RStateMgr.SetTexture(0, g_ppCommonIconTextures[ICON_NAME_FLAG]);
         DrawIconQuad(quad);
-        // The original moves the quad another 20 px left; nothing draws after it.
+        PlaceIcon(quad,quad[0].x-kIconStep,quad[0].y,kIconSize);
+    }
+    if (byKind==KIND_DEFAULT && g_ppCommonIconTextures && g_ppCommonIconTextures[12] && ClientVipTier(this))
+    {
+        g_RStateMgr.SetTexture(0,g_ppCommonIconTextures[12]);
+        DrawIconQuad(quad);
     }
 }
 

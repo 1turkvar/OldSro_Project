@@ -237,7 +237,7 @@ void CIFOption::OnCloseButton()
 void CIFOption::OnVideoPresetChanged()
 {
     CIFOption_Video* pVideo = static_cast<CIFOption_Video*>(m_resource.FindValueByKey(CONTROL_PAGE_VIDEO, true));
-    // Row 0 is the preset; a custom preset takes the other rows' choices (row 14 has no slot).
+    // Keep the renderer (row 14) outside custom quality presets.
     if ( pVideo->m_apOptionSlot[0]->m_pCombo->GetSelection() == SDisplayConfig::PRESET_CUSTOM )
     {
         for ( int i = 0; i < CIFOption_Video::OPTION_ROW_COUNT; ++i )

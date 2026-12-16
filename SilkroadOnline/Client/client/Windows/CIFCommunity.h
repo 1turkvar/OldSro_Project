@@ -34,7 +34,8 @@ public:
     CIFCommunity();
     // No instance fields: the layout factory still allocates the original frame size.
     static CIFCommunity* Current();
-    static bool ToggleClassic();
+    static bool ToggleClassic(int tab=0,bool forceOpen=false);
+    static bool ShowingClassicPage(int tab);
     static void HideClassic();
     static void InvalidateGuild();
     void OnGuildClick();

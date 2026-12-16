@@ -1,4 +1,5 @@
 #include "../ServerCommon/LevelLimits.h"
+#include "SR_GameServer/VipBuffManager.h"
 #include "SR_GameServer/ZoeZoeRnd.h"
 
 #include <stdlib.h>
@@ -4173,7 +4174,9 @@ void SkillAttack_ApplyHitResult(BYTE* pParamBlock, CGObjChar* pCaster, BYTE* pTa
                     DWORD dwCount = 1;
                     WORD wChance =
                         GetSingleton_CFormulae()->CalcLevelWeight(pTarget, pCaster, &dwCount);
-                    if (rand() % 10000 < wChance)
+                    // Keep the original shared roll. Only eligible members get the extra range.
+                    const int roll=rand()%10000;
+                    if (roll < VipBuff::GaugeChance(wChance,VipBuff::Top))
                     {
                         BYTE* pParty;
                         if (GObj_Cast(pTarget)->IsMonster()
@@ -4181,9 +4184,9 @@ void SkillAttack_ApplyHitResult(BYTE* pParamBlock, CGObjChar* pCaster, BYTE* pTa
                             && (pParty = static_cast<CGObjPC*>(pCaster)->GetParty()) != NULL
                             && (pParty[0x10] & 1))
                         {
-                            ((CParty*)pParty)->GiveHwanPoints(pTarget, dwCount);
+                            ((CParty*)pParty)->GiveHwanPoints(pTarget, dwCount, roll>=wChance);
                         }
-                        else
+                        else if(roll<wChance || VipBuff::Active(static_cast<CGObjPC*>(pCaster))==VipBuff::Top)
                         {
                             static_cast<CGObjPC*>(pCaster)->AddHwanCount((int)dwCount, (int)pHit->dwTargetID);
                         }

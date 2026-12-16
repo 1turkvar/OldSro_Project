@@ -124,7 +124,7 @@ int RegisterSkillEffectName(const wchar_t* pszName, int* pbGroup);
 SSkillEffectDef* CreateSkillEffectRecord(const wchar_t* pszName);
 
 // The texture blocks of LoadHitCountResources (0xA92F70).
-extern IDirect3DBaseTexture9**  g_ppCommonIconTextures;     // 0x0110AB38 12 common icons (job, party, fortress marks)
+extern IDirect3DBaseTexture9**  g_ppCommonIconTextures;     // 0x0110AB38 13 common icons (job, party, fortress marks, VIP)
 extern SHitMarkTextures*        g_pHitMarkTextures;         // 0x0110AB3C
 extern SHitDigitTextures*       g_paHitDigitTextures;       // 0x0110AB40 ten digits
 // The flag icon of each siege fortress, by fortress id.

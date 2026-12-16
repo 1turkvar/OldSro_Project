@@ -27,6 +27,7 @@ class CIFMessageBox;
 // OnSimpleMsgBoxResult (0x5880D0).
 class CNIFBlockWnd : public CNIFFrame
 {
+    friend class ClassicPages;
 public:
     // --- CNIFFrame slot overrides ---
     // slot 0 (0x586670): the CNIFBlockWnd runtime-class record (0xEE8150).
