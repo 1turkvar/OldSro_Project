@@ -8,6 +8,20 @@ namespace OldGuild
         const int ids[]={10,11,12,13,15,14};
         return tab>=0 && tab<6 ? ids[tab] : -1;
     }
+    inline int WheelStep(int delta)
+    {
+        // CGWndBase forwards HIWORD(wParam) without sign extension.
+        const int word=delta & 0xffff;
+        return word==0 ? 0 : word>=0x8000 ? 1 : -1;
+    }
+    inline int VisibleRows(int tab)
+    {
+        return tab==1 ? 9 : tab==2 ? 6 : tab>=3 && tab<=5 ? 11 : 0;
+    }
+    inline int RowIndex(int tab,int command)
+    {
+        return command>=200 && command<200+VisibleRows(tab) ? command-200 : -1;
+    }
     inline int Scroll(int pos,int count,int rows)
     {
         if(pos<0 || count<=rows) return 0;

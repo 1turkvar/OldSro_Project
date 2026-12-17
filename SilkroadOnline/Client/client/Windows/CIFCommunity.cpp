@@ -13,6 +13,10 @@
 #include "SAllianceGuild.h"
 #include "SHostileGuildInfo.h"
 #include "SFriend.h"
+#include "CGlobalDataManager.h"
+#include "Data/CCharacterData.h"
+#include "CIFStatic.h"
+#include "CIFBarWnd.h"
 #include "SStoredEntry.h"
 #include "CInterfaceNetSender.h"
 #include "CGInterface.h"
@@ -495,10 +499,10 @@ void CIFCommunity::UpdateChildrenAndOrder()
 int CIFCommunity::OnMouseWheel(int keys,int delta,int x,int y)
 {
     CIFGuild* panel=Panel(this);
-    if(!panel || !panel->ready || !delta || !IsVisible())
+    if(!panel || !panel->ready || !OldGuild::WheelStep(delta) || !IsVisible())
         return CIFMainFrame::OnMouseWheel(keys,delta,x,y);
     if(panel->classic.active){panel->classic.Wheel(delta,y,CNIFGuildWnd::Controller());return 1;}
     if(panel->notice->IsVisible()) return panel->notice->OnMouseWheel(keys,delta,x,y);
-    panel->Click(delta>0?810:811,CNIFGuildWnd::Controller());
+    panel->Click(OldGuild::WheelStep(delta)<0?810:811,CNIFGuildWnd::Controller());
     return 1;
 }

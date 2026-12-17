@@ -1,0 +1,515 @@
+diff --git a/SilkroadOnline/Client/client/Windows/CIFCommunity.cpp b/SilkroadOnline/Client/client/Windows/CIFCommunity.cpp
+index 6b03fde..e49e051 100644
+--- a/SilkroadOnline/Client/client/Windows/CIFCommunity.cpp
++++ b/SilkroadOnline/Client/client/Windows/CIFCommunity.cpp
+@@ -13,6 +13,10 @@
+ #include "SAllianceGuild.h"
+ #include "SHostileGuildInfo.h"
+ #include "SFriend.h"
++#include "CGlobalDataManager.h"
++#include "Data/CCharacterData.h"
++#include "CIFStatic.h"
++#include "CIFBarWnd.h"
+ #include "SStoredEntry.h"
+ #include "CInterfaceNetSender.h"
+ #include "CGInterface.h"
+@@ -495,10 +499,10 @@ void CIFCommunity::UpdateChildrenAndOrder()
+ int CIFCommunity::OnMouseWheel(int keys,int delta,int x,int y)
+ {
+     CIFGuild* panel=Panel(this);
+-    if(!panel || !panel->ready || !delta || !IsVisible())
++    if(!panel || !panel->ready || !OldGuild::WheelStep(delta) || !IsVisible())
+         return CIFMainFrame::OnMouseWheel(keys,delta,x,y);
+     if(panel->classic.active){panel->classic.Wheel(delta,y,CNIFGuildWnd::Controller());return 1;}
+     if(panel->notice->IsVisible()) return panel->notice->OnMouseWheel(keys,delta,x,y);
+-    panel->Click(delta>0?810:811,CNIFGuildWnd::Controller());
++    panel->Click(OldGuild::WheelStep(delta)<0?810:811,CNIFGuildWnd::Controller());
+     return 1;
+ }
+diff --git a/SilkroadOnline/Client/client/Windows/OldGuildPages.inl b/SilkroadOnline/Client/client/Windows/OldGuildPages.inl
+index 895d663..af98b0f 100644
+--- a/SilkroadOnline/Client/client/Windows/OldGuildPages.inl
++++ b/SilkroadOnline/Client/client/Windows/OldGuildPages.inl
+@@ -34,10 +34,12 @@ namespace
+         p->m_resource.SetResourceNameAndHash(path);
+         CIRMGroup* group=p->m_resource.m_pGroup;
+         if(!group)return false;
++        size_t needed=0;
+         for(int i=0;sections[i];++i)
+         {
+             CIRMGroup::iterator it=group->find(LString(sections[i]));
+             if(it==group->end() || !it->second)return false;
++            needed+=it->second->size();
+             for(CIRMResourceList::iterator j=it->second->begin();j!=it->second->end();++j)
+             {
+                 if(!*j)return false;
+@@ -45,21 +47,104 @@ namespace
+                 if(!type || !SGWndRuntimeClass::IsDerivedFrom(type,&g_CIFWndRuntimeClass))return false;
+             }
+         }
++        if(CGWnd::s_windowMap.size()+needed>CGWnd::MAX_WINDOWS)return false;
+         for(int i=0;sections[i];++i)
+             if(!p->m_resource.CreateControlsFromLayout(LString(sections[i]),p))return false;
+         return true;
+     }
+-    bool OldRows(CIFWnd* p,int id,int x,int y,int width,int count,int arrows)
++    // Decorative controls never intercept the click belonging to the row.
++    bool OldSlot(CIFButton* row,const char* layout,int first)
+     {
++        const char* sections[]={"Create",NULL};
++        if(!OldLayout(row,layout,sections))return false;
++        for(int id=first;id<first+3;++id)
++        {
++            CIFWnd* field=OldControl(row,id);
++            if(!field || !field->IsKindOf(&g_CIFStaticRuntimeClass))return false;
++            field->CGWnd::SetEnabled(0);
++        }
++        return true;
++    }
++    void OldBar(CIFBarWnd* bar,bool selected)
++    {
++        if(!bar)return;
++        const char* left=selected?"interface\\ifcommon\\com_bar01select_left.ddj":"interface\\ifcommon\\com_bar01_left.ddj";
++        if(bar->m_astrPartName[0]!=left)
++            bar->SetPrimaryTextureName(LString(selected?"interface\\ifcommon\\com_bar01select_":"interface\\ifcommon\\com_bar01_"),0,0);
++    }
++    void OldIcon(CIFWnd* row,int id,const LString& path)
++    {
++        CIFWnd* icon=OldControl(row,id);
++        icon->SetVisible(!path.empty());
++        if(!path.empty() && icon->m_primaryTextureName!=path)
++            icon->SetPrimaryTextureName(path,0,0);
++    }
++    void OldCell(CIFWnd* row,int id,const wchar_t* value,bool selected)
++    {
++        CIFWnd* field=OldControl(row,id);
++        field->m_fontTexture.SetAllColorSlots(selected?0xFFFFD777:0xFFFFFFFF);
++        field->SetText(value);
++    }
++    bool OldContribution(CIFWnd* row)
++    {
++        // Column edges follow ifguildwar.txt headers 60, 61 and 62.
++        const int edges[]={0,175,229,403};
++        for(int i=0;i<3;++i)
++        {
++            RECT rc={edges[i],4,edges[i+1]-edges[i],16};
++            CIFWnd* cell=static_cast<CIFWnd*>(CGWnd::CreateWnd(row,&g_CIFStaticRuntimeClass,&rc,10+i,0));
++            if(!cell)return false;
++            cell->CGWnd::SetEnabled(0);
++            cell->SetFontHandle(g_pMainFrame->GetFontHandle(0));
++            cell->SetLayoutValue1(1);
++            cell->SetLayoutValue2(0);
++            row->m_resource.m_interfacemap[10+i]=cell;
++        }
++        return true;
++    }
++    bool OldRows(CIFWnd* p,int id,int x,int y,int width,int count,int arrows,const char* layout=NULL,int first=10)
++    {
++        // A bar owns one label. Reserve room before creating the complete list.
++        const int perRow=layout?6:id==1210?4:1;
++        if(CGWnd::s_windowMap.size()+count*perRow+2>CGWnd::MAX_WINDOWS)return false;
+         for(int i=0;i<count;++i)
+         {
++            if(layout)
++            {
++                RECT rc={x,y+i*23,width,24};
++                CIFBarWnd* bar=static_cast<CIFBarWnd*>(CGWnd::CreateWnd(p,&g_CIFBarWndRuntimeClass,&rc,1250+i,0));
++                if(!bar)return false;
++                bar->CGWnd::SetEnabled(0);
++                OldBar(bar,false);
++            }
+             CIFButton* b=GuildButton(p,id+i,x,y+i*23,width,22,L"");
+             if(!b)return false;
+-            b->m_dwBackColor=0xFF101010;
++            if(layout)
++            {
++                if(!OldSlot(b,layout,first))return false;
++                if(first==9)OldControl(b,9)->SetPrimaryTextureName(LString(),0,0);
++            }
++            if(id==1210 && !OldContribution(b))return false;
++            b->m_dwBackColor=0;
+         }
+         return GuildButton(p,arrows,x+width,y,16,20,L"^") &&
+                GuildButton(p,arrows+1,x+width,y+count*23-21,16,20,L"v");
+     }
++    bool GuildSubTab(CIFWnd* parent,int id,int x,const wchar_t* key)
++    {
++        RECT rect={x,5,76,28};
++        CIFSelectableArea* tab=static_cast<CIFSelectableArea*>(
++            CGWnd::CreateWnd(parent,&g_CIFSelectableAreaRuntimeClass,&rect,id,0));
++        if(!tab)return false;
++        tab->SetFontHandle(g_pMainFrame->GetFontHandle(0));
++        tab->SetLayoutValue1(1);
++        tab->SetLayoutValue2(0);
++        tab->SetStateTextures(LString("interface\\guild\\gil_subj_tab_on.ddj"),
++                              LString("interface\\guild\\gil_subj_tab_off.ddj"),LString());
++        tab->SetText(g_TextStringManager.GetText(key)->c_str());
++        tab->SetSelected(id!=1231);
++        return true;
++    }
+     bool OldSubTab(CIFWnd* p,int id,int x,int y,int w,const wchar_t* key)
+     {
+         CIFButton* b=GuildButton(p,id,x,y,w,21,g_TextStringManager.GetText(key)->c_str());
+@@ -89,26 +174,31 @@ bool ClassicPages::Build(CIFWnd* p,int tab)
+     const char* social[]={"Create",tab==3?"FriendList":tab==4?"WhisperBlockingList":"LetterList","CommandButton",NULL};
+     if(tab==1 || tab==2)
+     {
++        // Both BR80 headers use the same tile. The relations file also contains
++        // two legacy factories which are replaced by the controller-backed panes.
++        const char* header[]={"Create",NULL};
++        if(!OldLayout(p,"resinfo\\ifwarstate.txt",header))return false;
+         RECT rc={6,29,440,285};
+         if(tab==2)
+         {
+             CIFWnd* pane=static_cast<CIFWnd*>(CGWnd::CreateWnd(p,&g_CIFWndRuntimeClass,&rc,9,1000));
+             if(!pane || !OldLayout(pane,"resinfo\\ifguildwar.txt",war))return false;
+-            OldShow(pane,41,46,false);OldShow(pane,70,72,false);
++            OldShow(pane,41,46,true);OldShow(pane,70,72,true);
+             OldShow(pane,50,50,false);OldShow(pane,80,80,false);
+-            return OldSubTab(p,1232,12,7,211,L"UIIT_STT_GUILD_RESPECT_WAR_REPORT") &&
+-                   OldRows(pane,1200,11,33,144,6,1220) && OldRows(pane,1210,11,204,403,3,1222);
++            return GuildSubTab(p,1232,8,L"UIIT_CTL_WARSIT_GUILDWAR") &&
++                   OldRows(pane,1200,11,33,144,OldGuild::VisibleRows(2),1220) && OldRows(pane,1210,11,204,403,3,1222);
+         }
+         for(int i=0;i<2;++i)
+         {
+             CIFWnd* pane=static_cast<CIFWnd*>(CGWnd::CreateWnd(p,&g_CIFWndRuntimeClass,&rc,9+i,1000));
+             if(!pane || !OldLayout(pane,i?"resinfo\\ifhostileguild.txt":"resinfo\\ifallianceguild.txt",i?enemy:ally))return false;
+             OldShow(pane,i?32:62,i?32:62,false);
+-            if(!OldRows(pane,1200,236,35,176,9,1220))return false;
++            if(!OldRows(pane,1200,236,35,176,OldGuild::VisibleRows(1),1220,
++                i?"resinfo\\ifhostileguildslot.txt":"resinfo\\ifallianceguildslot.txt"))return false;
+             relations[i]=pane;
+         }
+-        return OldSubTab(p,1230,12,7,211,L"UIIT_STT_GUILD_RESPECT_ALLY") &&
+-               OldSubTab(p,1231,225,7,211,L"UIIT_STT_GUILD_RESPECT_WAR");
++        return GuildSubTab(p,1230,12,L"UIIT_STT_GUILD_RESPECT_ALLY") &&
++               GuildSubTab(p,1231,88,L"UIIT_STT_GUILD_RESPECT_WAR");
+     }
+     const char* path=tab==3?"resinfo\\iffriend.txt":tab==4?"resinfo\\ifwhisperblocking.txt":"resinfo\\ifletter.txt";
+     if(!OldLayout(p,path,social))return false;
+@@ -119,21 +209,24 @@ bool ClassicPages::Build(CIFWnd* p,int tab)
+         if(!OldSubTab(p,1230,17,21,155,L"UIIT_STT_CHATING_SHUT_SAVE_SERVER") ||
+            !OldSubTab(p,1231,173,21,155,L"UIIT_STT_CHATING_SHUT_SAVE_PC"))return false;
+     }
+-    return OldRows(p,1200,17,43,312,11,1220);
++    const char* slot=tab==3?"resinfo\\iffriendslot.txt":tab==4?"resinfo\\ifwhisperblockingslot.txt":"resinfo\\ifletterslot.txt";
++    return OldRows(p,1200,17,43,312,OldGuild::VisibleRows(tab),1220,slot,tab==5?9:10);
+ }
+ 
+ bool ClassicPages::Show(CIFWnd* guild,int tab,CNIFGuildWnd* owner)
+ {
+     int id=OldGuild::PageId(tab);
+-    if(!owner || !guild || id<0 || !g_pCGInterface)return false;
++    if(!owner || !guild || id<0 || !g_pCGInterface || !g_pLocalPlayer)return false;
+     CIFWnd* frame=static_cast<CIFWnd*>(guild->GetParent());
+     pages[0]=guild;
+     if((tab==3 && !OldFriends()) || (tab==4 && !OldBlocks(owner)) || (tab==5 && !OldLetters()))return false;
+     if(!pages[tab])
+     {
++        if(frame->m_resource.FindValueByKey(id,false))return false;
+         RECT rc={13,61,451,320};
+         CIFWnd* p=static_cast<CIFWnd*>(CGWnd::CreateWnd(frame,&g_CIFWndRuntimeClass,&rc,id,1000));
+         if(!p)return false;
++        p->SetVisible(0);
+         if(!Build(p,tab))
+         {
+             if(tab==1)relations[0]=relations[1]=NULL;
+@@ -155,7 +248,11 @@ bool ClassicPages::Show(CIFWnd* guild,int tab,CNIFGuildWnd* owner)
+     if(!tab){static_cast<CIFGuild*>(guild)->Refresh(owner);return true;}
+     if(tab==1)
+     {
+-        relations[0]->SetVisible(!sub);relations[1]->SetVisible(sub);
++        for(int i=0;i<2;++i)
++        {
++            relations[i]->SetVisible(i==sub);
++            static_cast<CIFSelectableArea*>(pages[1]->GetChildById(1230+i))->SetSelected(i==sub);
++        }
+         body=relations[sub];
+     }
+     if(tab==2)body=static_cast<CIFWnd*>(body->GetChildById(9));
+@@ -175,17 +272,17 @@ void ClassicPages::Update(CNIFGuildWnd* owner)
+ {
+     if(!owner || !body || !active || !g_pCGInterface || !g_pLocalPlayer)return;
+     refreshAt=GetTickCount()+350;
+-    CNIFAllianceGuild* a=owner->GetAllianceGuildWnd();
+-    CNIFHostileGuild* h=owner->GetHostileGuildWnd();
+-    CNIFGuildWar* w=owner->GetGuildWarWnd();
++    CNIFAllianceGuild* a=active==1 && !sub?owner->GetAllianceGuildWnd():NULL;
++    CNIFHostileGuild* h=active==1 && sub?owner->GetHostileGuildWnd():NULL;
++    CNIFGuildWar* w=active==2?owner->GetGuildWarWnd():NULL;
++    if((active==1 && !a && !h) || (active==2 && !w))return;
+     CNIFFriendWnd* f=active==3?OldFriends():NULL;
+     CNIFBlockWnd* b=active==4?OldBlocks(owner):NULL;
+     CNIFLetter* l=active==5?OldLetters():NULL;
+     if((active==3 && !f) || (active==4 && !b) || (active==5 && !l))return;
+-    int count=0,rows=active==1?9:active==2?6:11;
++    int count=0,rows=OldGuild::VisibleRows(active);
+     if(active==1)
+     {
+-        for(int i=0;i<2;++i)pages[1]->GetChildById(1230+i)->SetEnabled(i!=sub);
+         if(!sub)
+         {
+             count=(int)a->m_vecSortedGuildIds.size();
+@@ -244,7 +341,12 @@ void ClassicPages::Update(CNIFGuildWnd* owner)
+             CIFButton* row=static_cast<CIFButton*>(body->GetChildById(1210+i));
+             SGuildMember* m=contribution+i<total?g_charDependentData.FindGuildMember(w->m_vecSortedMemberIds[contribution+i]):NULL;
+             row->SetVisible(m!=NULL);
+-            if(m)row->SetTextFormatted(L"%s                %lu                %lu",m->strName.c_str(),m->dwRank,m->dwDonatedPoints);
++            if(m)
++            {
++                OldLabel(row,10,m->strName.c_str());
++                OldNumber(row,11,m->dwRank);
++                OldNumber(row,12,m->dwDonatedPoints);
++            }
+         }
+     }
+     if(active==3)
+@@ -257,7 +359,9 @@ void ClassicPages::Update(CNIFGuildWnd* owner)
+     {
+         count=(int)(b->m_byTab?b->m_vecPermanentNames:b->m_vecSessionNames).size();
+         OldEnable(body,42,!b->m_strSelectedName.empty());
+-        for(int i=0;i<2;++i)body->GetChildById(1230+i)->SetEnabled(i!=b->m_byTab);
++        for(int i=0;i<2;++i)
++            static_cast<CIFButton*>(body->GetChildById(1230+i))->m_fontTexture.SetAllColorSlots(
++                i==b->m_byTab?0xFFFFD777:0xFFFFFFFF);
+     }
+     if(active==5)
+     {
+@@ -285,7 +389,7 @@ void ClassicPages::Update(CNIFGuildWnd* owner)
+         CIFButton* row=static_cast<CIFButton*>(body->GetChildById(1200+i));
+         int n=offset+i;
+         keys[i]=times[i]=0;names[i].clear();
+-        wchar_t text[256]={0};
++        wchar_t detail[64]={0};
+         bool selected=false;
+         if(n<count)
+         {
+@@ -293,7 +397,11 @@ void ClassicPages::Update(CNIFGuildWnd* owner)
+             {
+                 keys[i]=a->m_vecSortedGuildIds[n];
+                 SAllianceGuild* entry=g_charDependentData.FindAllianceGuild(keys[i]);
+-                if(entry)swprintf_s(text,256,L"%s      %u",entry->strName.c_str(),(unsigned)entry->byLevel);
++                if(entry)
++                {
++                    names[i]=entry->strName;
++                    swprintf_s(detail,64,L"%u",(unsigned)entry->byLevel);
++                }
+                 selected=keys[i]==a->m_dwSelectedGuildId;
+             }
+             else if(active<=2)
+@@ -307,7 +415,13 @@ void ClassicPages::Update(CNIFGuildWnd* owner)
+             {
+                 keys[i]=f->m_vecSortedFriendIds[n];
+                 SFriend* entry=g_charDependentData.FindFriend(keys[i]);
+-                if(entry)swprintf_s(text,256,L"%s  %s",entry->byStatus?L"-":L"+",entry->strName.c_str());
++                if(entry)
++                {
++                    names[i]=entry->strName;
++                    OldIcon(row,10,LString(entry->byStatus?"interface\\guild\\gil_contact_off.ddj":"interface\\guild\\gil_contact_on.ddj"));
++                    CCharacterData* data=g_GlobalDataManager.FindCharacterDataOnDemand(entry->dwRefObjId);
++                    OldIcon(row,11,data && data->GetRecord()?GetKindredIconPath(data->GetRecord()->byCountry,1):LString());
++                }
+                 selected=keys[i]==f->m_dwSelectedFriendId;
+             }
+             else if(active==4)
+@@ -338,15 +452,35 @@ void ClassicPages::Update(CNIFGuildWnd* owner)
+                     DWORD t=times[i]=e->dwPackedTime;
+                     names[i]=e->strSender;keys[i]=e->dwValue1C;
+                     selected=mailSelected && keys[i]==selectedMail && t==mailTime && names[i]==mailSender;
+-                    swprintf_s(text,256,L"%s %.32s      %02u/%02u/%04u  %02u:%02u",e->byReadState?L" ":L"*",
+-                        names[i].c_str(),(t>>10)&31,(t>>6)&15,2000+(t&63),(t>>15)&31,(t>>20)&63);
++                    swprintf_s(detail,64,L"%02lu/%02lu/%04lu  %02lu:%02lu",
++                        (t>>10)&31,(t>>6)&15,2000+(t&63),(t>>15)&31,(t>>20)&63);
++                    OldLabel(row,9,e->byReadState?L"":L"*");
+                 }
+             }
+         }
+-        row->SetVisible(text[0] || !names[i].empty());
+-        row->m_dwBackColor=selected?0xFF594524:0xFF101010;
++        CIFWnd* bar=active==2?OldControl(body,41+i):static_cast<CIFWnd*>(body->GetChildById(1250+i));
++        if(bar && bar->IsKindOf(&g_CIFBarWndRuntimeClass))OldBar(static_cast<CIFBarWnd*>(bar),selected && !names[i].empty());
++        row->SetVisible(!names[i].empty());
++        if(names[i].empty())continue;
+         row->m_fontTexture.SetAllColorSlots(selected?0xFFFFD777:0xFFFFFFFF);
+-        row->SetText(text[0]?text:names[i].c_str());
++        if(active==1)
++        {
++            OldCell(row,11,names[i].c_str(),selected);
++            OldCell(row,12,detail,selected);
++        }
++        else if(active==2)row->SetText(names[i].c_str());
++        else if(active==5)
++        {
++            // Mail carries no country. Use the icon slot for unread/recipient state.
++            if(mode)OldLabel(row,9,selected?L"+":L"");
++            OldCell(row,10,names[i].c_str(),selected);
++            OldCell(row,11,detail,selected);
++        }
++        else
++        {
++            if(active==4)OldShow(row,10,11,false); // Block records only contain a name.
++            OldCell(row,12,names[i].c_str(),selected);
++        }
+     }
+ }
+ 
+@@ -359,7 +493,7 @@ void ClassicPages::Wheel(int delta,int y,CNIFGuildWnd* owner)
+     if(!body || !delta)return;
+     POINT pos;body->GetPosition(&pos);
+     int& start=active==2 && y>=pos.y+180?contribution:offset;
+-    start+=delta>0?-1:1;
++    start+=OldGuild::WheelStep(delta);
+     Update(owner);
+ }
+ void ClassicPages::Click(int id,CNIFGuildWnd* owner)
+@@ -374,13 +508,14 @@ void ClassicPages::Click(int id,CNIFGuildWnd* owner)
+ 
+ void ClassicPages::Action(int id,CNIFGuildWnd* owner)
+ {
+-    int row=id-200;
+-    bool hit=row>=0 && row<(active==1?9:active==2?6:11);
++    int row=OldGuild::RowIndex(active,id);
++    bool hit=row>=0;
+     DWORD key=hit?keys[row]:0;
+     if(active==1)
+     {
+         if(id==230 || id==231)
+         {
++            if(sub==id-230)return;
+             sub=id-230;
+             Show(pages[0],1,owner);
+             return;
+@@ -388,6 +523,7 @@ void ClassicPages::Action(int id,CNIFGuildWnd* owner)
+         if(!sub)
+         {
+             CNIFAllianceGuild* a=owner->GetAllianceGuildWnd();
++            if(!a)return;
+             if(hit && key && g_charDependentData.FindAllianceGuild(key))a->SelectGuild(key);
+             if(id==63 || id==64)a->SortGuilds((BYTE)(id-63));
+             if(id<81 || id>83 || a->m_dwSimpleMsgBoxId)return;
+@@ -401,6 +537,7 @@ void ClassicPages::Action(int id,CNIFGuildWnd* owner)
+         else
+         {
+             CNIFHostileGuild* h=owner->GetHostileGuildWnd();
++            if(!h)return;
+             if(hit && key && g_charDependentData.FindHostileGuild(key))h->SelectGuild(key);
+             if(id==33 || id==34)h->SortGuilds((BYTE)(id-33));
+             if((id!=51 && id!=52) || h->m_dwSimpleMsgBoxId)return;
+@@ -414,6 +551,7 @@ void ClassicPages::Action(int id,CNIFGuildWnd* owner)
+     else if(active==2)
+     {
+         CNIFGuildWar* w=owner->GetGuildWarWnd();
++        if(!w)return;
+         if(hit && key && g_charDependentData.FindHostileGuild(key))w->SelectGuild(key);
+         if(id>=60 && id<=62){w->SortContributions((BYTE)(id-60));contribution=0;}
+     }
+@@ -434,6 +572,7 @@ void ClassicPages::Action(int id,CNIFGuildWnd* owner)
+         if(!b)return;
+         if(id==230 || id==231)
+         {
++            if(b->m_byTab==id-230)return;
+             b->m_byTab=(BYTE)(id-230);
+             b->SetSelectedSlot(NULL);b->m_strSelectedName.clear();b->UpdateScrollRange();offset=0;
+         }
+diff --git a/SilkroadOnline/Client/client/Windows/OldGuildRules.h b/SilkroadOnline/Client/client/Windows/OldGuildRules.h
+index 2ad49dc..9693c7c 100644
+--- a/SilkroadOnline/Client/client/Windows/OldGuildRules.h
++++ b/SilkroadOnline/Client/client/Windows/OldGuildRules.h
+@@ -8,6 +8,20 @@ namespace OldGuild
+         const int ids[]={10,11,12,13,15,14};
+         return tab>=0 && tab<6 ? ids[tab] : -1;
+     }
++    inline int WheelStep(int delta)
++    {
++        // CGWndBase forwards HIWORD(wParam) without sign extension.
++        const int word=delta & 0xffff;
++        return word==0 ? 0 : word>=0x8000 ? 1 : -1;
++    }
++    inline int VisibleRows(int tab)
++    {
++        return tab==1 ? 9 : tab==2 ? 6 : tab>=3 && tab<=5 ? 11 : 0;
++    }
++    inline int RowIndex(int tab,int command)
++    {
++        return command>=200 && command<200+VisibleRows(tab) ? command-200 : -1;
++    }
+     inline int Scroll(int pos,int count,int rows)
+     {
+         if(pos<0 || count<=rows) return 0;
+diff --git a/tools/tests/OldGuild.cpp b/tools/tests/OldGuild.cpp
+index 10957fa..b3fa190 100644
+--- a/tools/tests/OldGuild.cpp
++++ b/tools/tests/OldGuild.cpp
+@@ -36,6 +36,25 @@ int main()
+     CHECK(Scroll(4,20,9)==4 && Scroll(20,20,9)==11);
+     CHECK(Scroll(8,9,6)==3 && Scroll(7,8,3)==5);
+     CHECK(Page(-6,0)==0 && Page(6,6)==0 && Page(6,7)==6 && Page(60,50)==48);
++    CHECK(WheelStep(0)==0 && WheelStep(120)==-1);
++    CHECK(WheelStep(-120)==1 && WheelStep(0xFF88)==1);
++    CHECK(VisibleRows(-1)==0 && VisibleRows(0)==0 && VisibleRows(6)==0);
++    const int sizes[]={0,9,6,11,11,11};
++    for(int tab=1;tab<=5;++tab)
++    {
++        int rows=VisibleRows(tab);
++        CHECK(rows==sizes[tab]);
++        CHECK(RowIndex(tab,199)==-1 && RowIndex(tab,200)==0);
++        CHECK(RowIndex(tab,199+rows)==rows-1 && RowIndex(tab,200+rows)==-1);
++        CHECK(RowIndex(tab,220)==-1 && RowIndex(tab,230)==-1);
++        CHECK(Scroll(WheelStep(120),rows+1,rows)==0);
++        CHECK(Scroll(WheelStep(0xFF88),rows+1,rows)==1);
++        CHECK(Scroll(1+WheelStep(-120),rows+1,rows)==1);
++        CHECK(Scroll(1+WheelStep(120),rows+1,rows)==0);
++        CHECK(Scroll(1,0,rows)==0);
++    }
++    CHECK(RowIndex(2,210)==-1 && RowIndex(2,212)==-1);
++    CHECK(RowIndex(5,210)==10);
+     printf("PASS %d guild checks\n",checks);
+     return 0;
+ }
+diff --git a/tools/tests/OldGuildPages.ps1 b/tools/tests/OldGuildPages.ps1
+new file mode 100644
+index 0000000..ff66e44
+--- /dev/null
++++ b/tools/tests/OldGuildPages.ps1
+@@ -0,0 +1,40 @@
++param([string]$LayoutDirectory, [string]$Client)
++$ErrorActionPreference='Stop'
++Push-Location (Join-Path $PSScriptRoot '..\..')
++try {
++    if (!$LayoutDirectory) { $LayoutDirectory='BinOut\Tools\Pk2 Tools\Media_Orj\resinfo' }
++    $out='build\guild-check-'+[guid]::NewGuid().ToString('N')
++    New-Item -ItemType Directory -Path $out | Out-Null
++    cmd /c "call toolchain\env.cmd && cl /nologo /MT /EHsc /Fo$out\guild.obj /Fe$out\guild.exe tools\tests\OldGuild.cpp && $out\guild.exe"
++    if ($LASTEXITCODE) {throw 'OldGuild logic failed'}
++    $slots=@{
++        allianceguildslot=@('9,4,16,16','30,7,97,14','142,7,32,14')
++        hostileguildslot=@('9,4,16,16','30,7,97,14','142,7,32,14')
++        friendslot=@('20,6,0,0','73,4,16,16','95,7,89,16')
++        whisperblockingslot=@('20,6,0,0','73,4,16,16','95,7,89,16')
++        letterslot=@('22,4,16,16','43,7,92,14','162,7,140,15')
++    }
++    $pages=Get-Content SilkroadOnline/Client/client/Windows/OldGuildPages.inl -Raw
++    if ($Client) { $image=[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Resolve-Path $Client).Path)) }
++    foreach($name in $slots.Keys) {
++        $file="if$name.txt"
++        $layout=Get-Content -LiteralPath (Join-Path $LayoutDirectory $file) -Raw
++        if (!$pages.Contains($file) -or ($Client -and !$image.Contains($file))) {throw "Missing binding $file"}
++        $id=if($name -eq 'letterslot'){9}else{10}
++        foreach($rect in $slots[$name]) {
++            if ($layout -notmatch (':CIFStatic\s*\{[^}]*\bID=INTEGER,"'+$id+'"\s+Rect=RECT,"'+$rect+'"')) {
++                throw "$file control $id changed"
++            }
++            ++$id
++        }
++    }
++    foreach($name in 'guildrelations','warstate') {
++        $layout=Get-Content (Join-Path $LayoutDirectory "if$name.txt") -Raw
++        if (!$layout.Contains('12,12,427,22') -or !$layout.Contains('com_bg_tile_d.ddj')) {throw "Header mismatch $name"}
++    }
++    $war=Get-Content (Join-Path $LayoutDirectory 'ifguildwar.txt') -Raw
++    foreach($rect in '11,182','186,182','240,182','11,204,403,24','11,250,403,24') {
++        if (!$war.Contains('Rect=RECT,"'+$rect+',' ) -and !$war.Contains('Rect=RECT,"'+$rect+'"')) {throw "War column $rect"}
++    }
++    'PASS 5 slot files, 15 static controls, 2 headers and war columns'
++} finally { Pop-Location }

@@ -36,6 +36,25 @@ int main()
     CHECK(Scroll(4,20,9)==4 && Scroll(20,20,9)==11);
     CHECK(Scroll(8,9,6)==3 && Scroll(7,8,3)==5);
     CHECK(Page(-6,0)==0 && Page(6,6)==0 && Page(6,7)==6 && Page(60,50)==48);
+    CHECK(WheelStep(0)==0 && WheelStep(120)==-1);
+    CHECK(WheelStep(-120)==1 && WheelStep(0xFF88)==1);
+    CHECK(VisibleRows(-1)==0 && VisibleRows(0)==0 && VisibleRows(6)==0);
+    const int sizes[]={0,9,6,11,11,11};
+    for(int tab=1;tab<=5;++tab)
+    {
+        int rows=VisibleRows(tab);
+        CHECK(rows==sizes[tab]);
+        CHECK(RowIndex(tab,199)==-1 && RowIndex(tab,200)==0);
+        CHECK(RowIndex(tab,199+rows)==rows-1 && RowIndex(tab,200+rows)==-1);
+        CHECK(RowIndex(tab,220)==-1 && RowIndex(tab,230)==-1);
+        CHECK(Scroll(WheelStep(120),rows+1,rows)==0);
+        CHECK(Scroll(WheelStep(0xFF88),rows+1,rows)==1);
+        CHECK(Scroll(1+WheelStep(-120),rows+1,rows)==1);
+        CHECK(Scroll(1+WheelStep(120),rows+1,rows)==0);
+        CHECK(Scroll(1,0,rows)==0);
+    }
+    CHECK(RowIndex(2,210)==-1 && RowIndex(2,212)==-1);
+    CHECK(RowIndex(5,210)==10);
     printf("PASS %d guild checks\n",checks);
     return 0;
 }
