@@ -762,7 +762,7 @@ void CPSCharacterSelect::SetSelectedCharacter(BYTE bEnter)
     // The height of the eye point follows the body (and whether it kneels waiting for deletion).
     SCharacterInfo* pInfo = GetSelectedCharacter();
     const bool bOldLogin = CUIWindowSwitch::Instance().bOldLogin;
-    const double dBaseOffset = bOldLogin ? 0.0 : 28.77917289733887;
+    const double dBaseOffset = bOldLogin ? 0.0 : 28.779172897338867;
     double dHeight;
     if ( pInfo->m_pAnim->GetResourceInfoFlags() )
     {

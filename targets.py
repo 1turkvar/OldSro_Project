@@ -57,6 +57,7 @@ OPTIONS = {
     # default; CLIENT_UI_LANGUAGE= (empty) keeps the language of the client settings, like the
     # original. Only the text column changes, not the runtime / protocol language.
     'CLIENT_UI_LANGUAGE': '4',
+    'CLIENT_DEFAULT_LANGUAGE': '4',  # Startup flags for unknown languages. Empty disables fallback.
     # The Lib folder of a DirectX 9 SDK with the static d3dx9.lib (Summer 2004 or older) for the
     # client link (ThirdParty\DirectX\DX90\README.txt); the repository has no DirectX libraries.
     'DXSDK_LIB': None,
@@ -608,7 +609,7 @@ def describe(b, o):
     # zlib 1.1.4 headers for Common\Framework\FileTransMgrFM.cpp (uncompress); the library
     # objects are the launcher's (LN_ZLIB), linked when the client exe is.
     CL_DEFS += CL_VORBIS_INC + CL_JPEG_INC + ['/IThirdParty\\zlib-1.1.4']
-    cc = b.compiler(CFLAGS + CL_DEFS + ['/ISilkroadOnline\\Client', '/ISilkroadOnline\\Client\\client', '/ISilkroadOnline', '/ISilkroadOnline\\Client\\client\\Audio', '/ISilkroadOnline\\Client\\client\\Controls', '/ISilkroadOnline\\Client\\client\\Core', '/ISilkroadOnline\\Client\\client\\Effects', '/ISilkroadOnline\\Client\\client\\Engine_3D', '/ISilkroadOnline\\Client\\client\\Entity', '/ISilkroadOnline\\Client\\client\\Environment', '/ISilkroadOnline\\Client\\client\\FileSystem', '/ISilkroadOnline\\Client\\client\\Font', '/ISilkroadOnline\\Client\\client\\Gameplay', '/ISilkroadOnline\\Client\\client\\Network', '/ISilkroadOnline\\Client\\client\\Objects', '/ISilkroadOnline\\Client\\client\\Renderer', '/ISilkroadOnline\\Client\\client\\ResInfo', '/ISilkroadOnline\\Client\\client\\Resources', '/ISilkroadOnline\\Client\\client\\Scenes', '/ISilkroadOnline\\Client\\client\\Windows', '/ISilkroadOnline\\Client\\client\\World'], CL_OBJ)
+    client_flags = CFLAGS + CL_DEFS + ['/ISilkroadOnline\\Client', '/ISilkroadOnline\\Client\\client', '/ISilkroadOnline', '/ISilkroadOnline\\Client\\client\\Audio', '/ISilkroadOnline\\Client\\client\\Controls', '/ISilkroadOnline\\Client\\client\\Core', '/ISilkroadOnline\\Client\\client\\Effects', '/ISilkroadOnline\\Client\\client\\Engine_3D', '/ISilkroadOnline\\Client\\client\\Entity', '/ISilkroadOnline\\Client\\client\\Environment', '/ISilkroadOnline\\Client\\client\\FileSystem', '/ISilkroadOnline\\Client\\client\\Font', '/ISilkroadOnline\\Client\\client\\Gameplay', '/ISilkroadOnline\\Client\\client\\Network', '/ISilkroadOnline\\Client\\client\\Objects', '/ISilkroadOnline\\Client\\client\\Renderer', '/ISilkroadOnline\\Client\\client\\ResInfo', '/ISilkroadOnline\\Client\\client\\Resources', '/ISilkroadOnline\\Client\\client\\Scenes', '/ISilkroadOnline\\Client\\client\\Windows', '/ISilkroadOnline\\Client\\client\\World']
     ogg = b.compiler(CFLAGS + CL_VORBIS_INC + ['/wd4244', '/wd4267', '/wd4996'], CL_OBJ,
                      {'ThirdParty\\libogg-1.1.3\\src': 'ThirdParty\\libogg-1.1.3\\src'})
     vorbis = b.compiler(CFLAGS + CL_VORBIS_INC + ['/wd4244', '/wd4267', '/wd4305', '/wd4996'],
@@ -616,7 +617,15 @@ def describe(b, o):
                                  'ThirdParty\\libvorbis-1.2.0\\lib'})
     jpeg = b.compiler(CFLAGS + CL_JPEG_INC + ['/wd4244', '/wd4267', '/wd4996'], CL_OBJ,
                       {'ThirdParty\\jpeg-6b': 'ThirdParty\\jpeg-6b'})
-    CL_OBJS = cc(CLIENT) + ogg(CL_OGG) + vorbis(CL_VORBIS) + jpeg(CL_JPEG)
+    # Only CGame consumes the startup-language option. Keep its position in the link.
+    cc = b.compiler(client_flags, CL_OBJ)
+    startup_flags = []
+    if o.CLIENT_DEFAULT_LANGUAGE:
+        startup_flags.append('/DCLIENT_DEFAULT_LANGUAGE=' + o.CLIENT_DEFAULT_LANGUAGE)
+    startup = b.compiler(client_flags + startup_flags, CL_OBJ)
+    game = CLIENT.index(r'SilkroadOnline\Client\client\Core\CGame.cpp')
+    CL_OBJS = cc(CLIENT[:game]) + startup([CLIENT[game]]) + cc(CLIENT[game + 1:])
+    CL_OBJS += ogg(CL_OGG) + vorbis(CL_VORBIS) + jpeg(CL_JPEG)
     b.lib(LIBDIR + '\\sro_client.lib', CL_OBJS)
     b.alias('client_lib', LIBDIR + '\\sro_client.lib')
 
@@ -1701,6 +1710,7 @@ CLIENT = files(r"""
     SilkroadOnline\Client\client\Effects\GlobalEffectManager.cpp
     SilkroadOnline\Client\client\FileSystem\JArchiveMem.cpp
     SilkroadOnline\Client\client\FileSystem\MsgStreamBuffer.cpp
+    SilkroadOnline\Client\client\Core\CGame.cpp
     SilkroadOnline\Client\client\Network\CNetProcessIn.cpp
     SilkroadOnline\Client\client\Network\CNetProcessSecond.cpp
     SilkroadOnline\Client\client\Entity\SPlayerSkillLists.cpp
@@ -2584,7 +2594,6 @@ CLIENT = files(r"""
     SilkroadOnline\Client\client\Renderer\CTextureMgr.cpp
     SilkroadOnline\Client\client\Core\STexData.cpp
     SilkroadOnline\Client\client\Core\STexDescEG.cpp
-    SilkroadOnline\Client\client\Core\CGame.cpp
     SilkroadOnline\Client\client\Core\NumberFormat.cpp
     JMX_Library\BSNet\security\BlowFish.cpp
     JMX_Library\BSLib\BSDebug.cpp

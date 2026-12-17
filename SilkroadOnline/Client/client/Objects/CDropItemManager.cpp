@@ -1,5 +1,6 @@
 #include "CDropItemManager.h"
 #include "PetFilter.h"
+#include "CICCos.h"
 #include "CCOSDataMgr.h"        // CCOSDataMgr, SCOSInfo (real COS record and its named fields)
 #include "CICPlayer.h"          // g_pLocalPlayer (the local character)
 #include "CCharacterDependentData.h"  // g_charDependentData (the local party)
@@ -283,9 +284,13 @@ bool CDropItemManager::UpdatePetPickup(int nDtMs)
         WORD  wRegion;
         const float* pSearchPos;
         // 0x8AFC69..0x8AFC70 uses SCOSInfo +4: the live COS ID, not its reference-data ID.
-        CICharactor* pCosObj = static_cast<CICharactor*>(CIGIDObject::GetGidObject(pCos->dwCosId));
-        if (pCosObj)
+        CIGIDObject* pLive = CIGIDObject::GetGidObject(pCos->dwCosId);
+        if (pLive)
         {
+            // A reused GID is not a despawn. Do not search around another object.
+            if (!pLive->IsExactKindOf(&g_CICCosRuntimeClass))
+                continue;
+            CICCos* pCosObj = static_cast<CICCos*>(pLive);
             if (pCosObj->m_wActiveStates & 0x400)
                 continue;   // 0x8AFC7E..0x8AFC8B: a suppressed live COS does not use the fallback
             wRegion = pCosObj->m_movement.serverPos.place.wRegionID;

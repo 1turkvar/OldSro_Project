@@ -1606,6 +1606,46 @@ namespace
         { "Arabic",   11, true,  false, true  },
     };
 
+    void ApplyStartupLanguage(SClientSettings& settings, const SLanguageName& language)
+    {
+        settings.dwLanguage = language.dwLanguage;
+        if (language.bClearOption12C) settings.by12C = 0;
+        if (language.bClearOption12E) settings.byLoginOption12E = 0;
+        if (language.bClearOption129) settings.byLoginOption129 = 0;
+    }
+
+    bool ReadStartupLanguage(SClientSettings& settings, const char* name)
+    {
+        // Localized Vietnam media keeps its existing login flags and text column.
+        if (!strcmp(name, "Vietnam"))
+        {
+            settings.by12C = 0;
+            return true;
+        }
+        for (size_t i = 0; i < _countof(kLanguageNames); ++i)
+        {
+            if (!strcmp(name, kLanguageNames[i].pszName))
+            {
+                ApplyStartupLanguage(settings, kLanguageNames[i]);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void ApplyDefaultLanguage(SClientSettings& settings, bool matched)
+    {
+#if defined(CLIENT_DEFAULT_LANGUAGE)
+        if (!matched)
+            for (size_t i = 0; i < _countof(kLanguageNames); ++i)
+                if (kLanguageNames[i].dwLanguage == CLIENT_DEFAULT_LANGUAGE)
+                {
+                    ApplyStartupLanguage(settings, kLanguageNames[i]);
+                    break;
+                }
+#endif
+    }
+
     // The data tables of LoadGameData: path format (after the media path), data type and the
     // file-list flag of CGlobalDataManager::LoadData.
     struct SDataTableFile
@@ -1987,6 +2027,7 @@ void CGame::LoadStartupOptions()
 
     // type.txt of Media.pk2: Language, GameType, GameGuard, MarkFTPAddr, MarkFTPPath. Each key test
     // reads the current token, which a matched key has replaced by its value.
+    bool languageMatched = false;
     if ( char* pszText = ReadPackTextFile(m_pMediaFM, "type.txt", &dwSize) )
     {
         CStringLineReader reader(TRUE, TRUE);
@@ -2000,23 +2041,8 @@ void CGame::LoadStartupOptions()
             {
                 pLine->SkipTo('"', true);
                 pLine->ReadToken(&strToken, &separators, true, false);
-                // Localized Media.pk2 can declare Vietnam even with Turkish text.
-                // Prefer the last space without overriding the language or login flags.
-                if ( !strcmp(strToken.c_str(), "Vietnam") )
-                    m_settings.by12C = 0;
-                for ( size_t i = 0; i < sizeof(kLanguageNames) / sizeof(kLanguageNames[0]); ++i )
-                {
-                    const SLanguageName& language = kLanguageNames[i];
-                    if ( strcmp(language.pszName, strToken.c_str()) )
-                        continue;
-                    m_settings.dwLanguage = language.dwLanguage;
-                    if ( language.bClearOption12C )
-                        m_settings.by12C = 0;
-                    if ( language.bClearOption12E )
-                        m_settings.byLoginOption12E = 0;
-                    if ( language.bClearOption129 )
-                        m_settings.byLoginOption129 = 0;
-                }
+                if (ReadStartupLanguage(m_settings, strToken.c_str()))
+                    languageMatched = true;
             }
             if ( IsTypeFileKey(strToken, "GameType") )
             {
@@ -2056,6 +2082,8 @@ void CGame::LoadStartupOptions()
         }
         free(pszText);   // operator new is malloc in this CRT
     }
+
+    ApplyDefaultLanguage(m_settings, languageMatched);
 
     // config\define.txt: <name> <value> lines into m_mapDefineValues; a value of 0 becomes 1 (the
     // original logs "%s Value 0 => 1" through a debug print that is empty in this client).
