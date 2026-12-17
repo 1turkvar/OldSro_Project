@@ -1,4 +1,5 @@
 #include "CTextureLoadingManager.h"
+#include "DDJStream.h"
 #include "BSLib/BSDebug.h"   // BSDebugOutput (0x49D640)
 #include "CTextureRuntime.h"
 #include "STextureLoadRequest.h"
@@ -333,9 +334,10 @@ BYTE* CTextureLoadingManager::EnsureScratchCapacity(size_t n)
 {
     if (n > m_nScratchCapacity)
     {
-        if (m_pScratchBuffer)
-            free(m_pScratchBuffer);
-        m_pScratchBuffer   = (BYTE*)malloc(n);   // ::operator new -> malloc in this CRT
+        BYTE* replacement=(BYTE*)malloc(n);
+        if(!replacement) return NULL;
+        free(m_pScratchBuffer);
+        m_pScratchBuffer   = replacement;   // ::operator new -> malloc in this CRT
         m_nScratchCapacity = n;
     }
     return m_pScratchBuffer;
@@ -347,22 +349,18 @@ IDirect3DTexture9* CTextureLoadingManager::CreateTextureFromDDJStream(IDirect3DD
     if (hFile == INVALID_HANDLE_VALUE)
         return NULL;
 
-    DWORD dwSize = 0;
-    DWORD dwRead = 0;
-    pFM->Read(hFile, &dwSize, 4, &dwRead);                 // slot 18: total record size (incl. this field)
-    BYTE* pBuf = EnsureScratchCapacity(dwSize);
-    pFM->Read(hFile, pBuf + 4, dwSize - 4, &dwRead);
-
-    DWORD dwType = *(DWORD*)(pBuf + 4);                    // D3DRESOURCETYPE tag
-    BYTE* pData  = pBuf + 8;                               // image bytes after the size + type dwords
-    UINT  nLen   = (UINT)(dwSize - 8);
-
-    D3DXIMAGE_INFO info = { 0, 0, 0, 1, D3DFMT_DXT1, D3DRTYPE_TEXTURE, D3DXIFF_DDS };
-    if (FAILED(D3DXGetImageInfoFromFileInMemory(pData, nLen, &info)))
-    {
-        char szName[512];
-        pFM->GetFileName(hFile, szName, 512);             // slot 34
-        BSDebugOutput("DDJCreateTextureHForMThread Error - %s", szName);
+    DWORD dwSize;
+    if(!pDev || !DDJStream::Size(pFM,hFile,dwSize)) return NULL;
+    BYTE* pBuf=EnsureScratchCapacity(dwSize);
+    SDDJRecord* record=DDJStream::Read(pFM,hFile,dwSize,pBuf,m_nScratchCapacity);
+    if(!record) return NULL;
+    DWORD dwType=record->dwResourceType;
+    BYTE* pData=record->abyImage;
+    UINT nLen=record->GetImageSize();
+    D3DXIMAGE_INFO info={};
+    HRESULT parsed=D3DXGetImageInfoFromFileInMemory(pData,nLen,&info);
+    if(FAILED(parsed)) {
+        DDJStream::Error(pFM,hFile,"worker image",dwSize,parsed);
         return NULL;
     }
 
@@ -379,10 +377,10 @@ IDirect3DTexture9* CTextureLoadingManager::CreateTextureFromDDJStream(IDirect3DD
                                                      D3DX_DEFAULT, D3DX_DEFAULT, 0, &info, NULL, &pTex);
         break;
     case D3DRTYPE_VOLUMETEXTURE:  // 4
-        hr = D3DXCreateVolumeTextureFromFileInMemory(pDev, pData, nLen, (IDirect3DVolumeTexture9**)&pTex);
+        hr = D3DXCreateVolumeTextureFromFileInMemoryEx(pDev, pData, nLen, D3DX_DEFAULT, D3DX_DEFAULT, D3DX_DEFAULT, D3DX_DEFAULT, 0, D3DFMT_UNKNOWN, D3DPOOL_MANAGED, D3DX_DEFAULT, D3DX_DEFAULT, 0, NULL, NULL, (IDirect3DVolumeTexture9**)&pTex);
         break;
     case D3DRTYPE_CUBETEXTURE:    // 5
-        hr = D3DXCreateCubeTextureFromFileInMemory(pDev, pData, nLen, (IDirect3DCubeTexture9**)&pTex);
+        hr = D3DXCreateCubeTextureFromFileInMemoryEx(pDev, pData, nLen, D3DX_DEFAULT, D3DX_DEFAULT, 0, D3DFMT_UNKNOWN, D3DPOOL_MANAGED, D3DX_DEFAULT, D3DX_DEFAULT, 0, NULL, NULL, (IDirect3DCubeTexture9**)&pTex);
         break;
     default:
         return NULL;
@@ -407,7 +405,7 @@ IDirect3DTexture9* CTextureLoadingManager::OpenAndCreateRuntimeTexture(IDirect3D
     {
         BYTE  header[12];
         DWORD dwRead = 0;
-        if (pReq->pFileManager->Read(hFile, header, 12, &dwRead) && dwRead != 0)          // slot 18
+        if (pReq->pFileManager->Read(hFile, header, 12, &dwRead) && dwRead == 12)          // slot 18
         {
             // Require the big-endian 'JMXV' magic in the first dword.
             DWORD dwMagic = ((DWORD)header[0] << 24) | ((DWORD)header[1] << 16)

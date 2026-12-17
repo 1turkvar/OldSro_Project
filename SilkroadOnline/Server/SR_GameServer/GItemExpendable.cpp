@@ -1,4 +1,5 @@
 #include "SR_GameServer/GItemExpendable.h"
+#include "SR_GameServer/GameLog.h"
 #include "SR_GameServer/TitleAchievementManager.h"
 
 #include <math.h>
@@ -671,6 +672,8 @@ DWORD CGCharSkillBlock::Sub49A1B0() const
 
 // ---------------------------------------------------------------------------------------------
 // The use of the expendables
+
+#include "ItemOverlapTrace.inl"
 
 WORD CGItemExpendable::DoJob(int* pnCount, CMsg* pMsg, DWORD dwArg3)
 {
@@ -1972,12 +1975,12 @@ void CGItemExpendable::UseMiscItem(CMsg* pMsg, WORD* pwResult, int* pnUsed, DWOR
         *pwResult = 2;
         if (pPC->HasServiceOfKind(3))
         {
-            *pwResult = 0x1894;
+            *pwResult = TraceItemOverlap(this, pPC, "service", 3);
             return;
         }
         if (1.0f != pPC->m_fDropRate)
         {
-            *pwResult = 0x1894;
+            *pwResult = TraceItemOverlap(this, pPC, "dropRate", -1);
             return;
         }
         pRef = static_cast<const RefObjItem*>(GetRecord()->m_pRefObj);
@@ -1992,7 +1995,7 @@ void CGItemExpendable::UseMiscItem(CMsg* pMsg, WORD* pwResult, int* pnUsed, DWOR
         *pwResult = 2;
         if (pPC->HasServiceOfKind(9))
         {
-            *pwResult = 0x1894;
+            *pwResult = TraceItemOverlap(this, pPC, "service", 9);
             return;
         }
         pRef = static_cast<const RefObjItem*>(GetRecord()->m_pRefObj);
@@ -2189,7 +2192,7 @@ void CGItemExpendable::UseMiscItem(CMsg* pMsg, WORD* pwResult, int* pnUsed, DWOR
         if (pPC->vf374() &&
             GObjServiceSet_HasOtherKind11(pPC->vf374(), nID) == 1)
         {
-            *pwResult = 0x1894;
+            *pwResult = TraceItemOverlap(this, pPC, "otherService", 11);
             return;
         }
         int nSeconds = pRef->Params[0].Param;
@@ -2754,7 +2757,7 @@ WORD CGItemExpendable::CheckDataStreams(CGObj* pTarget)
     if (pPC->vf374() &&
         GObjServiceSet_HasEntry(pPC->vf374(), 5, pRef->ID))
     {
-        return 0x1894;
+        return TraceItemOverlap(this, pPC, "sameItem", 5, pRef->ID);
     }
     WORD wTypeID;
     const RefObjItemLinkTables::DataStreamMap& streams = pRef->pLinkTables->mapAll;
@@ -2772,7 +2775,7 @@ WORD CGItemExpendable::CheckDataStreams(CGObj* pTarget)
             if (!nKind)
                 return 2;
             if (pPC->HasServiceKind5('BCS1', nKind))
-                return 0x1894;
+                return TraceItemOverlap(this, pPC, "BCS1", 5, nKind, dwTag, pStream->m_strName.c_str());
             if (pTarget->IsGoldPet())
             {
                 if (!CGItemExpendable::Is3_3_13_15(*GetTID(&wTypeID)) ||
@@ -2828,7 +2831,7 @@ WORD CGItemExpendable::CheckDataStreams(CGObj* pTarget)
                 return 2;
             }
             if (GObjChar_HasEntry(pPC, 0, *(const DWORD*)((const BYTE*)pSkill + 4)))
-                return 0x1894;
+                return TraceItemOverlap(this, pPC, "PSU1", 0, pSkill->GetID(), 0, pStream->m_strName.c_str());
             if (!GObjChar_CanTakeSkill(*(const DWORD*)((const BYTE*)pSkill + 4), pTarget))
                 return 2;
             if (GObj_Cast((CGObjChar*)pTarget)->IsSilkPet())
@@ -2861,7 +2864,7 @@ WORD CGItemExpendable::CheckDataStreams(CGObj* pTarget)
                 return 2;
             }
             if (pPC->HasServiceKind5((int)dwTag, *(const int*)(pObj + 8)))
-                return 0x1894;
+                return TraceItemOverlap(this, pPC, dwTag == 'UIL1' ? "UIL1" : "BFI1", 5, *(const DWORD*)(pObj + 8), dwTag, pStream->m_strName.c_str());
             break;
         }
         case 'UIU1':
@@ -2877,7 +2880,7 @@ WORD CGItemExpendable::CheckDataStreams(CGObj* pTarget)
             if (InstanceItem_IsTypeID(wObjTypeID, 3, 13) && (wObjTypeID & 0xF800) == 0x2000 &&
                 pPC->HasServiceOfKind(3))
             {
-                return 0x1894;
+                return TraceItemOverlap(this, pPC, "UIU1", 3, 0, 0, pStream->m_strName.c_str());
             }
             break;
         }
@@ -2891,7 +2894,7 @@ WORD CGItemExpendable::CheckDataStreams(CGObj* pTarget)
                 return 2;
             }
             if (GObjChar_HasEntry(pPC, 0, *(const DWORD*)((const BYTE*)pSkill + 4)))
-                return 0x1894;
+                return TraceItemOverlap(this, pPC, "USU1", 0, pSkill->GetID(), 0, pStream->m_strName.c_str());
             if (!GObjChar_CanTakeSkill(*(const DWORD*)((const BYTE*)pSkill + 4), pTarget))
                 return 2;
             break;

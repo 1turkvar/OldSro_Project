@@ -2,7 +2,7 @@
 #include "GFXFileManager/FileManager.h"   // IFileManager
 #include <string.h>                        // memcmp
 #include <d3dx9.h>                         // D3DXIMAGE_INFO + the texture-from-memory creators
-#include "CDDJMem.h"
+#include "DDJStream.h"
 #include "SDDJRecord.h"
 
 BYTE* g_pDDJScratchBuffer    = NULL;   // 0x0110F5F4
@@ -33,18 +33,17 @@ IDirect3DTexture9* CreateTextureFromDDJStream(IDirect3DDevice9* pDevice, IFileMa
     if ( hFile == INVALID_HANDLE_VALUE )
         return NULL;
 
-    LONG nSize = 0;
-    DWORD dwRead;
-    pFM->Read(hFile, &nSize, sizeof(nSize), &dwRead);
-    // The record borrows the scratch buffer (the descriptor asserts it fits).
-    CDDJMem block(g_pDDJScratchBuffer, g_nDDJScratchBufferSize, nSize);
-    SDDJRecord* pRecord = reinterpret_cast<SDDJRecord*>(block.GetBuffer());
-    pFM->Read(hFile, &pRecord->dwResourceType, nSize - sizeof(pRecord->nSize), &dwRead);
+    DWORD nSize;
+    if (!pDevice || !DDJStream::Size(pFM,hFile,nSize)) return NULL;
+    SDDJRecord* pRecord=DDJStream::Read(pFM,hFile,nSize,g_pDDJScratchBuffer,
+        g_nDDJScratchBufferSize>0 ? g_nDDJScratchBufferSize : 0);
+    if (!pRecord) return NULL;
 
     D3DXIMAGE_INFO info = { 0, 0, 0, 1, D3DFMT_DXT1, D3DRTYPE_TEXTURE, D3DXIFF_DDS };
-    if ( FAILED(D3DXGetImageInfoFromFileInMemory(pRecord->abyImage, pRecord->GetImageSize(), &info)) )
+    HRESULT parsed=D3DXGetImageInfoFromFileInMemory(pRecord->abyImage,pRecord->GetImageSize(),&info);
+    if (FAILED(parsed))
     {
-        MessageBoxA(NULL, "D3DXGetImageInfoFromFileInMemory", NULL, MB_OK);
+        DDJStream::Error(pFM,hFile,"image",nSize,parsed);
         return NULL;
     }
 
@@ -53,7 +52,7 @@ IDirect3DTexture9* CreateTextureFromDDJStream(IDirect3DDevice9* pDevice, IFileMa
     switch ( pRecord->dwResourceType )
     {
     case D3DRTYPE_TEXTURE:
-        if ( bFlag )
+        if (bFlag)
             hr = D3DXCreateTextureFromFileInMemory(pDevice, pRecord->abyImage, pRecord->GetImageSize(), &pTexture);
         else
             hr = D3DXCreateTextureFromFileInMemoryEx(pDevice, pRecord->abyImage, pRecord->GetImageSize(),
@@ -62,18 +61,20 @@ IDirect3DTexture9* CreateTextureFromDDJStream(IDirect3DDevice9* pDevice, IFileMa
                                                      &pTexture);
         break;
     case D3DRTYPE_VOLUMETEXTURE:
-        hr = D3DXCreateVolumeTextureFromFileInMemory(pDevice, pRecord->abyImage, pRecord->GetImageSize(),
+        hr = D3DXCreateVolumeTextureFromFileInMemoryEx(pDevice, pRecord->abyImage, pRecord->GetImageSize(), D3DX_DEFAULT, D3DX_DEFAULT, D3DX_DEFAULT, D3DX_DEFAULT, 0, D3DFMT_UNKNOWN, D3DPOOL_MANAGED, D3DX_DEFAULT, D3DX_DEFAULT, 0, NULL, NULL,
                                                      reinterpret_cast<IDirect3DVolumeTexture9**>(&pTexture));
         break;
     case D3DRTYPE_CUBETEXTURE:
-        hr = D3DXCreateCubeTextureFromFileInMemory(pDevice, pRecord->abyImage, pRecord->GetImageSize(),
+        hr = D3DXCreateCubeTextureFromFileInMemoryEx(pDevice, pRecord->abyImage, pRecord->GetImageSize(), D3DX_DEFAULT, D3DX_DEFAULT, 0, D3DFMT_UNKNOWN, D3DPOOL_MANAGED, D3DX_DEFAULT, D3DX_DEFAULT, 0, NULL, NULL,
                                                    reinterpret_cast<IDirect3DCubeTexture9**>(&pTexture));
         break;
     default:
         return NULL;
     }
-    if ( FAILED(hr) )
+    if ( FAILED(hr) ) {
+        DDJStream::Error(pFM,hFile,"texture",nSize,hr);
         return NULL;
+    }
     return pTexture;
 }
 

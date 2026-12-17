@@ -1,6 +1,7 @@
 #include "../ServerCommon/LevelLimits.h"
 #include "SR_GameServer/VipBuffManager.h"
 #include "SR_GameServer/ZoeZoeRnd.h"
+#include "SR_GameServer/GameLog.h"
 
 #include <stdlib.h>
 
@@ -3459,7 +3460,12 @@ WORD CheckSkillPreEngageCondition_2(CGObjChar* pChar, BYTE* pTarget, int nKind,
     if (nKind & 2)
     {
         if (Obj(pChar)->GetBodyMode() == 4 && Ptr(pSkill, SKILLPTR_hide))
+        {
+            if (Obj(pChar)->IsPC())
+                GameLog_Write(GLOG_INFO, "BuffOverlap", "error=0x300C gid=%lu skill=%lu code=%.96s rule=hide.bodyMode4",
+                    Obj(pChar)->m_dwGameID, (DWORD)Row(pSkill)->ID, Row(pSkill)->Basic_Code.c_str());
             return 0x300C;
+        }
         if (Ptr(pSkill, SKILLPTR_lnks))
         {
             if (Ptr(pSkill, SKILLPTR_efr3))
@@ -6314,6 +6320,8 @@ Skill::sSkill* CGCharSkillBlock::FindLearnedSkill(DWORD dwSkillID)
     return it->second->byState != 2 ? it->second : NULL;
 }
 
+#include "BuffOverlapTrace.inl"
+
 // sub_59D870 (__stdcall). The '+0x370 and actor BYTE +0x20' test reads the actor from edx; after
 // the sub_589D20 call of the 'efr2' test edx is whatever that function left (taken as the actor
 // here).
@@ -6338,7 +6346,10 @@ BOOL CGCharSkillBlock::CanApplyBuff(const CSkillData* pSkill, CGObjChar* pCaster
                 if (pActor[0x20] == 1)
                     continue;
                 if (pGroup[1] < pOtherGroup[1])
+                {
+                    TraceBuffConflict(pCaster, m_pOwner, pSkill, pOther, "dttp", pGroup[0]);
                     return FALSE;
+                }
                 Data_DWORD(pBuff, 0x10) = 0;
                 return TRUE;
             }
@@ -6371,7 +6382,10 @@ BOOL CGCharSkillBlock::CanApplyBuff(const CSkillData* pSkill, CGObjChar* pCaster
             if (Row(pSkill)->GroupID && Row(pSkill)->GroupID == Row(pOther)->GroupID)
             {
                 if (Row(pSkill)->Basic_Level < Row(pOther)->Basic_Level)
+                {
+                    TraceBuffConflict(pCaster, m_pOwner, pSkill, pOther, "group", (DWORD)Row(pSkill)->GroupID);
                     return FALSE;
+                }
                 Data_DWORD(pBuff, 0x10) = 0;
                 return TRUE;
             }
@@ -6379,8 +6393,17 @@ BOOL CGCharSkillBlock::CanApplyBuff(const CSkillData* pSkill, CGObjChar* pCaster
     }
     const DWORD* pOvl2 = SkillData_Ptr(pSkill, SKILLPTR_ovl2);
     if (pOvl2 && HasOverlap(*pOvl2))
+    {
+        TraceOverlapMask(this, pCaster, pSkill, *pOvl2, true);
         return FALSE;
-    return !HasOverlap((DWORD)Row(pSkill)->Action_Overlap);
+    }
+    DWORD mask = (DWORD)Row(pSkill)->Action_Overlap;
+    if (HasOverlap(mask))
+    {
+        TraceOverlapMask(this, pCaster, pSkill, mask, false);
+        return FALSE;
+    }
+    return TRUE;
 }
 
 // sub_59DC00
@@ -6425,12 +6448,18 @@ WORD CGCharSkillBlock::CheckPartyLink(const CSkillData* pSkill, CGObjChar* pTarg
             if (SkillData_Ptr(pSkill, SKILLPTR_lks2))
             {
                 if (bOtherLks2 && bSameTarget)
+                {
+                    TraceBuffConflict(m_pOwner, pTarget, pSkill, pOther, "partyLink", dwKind);
                     return 0x300C;
+                }
             }
             else if (!bOtherLks2)
             {
                 if (bSameTarget)
+                {
+                    TraceBuffConflict(m_pOwner, pTarget, pSkill, pOther, "partyLink", dwKind);
                     return 0x300C;
+                }
                 ++dwCount;
             }
         }
@@ -6444,7 +6473,10 @@ WORD CGCharSkillBlock::CheckPartyLink(const CSkillData* pSkill, CGObjChar* pTarg
         else
         {
             if (!bOtherLks2 && dwKind)
+            {
+                TraceBuffConflict(m_pOwner, pTarget, pSkill, pOther, "partyLink", dwKind);
                 return 0x300C;
+            }
             continue;
         }
         if (!pLnks[2] || dwCount != pLnks[2])
@@ -6827,6 +6859,9 @@ BOOL CGCharSkillBlock::UseSkill(const CSkillData* pSkill, __int64 nItemSerial, D
     WORD wError = CheckSkillPreEngageCondition_2(m_pOwner, pTargets, 0xFFFF, NULL);
     if (wError)
     {
+        if (wError == 0x300C)
+            GameLog_Write(GLOG_INFO, "BuffOverlap", "error=0x300C gid=%lu skill=%lu code=%.96s stage=itemPreEngage",
+                GObj_Cast(m_pOwner)->m_dwGameID, SkillData_GetID(pSkill), Row(pSkill)->Basic_Code.c_str());
         SkillTargetBlock_Delete(&pTargets);
         m_pOwner->m_SkillBlock.SendError(wError);
         return FALSE;

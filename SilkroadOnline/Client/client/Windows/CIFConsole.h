@@ -260,6 +260,8 @@ public:
     int   CmdShowServerTime(LVector<LWString>::Type& vecArgs);      // 0x542580 showservertime
     int   CmdSetOptimizeCloth(LVector<LWString>::Type& vecArgs);    // 0x54C010 SetOptimizeCloth
     int   CmdWearTakeOff(LVector<LWString>::Type& vecArgs);         // 0x54C110 WearTakeOff
+    int   CmdClearGhostUser(LVector<LWString>::Type& vecArgs);
+    int   CmdGhostUserCount(LVector<LWString>::Type& vecArgs);
     int   CmdMakeGhostUser(LVector<LWString>::Type& vecArgs);       // 0x54C280 makeghostuser
     int   CmdEventCardOn(LVector<LWString>::Type& vecArgs);         // 0x54C450 eventcardon
     int   CmdEventGuideTest(LVector<LWString>::Type& vecArgs);      // 0x54C780 EventGuideTest

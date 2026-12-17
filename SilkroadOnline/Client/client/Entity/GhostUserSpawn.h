@@ -29,4 +29,15 @@ BOOL  BuildRandomCharacterEquipment(DWORD dwRefObjId, SGhostEquipment* pEquip);
 
 // 0x8AD030: spawn nCount ghost users at random walkable points up to fRadius around the local player, and
 // report the time taken in the system message window.
-void  SpawnGhostUsers(int nCount, float fRadius);
+class CIGIDObject;
+enum { MaxGhostUsers = 1000, MaxGhostRadius = 1000 };
+inline bool ValidGhostRequest(int count, double radius, bool moving)
+{
+    return count >= 1 && count <= MaxGhostUsers &&
+           radius >= (moving ? 6 : 1) && radius <= MaxGhostRadius;
+}
+int SpawnGhostUsers(int count, float radius, bool moving);
+int CountGhostUsers(int& moving, int& walking);
+int ClearGhostUsers();
+void UpdateGhostUsers();
+void ForgetGhostUser(DWORD gid, CIGIDObject* object);

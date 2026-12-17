@@ -841,6 +841,8 @@ void CIFConsole::RegisterCommands()
     RegisterCommand(L"SetOptimizeCloth",      &CIFConsole::CmdSetOptimizeCloth);
     RegisterCommand(L"WearTakeOff",           &CIFConsole::CmdWearTakeOff);
     RegisterCommand(L"makeghostuser",         &CIFConsole::CmdMakeGhostUser);
+    RegisterCommand(L"clearghostuser",        &CIFConsole::CmdClearGhostUser);
+    RegisterCommand(L"ghostusercount",        &CIFConsole::CmdGhostUserCount);
     RegisterCommand(L"eventcardon",           &CIFConsole::CmdEventCardOn);
     RegisterCommand(L"EventGuideTest",        &CIFConsole::CmdEventGuideTest);
     RegisterCommand(L"ClearEventGuideStatus", &CIFConsole::CmdClearEventGuideStatus);
@@ -3195,23 +3197,79 @@ int CIFConsole::CmdWearTakeOff(LVector<LWString>::Type& vecArgs)
     return 1;
 }
 
-// 0x54C280 makeghostuser <count> <radius>: spawn ghost users around (timed).
+namespace
+{
+    void ReportGhostUsers(const wchar_t* operation, int changed)
+    {
+        int moving, walking;
+        const int total = CountGhostUsers(moving, walking);
+        wchar_t text[160];
+        if (operation)
+            swprintf_s(text, _countof(text), L"Ghost users: %s %d | total %d | roaming %d | moving %d",
+                       operation, changed, total, moving, walking);
+        else
+            swprintf_s(text, _countof(text), L"Ghost users: total %d | roaming %d | moving %d",
+                       total, moving, walking);
+        if (g_pCGInterface)
+            g_pCGInterface->ShowSystemMessageByType(0, text);
+    }
+}
+
+// 0x54C280 makeghostuser <count> <radius> [0=static, 1=roaming]
 int CIFConsole::CmdMakeGhostUser(LVector<LWString>::Type& vecArgs)
 {
-    if ( vecArgs.size() != 3 )
+    if (!g_pLocalPlayer || !g_pCGInterface)
         return 0;
-    float fRadius = 20.0f;
-    int nCount = 1;
-    swscanf_s(Arg(vecArgs, 1), L"%d", &nCount);
-    swscanf_s(Arg(vecArgs, 2), L"%f", &fRadius);
-    const DWORD dwStart = GetTickCount();
-    SpawnGhostUsers(nCount, fRadius);
-    const DWORD dwEnd = GetTickCount();
-    char szText[100];
-    StringCchPrintfA(szText, 100, "Make Ghost User : %d, %.3f ( %ds)", nCount, (double)fRadius,
-                     (int)((dwEnd - dwStart) / 1000));
-    if ( g_pCGInterface )
-        g_pCGInterface->ShowSystemMessageByType(0, Utf8ToLWString(szText).c_str());
+    int count = 0;
+    double radius = 0;
+    bool moving = false;
+    if (vecArgs.size() == 3 || vecArgs.size() == 4)
+    {
+        wchar_t* end = NULL;
+        count = wcstol(Arg(vecArgs, 1), &end, 10);
+        if (*end) count = 0;
+        radius = wcstod(Arg(vecArgs, 2), &end);
+        if (*end) radius = 0;
+        if (vecArgs.size() == 4)
+        {
+            moving = vecArgs[3] == L"1";
+            if (!moving && vecArgs[3] != L"0") count = 0;
+        }
+    }
+    if (!ValidGhostRequest(count, radius, moving))
+    {
+        g_pCGInterface->ShowSystemMessageByType(0, L"/makeghostuser <1-1000> <radius 1-1000> [0=static, 1=roam (radius >= 6)]");
+        return 0;
+    }
+    int roaming, walking;
+    if (count > MaxGhostUsers - CountGhostUsers(roaming, walking))
+    {
+        g_pCGInterface->ShowSystemMessageByType(0, L"Limit: 1000 ghost users. Use /ghostusercount or /clearghostuser.");
+        return 0;
+    }
+    const DWORD start = GetTickCount();
+    const int created = SpawnGhostUsers(count, (float)radius, moving);
+    wchar_t text[160];
+    swprintf_s(text, _countof(text), L"Ghost users: created %d/%d | radius %d | %s | %lu ms",
+               created, count, (int)radius, moving ? L"roaming" : L"static", GetTickCount() - start);
+    if (g_pCGInterface)
+        g_pCGInterface->ShowSystemMessageByType(0, text);
+    return created == count;
+}
+
+int CIFConsole::CmdClearGhostUser(LVector<LWString>::Type& vecArgs)
+{
+    if (!g_pLocalPlayer || vecArgs.size() != 1)
+        return 0;
+    ReportGhostUsers(L"removed", ClearGhostUsers());
+    return 1;
+}
+
+int CIFConsole::CmdGhostUserCount(LVector<LWString>::Type& vecArgs)
+{
+    if (!g_pLocalPlayer || vecArgs.size() != 1)
+        return 0;
+    ReportGhostUsers(NULL, 0);
     return 1;
 }
 

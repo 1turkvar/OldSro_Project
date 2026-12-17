@@ -1,6 +1,7 @@
 #include "NavMesh_new/RegionManagerBody.h"   // IRegionManager / g_pRegionManager (winsock2.h before windows.h)
 #include "CIFAction.h"
 #include "CrowdRender.h"
+#include "GhostUserSpawn.h"
 #include "CIFMainPopup.h"
 #include "CEntityManager.h"
 #include "CGWorld.h"                    // g_pGWorld (the region loader)
@@ -744,6 +745,8 @@ void CICPlayer::OnStateEntered(int nState)
 // 0x9D8D30 (slot 9)
 void CICPlayer::Update()
 {
+    if (this == g_pLocalPlayer)
+        UpdateGhostUsers();
     ICompoundObj* pModel = ModelOf(this);
     if (m_fade.bDone)
     {

@@ -1,4 +1,5 @@
 #include "CDDJFile.h"
+#include "ClientLog.h"
 #include "CDDJMem.h"
 #include "DDJTexture.h"      // GetScratchBuffer / GetScratchBufferSize
 #include <string.h>
@@ -146,6 +147,7 @@ int CDDJFile::CopyTextureLevels(D3DCUBEMAP_FACES face, IDirect3DBaseTexture9* pS
 // 0x00B8EB60
 BOOL CDDJFile::LoadFromFile(const char* pszFileName)
 {
+    if (!pszFileName || strlen(pszFileName)<3) return FALSE;
     size_t nNameLength = strlen(pszFileName);
     m_name.assign(pszFileName, nNameLength);
 
@@ -156,14 +158,19 @@ BOOL CDDJFile::LoadFromFile(const char* pszFileName)
     if (hFile == INVALID_HANDLE_VALUE)
         return FALSE;
 
-    int nFileSize = (int)GetFileSize(hFile, NULL);
-    int nScratchSize = GetScratchBufferSize();
-    BYTE* pData = GetScratchBuffer();
-    CDDJMem fileMem(pData, nScratchSize, nFileSize);   // borrows the scratch buffer
-
-    DWORD nBytesRead;
-    ReadFile(hFile, pData, nFileSize, &nBytesRead, NULL);
+    DWORD high=0;
+    DWORD nFileSize=GetFileSize(hFile,&high);
+    int nScratchSize=GetScratchBufferSize();
+    BYTE* pData=GetScratchBuffer();
+    DWORD nBytesRead=0;
+    BOOL valid=!high && pData && nScratchSize>0 && nFileSize<=(DWORD)nScratchSize &&
+        nFileSize>=(bIsDdj?kDdjHeaderSize+4:4) &&
+        ReadFile(hFile,pData,nFileSize,&nBytesRead,NULL) && nBytesRead==nFileSize;
     CloseHandle(hFile);
+    if(!valid) {
+        ClientLog_Write(CLOG_ERR,"DDJ","file=%s stage=read bytes=%lu",pszFileName,nFileSize);
+        return FALSE;
+    }
 
     if (bIsDdj)
     {
@@ -174,6 +181,7 @@ BOOL CDDJFile::LoadFromFile(const char* pszFileName)
             return FALSE;
         }
         pData += kDdjHeaderSize;
+        nFileSize -= kDdjHeaderSize;
     }
     if (bIsDds)
     {
@@ -183,9 +191,10 @@ BOOL CDDJFile::LoadFromFile(const char* pszFileName)
         pData[3] = ' ';
     }
 
-    if (FAILED(D3DXGetImageInfoFromFileInMemory(pData, nFileSize, &m_ImageInfo)))
+    HRESULT parsed=D3DXGetImageInfoFromFileInMemory(pData,nFileSize,&m_ImageInfo);
+    if (FAILED(parsed))
     {
-        MessageBoxA(m_hWnd, "D3DXGetImageInfoFromFileInMemory", NULL, 0);
+        ClientLog_Write(CLOG_ERR,"DDJ","file=%s stage=image bytes=%lu hr=0x%08X",pszFileName,nFileSize,(unsigned)parsed);
         return FALSE;
     }
 
@@ -204,16 +213,16 @@ BOOL CDDJFile::LoadFromFile(const char* pszFileName)
         m_ImageInfo.Depth = 0;
         return TRUE;
     case D3DRTYPE_VOLUMETEXTURE:
-        if (FAILED(D3DXCreateVolumeTextureFromFileInMemory(
-                m_pDevice, pData, nFileSize, reinterpret_cast<IDirect3DVolumeTexture9**>(&m_pTexture))))
+        if (FAILED(D3DXCreateVolumeTextureFromFileInMemoryEx(
+                m_pDevice, pData, nFileSize, D3DX_DEFAULT, D3DX_DEFAULT, D3DX_DEFAULT, D3DX_DEFAULT, 0, D3DFMT_UNKNOWN, D3DPOOL_MANAGED, D3DX_DEFAULT, D3DX_DEFAULT, 0, NULL, NULL, reinterpret_cast<IDirect3DVolumeTexture9**>(&m_pTexture))))
         {
             MessageBoxA(m_hWnd, "D3DXCreateVolumeTextureFromFileInMemory", NULL, 0);
             return FALSE;
         }
         return TRUE;
     case D3DRTYPE_CUBETEXTURE:
-        if (FAILED(D3DXCreateCubeTextureFromFileInMemory(
-                m_pDevice, pData, nFileSize, reinterpret_cast<IDirect3DCubeTexture9**>(&m_pTexture))))
+        if (FAILED(D3DXCreateCubeTextureFromFileInMemoryEx(
+                m_pDevice, pData, nFileSize, D3DX_DEFAULT, D3DX_DEFAULT, 0, D3DFMT_UNKNOWN, D3DPOOL_MANAGED, D3DX_DEFAULT, D3DX_DEFAULT, 0, NULL, NULL, reinterpret_cast<IDirect3DCubeTexture9**>(&m_pTexture))))
         {
             MessageBoxA(m_hWnd, "D3DXCreateCubeTextureFromFileInMemory", NULL, 0);
             return FALSE;

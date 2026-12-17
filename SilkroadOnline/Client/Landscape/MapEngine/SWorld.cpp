@@ -232,7 +232,21 @@ static IDirect3DTexture9* InitializeWaterBumpTexture(D3DFORMAT /*format*/)
         return NULL;
 
     D3DSURFACE_DESC desc;
-    pSource->GetLevelDesc(0, &desc);
+    if(FAILED(pSource->GetLevelDesc(0,&desc))) { pSource->Release(); return NULL; }
+    if(desc.Format!=D3DFMT_A8R8G8B8 && desc.Format!=D3DFMT_X8R8G8B8) {
+        IDirect3DTexture9* decoded=NULL;
+        IDirect3DSurface9 *from=NULL,*to=NULL;
+        HRESULT hr=g_RStateMgr.m_pDevice->CreateTexture(desc.Width,desc.Height,1,0,D3DFMT_A8R8G8B8,
+            D3DPOOL_SYSTEMMEM,&decoded,NULL);
+        if(SUCCEEDED(hr)) hr=pSource->GetSurfaceLevel(0,&from);
+        if(SUCCEEDED(hr)) hr=decoded->GetSurfaceLevel(0,&to);
+        if(SUCCEEDED(hr)) hr=D3DXLoadSurfaceFromSurface(to,NULL,NULL,from,NULL,NULL,D3DX_FILTER_NONE,0);
+        if(from) from->Release();
+        if(to) to->Release();
+        pSource->Release();
+        if(FAILED(hr)) { if(decoded) decoded->Release(); return NULL; }
+        pSource=decoded;
+    }
     if ( g_RStateMgr.m_pDevice->CreateTexture(desc.Width, desc.Height, 1, 0, D3DFMT_V8U8, D3DPOOL_MANAGED,
                                               &pBumpTexture, NULL) < 0 )
     {
@@ -241,9 +255,13 @@ static IDirect3DTexture9* InitializeWaterBumpTexture(D3DFORMAT /*format*/)
     }
 
     D3DLOCKED_RECT sourceRect;
-    pSource->LockRect(0, &sourceRect, NULL, 0);
+    if(FAILED(pSource->LockRect(0,&sourceRect,NULL,D3DLOCK_READONLY))) {
+        pSource->Release(); pBumpTexture->Release(); return NULL;
+    }
     D3DLOCKED_RECT bumpRect;
-    pBumpTexture->LockRect(0, &bumpRect, NULL, 0);
+    if(FAILED(pBumpTexture->LockRect(0,&bumpRect,NULL,0))) {
+        pSource->UnlockRect(0); pSource->Release(); pBumpTexture->Release(); return NULL;
+    }
     const BYTE* pSourceBits = static_cast<const BYTE*>(sourceRect.pBits);
     BYTE* pBumpRow = static_cast<BYTE*>(bumpRect.pBits);
     const UINT nWidth = desc.Width;

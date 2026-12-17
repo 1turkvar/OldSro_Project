@@ -1,4 +1,5 @@
 #include "CIGIDObject.h"
+#include "GhostUserSpawn.h"
 #include "CEntityManager.h"
 #include "SGWndRuntimeClass.h"
 #include "CIDecoDisappear.h"                     // CIDecoDisappear::SetFadeFromFull (0xA49970)
@@ -164,6 +165,7 @@ void CIGIDObject::RegisterGid(DWORD dwGID)
 // 0x9C3270
 void CIGIDObject::UnregisterGid()
 {
+    ForgetGhostUser(m_dwGID, this);
     LMap<DWORD, CIGIDObject*>::Type::iterator it = g_sHashGID.find(m_dwGID);
     if (it == g_sHashGID.end())
         if (!BSAssertDialog(282, s_szGIDObjectFile, "it != g_sHashGID.end()"))

@@ -3692,6 +3692,18 @@ void CGObjPC::OnUseItemReq(CMsg* pMsg)
         pItem->SetItemLock(1);
         dwResult = pItem->DoJob(&nCount, pMsg, (DWORD)&dwSourceID);
         pItem->SetItemLock(0);
+        // UseMiscItem returns 2 when UseSkill has already sent the specific skill error.
+        const unsigned subType = wTypeID >> 11;
+        const bool itemSkill = (WORD)dwResult == 2 && TypeID_Is3_3_13(&wTypeID) &&
+                               subType >= 1 && subType <= 3;
+        if ((WORD)dwResult == 0x1894 || (WORD)dwResult == 0x300C || itemSkill)
+        {
+            const char* code = GObj_Cast(pItem)->GetCodeName();
+            GameLog_Write(GLOG_INFO, "BuffOverlap",
+                "itemResult=0x%04X char=%lu gid=%lu slot=%u item=%lu code=%.96s itemSkill=%lu",
+                (unsigned)(WORD)dwResult, (DWORD)GetCharID(), GetGameID(), (unsigned)bySlot,
+                dwRefObjID, code ? code : "unknown", itemSkill ? (DWORD)pRef->Params[0].Param : 0UL);
+        }
     }
     if (!m_EventHandlers.IsEventBlocked(2, EVENT_USE_ITEM) &&
         FireUseItemEvent(this, 2, pItem))

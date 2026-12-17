@@ -27,7 +27,7 @@ IDirect3DTexture9* CreateDirect3DTexture(IDirect3DDevice9* pDevice, UINT nWidth,
 // 0xB8C310 (index LoadTextureFromStream): the texture of the DDJ record (SDDJRecord) at hFile's
 // position, read into the texture scratch buffer: bFlag creates a plain texture with D3DX's defaults,
 // otherwise the image's size, mip levels and format in the managed pool; volume and cube images give
-// those textures. NULL on failure (a message box when D3DX cannot read the image).
+// those textures. NULL on failure (the client log records image errors).
 IDirect3DTexture9* CreateTextureFromDDJStream(IDirect3DDevice9* pDevice, IFileManager* pFM, HANDLE hFile,
                                               BOOL bFlag);
 // 0xB8C740 (index LoadJmxDdjTextureFromFileSystem; CGame's media / particle texture callbacks,

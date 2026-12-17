@@ -2,6 +2,8 @@
 // D:\vss-od\Silkroad\Client\client\NetProcessInObject.cpp).
 #include "Landscape/MapEngine/SWorld.h"   // first: winsock2.h before windows.h (as NetProcessInObject.cpp)
 #include "GhostUserSpawn.h"
+#include "NavMesh_new/RegionManagerBody.h"
+#include "CGFXMainFrame.h"
 #include "SGhostEquipment.h"
 #include "SSpawnPositionBlock.h"
 #include "ConsoleLocalMessage.h"          // DispatchConsoleMessage (0x53BBA0)
@@ -17,6 +19,7 @@
 #include "EquipGearByLevel.h"             // GetItemDegreeFromLevel (0x9E2260)
 #include "NavPlaceMath.h"                 // AngleMinusHalfPiNormalized (0x9C4060)
 #include "StringConvert.h"                // Utf8ToLWString (0x4FCB90)
+#include "SilkroadOnline/TitleAchievementCommon.h"
 #include "BSLib/BSDebug.h"                // BSAssertDialog
 #include <intrin.h>                       // __debugbreak
 #include <stdio.h>                        // swprintf_s / sprintf_s
@@ -77,7 +80,7 @@ DWORD SelectRandomCharacterReference(BYTE byCountry)
             __debugbreak();
         return 0;
     }
-    return (*pIds)[rand() % pIds->size()];
+    return pIds->empty() ? 0 : (*pIds)[rand() % pIds->size()];
 }
 
 // 0x8AC500
@@ -212,23 +215,27 @@ BOOL BuildRandomCharacterEquipment(DWORD dwRefObjId, SGhostEquipment* pEquip)
     return TRUE;
 }
 
+#include "GhostUserRuntime.inl"
+
 // 0x8AD030
-void SpawnGhostUsers(int nCount, float fRadius)
+int SpawnGhostUsers(int nCount, float fRadius, bool moving)
 {
-    const DWORD dwStart = GetTickCount();
-    const WORD        wCenterRegion = g_pLocalPlayer->m_wRegionId;
-    const D3DXVECTOR3 vCenter       = g_pLocalPlayer->m_vLocalPos;
-    // PickRandomWalkablePoint divides by radius * 10; a radius that truncates to 0 (|fRadius| < 1)
-    // becomes 1 (the original passes it on). A negative radius of -1 or less works like |r| in the
-    // original and stays as it is.
-    const int         nRadius       = ((int)fRadius == 0) ? 1 : (int)fRadius;
-
-    DWORD dwGID = kFirstGhostGID;
-    for ( int nSpawned = 0; nSpawned < nCount; ++nSpawned )
+    if (!g_pLocalPlayer || !g_pRegionManager || !g_pMainFrame || !g_pMainFrame->m_pProcess ||
+        !ValidGhostRequest(nCount, fRadius, moving))
+        return 0;
+    const WORD wCenterRegion = g_pLocalPlayer->m_wRegionId;
+    const D3DXVECTOR3 vCenter = g_pLocalPlayer->m_vLocalPos;
+    const int nRadius = (int)fRadius;
+    int created = 0;
+    for (unsigned index = 0; index < MaxGhostUsers && created < nCount; ++index)
     {
-        while ( g_sHashGID.find(dwGID) != g_sHashGID.end() )
-            ++dwGID;
-
+        const DWORD dwGID = kFirstGhostGID + index;
+        if (CIGIDObject::GetGidObject(dwGID))
+            continue;
+        char szName[64];
+        StringCchPrintfA(szName, _countof(szName), "Ghost_%lu", dwGID);
+        if (CIGIDObject::GetGidObjectByName(Utf8ToLWString(szName)))
+            continue;
         const BYTE  byCountry  = (rand() % 2 == 1) ? 1 : 0;
         const DWORD dwRefObjId = SelectRandomCharacterReference(byCountry);
         WORD        wRegion;
@@ -241,11 +248,10 @@ void SpawnGhostUsers(int nCount, float fRadius)
         const float fHeading = (float)((rand() % 360) * 0.01745329238474369);
 
         SGhostEquipment equipment;
-        if ( !BuildRandomCharacterEquipment(dwRefObjId, &equipment) && !BSAssertDialog(879, kSourceFile, "bOk") )
-            __debugbreak();
-        if ( equipment.vecEquipRefs.size() != equipment.vecOpLevels.size()
-             && !BSAssertDialog(482, kSourceFile, "EuqipRefs.size() == OpLevels.size()") )
-            __debugbreak();
+        if (!dwRefObjId || !BuildRandomCharacterEquipment(dwRefObjId, &equipment) ||
+            equipment.vecEquipRefs.size() != equipment.vecOpLevels.size() ||
+            equipment.vecEquipRefs.size() > 255)
+            continue;
         const BYTE byEquipCount = (BYTE)equipment.vecEquipRefs.size();
 
         SSpawnPositionBlock position;
@@ -260,8 +266,6 @@ void SpawnGhostUsers(int nCount, float fRadius)
             L"SKILL_EU_BARD_BATTLAA_GUARD_B_10",
             L"SKILL_EU_BARD_FORGETA_ATTACK_A_10",
         };
-        char szName[512];
-        StringCchPrintfA(szName, 512, "Ghost_%d", dwGID);
         LString strName(szName);
         LString strGuildName;
         LString strGrantName;
@@ -312,7 +316,13 @@ void SpawnGhostUsers(int nCount, float fRadius)
 
         CMsgStreamBuffer msg(MSG_SINGLE_SPAWN);
         msg.BeginWrite();
-        msg << dwRefObjId << byBodyShape << byHwanLevel << byPvpCape << byNameFlags << byInventorySize << byEquipCount;
+        msg << dwRefObjId << byBodyShape << byHwanLevel;
+        if ( TitleAchievementCommon::Enabled )
+        {
+            const DWORD dwTitleId = 0;
+            msg << dwTitleId;
+        }
+        msg << byPvpCape << byNameFlags << byInventorySize << byEquipCount;
         for ( int i = 0; i < byEquipCount; ++i )
             msg << equipment.vecEquipRefs[i] << equipment.vecOpLevels[i];
         msg << byAvatarSlots << byAvatarCount << byTransformed;
@@ -342,11 +352,8 @@ void SpawnGhostUsers(int nCount, float fRadius)
 
         msg.BeginRead();
         DispatchConsoleMessage(&msg);
+        if (TrackGhost(index, wCenterRegion, vCenter, moving ? nRadius : 0))
+            ++created;
     }
-
-    const DWORD dwElapsed = GetTickCount() - dwStart;
-    char szText[512];
-    sprintf_s(szText, 512, "Enter Ghost User : %d -> %.3f", nCount, (double)dwElapsed / 1000.0);
-    if ( g_pCGInterface )
-        g_pCGInterface->ShowSystemMessageByType(0, Utf8ToLWString(szText).c_str());
+    return created;
 }
