@@ -290,6 +290,8 @@ char CIFOption_Video::OnCreate(int nParam)
         }
         for ( int nChoice = 0; s_aRowChoices[i].apszChoice[nChoice]; ++nChoice )
             pCombo->AppendItem(Text(s_aRowChoices[i].apszChoice[nChoice]));
+        if ( s_aRowChoices[i].nRow == OPTION_ROW_PRESET )
+            pCombo->AppendItem(L"Ultra");
     }
     for ( int nRow = 0; nRow < OPTION_ROW_COUNT; ++nRow )
     {

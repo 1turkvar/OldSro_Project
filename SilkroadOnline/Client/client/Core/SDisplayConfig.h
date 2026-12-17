@@ -16,7 +16,8 @@ struct SDisplayConfig
         PRESET_MIDDLE = 1,
         PRESET_HIGH   = 2,
         PRESET_3      = 3,   // a reduced set (role not recovered)
-        PRESET_CUSTOM = 4    // the saved custom set becomes the active one
+        PRESET_CUSTOM = 4,   // the saved custom set becomes the active one
+        PRESET_ULTRA  = 5    // High rows plus larger GPU targets
     };
 
     // 0x5015A0 (index ApplyLayoutPreset): remember byPreset and load its quality set into `current`.

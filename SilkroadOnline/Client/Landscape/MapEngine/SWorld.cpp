@@ -49,6 +49,13 @@
 #include "CICUser.h"                     // CICUser::s_nRenderCount
 #include "CrowdRender.h"
 #include "GraphicsBackend.h"
+#include "SDisplayConfig.h"
+SDisplayConfig* GetCurrentDisplayConfig();
+
+static bool UltraQuality()
+{
+    return GetCurrentDisplayConfig()->byPreset == SDisplayConfig::PRESET_ULTRA;
+}
 #include "SNavCellView.h"                // a character's nav cell (DrawDungeonWorld)
 #include "FogParameter.h"
 #include "DebugDraw.h"                   // SetEmissiveMaterialColor (0xBBB6F0; the debug overlays)
@@ -3522,7 +3529,8 @@ namespace
     int         s_nShadowSlotsUsed;
     bool        s_bShadowTargetFailed;
 
-    enum { kShadowResolution = 128, kShadowBorder = 2 };
+    UINT s_shadowResolution = 128;
+    enum { kShadowBorder = 2 };
     // The objects farther than this get no shadow-map shadow (RenderObjectShadowTargets).
     const DWORD kShadowTargetMaxDistance = 3000;
     // CICharactor::OnEntityMessage: the engine model of the character.
@@ -4122,7 +4130,7 @@ void SWorld::RenderObjectShadowTargets(const fast_multi_map<DWORD, DWORD>* pObje
     g_RStateMgr.SetTextureStageState(0, D3DTSS_ALPHAARG2, D3DTA_TFACTOR);
     g_RStateMgr.SetTexture(0, NULL);
     s_bShadowTargetFailed = false;
-    const UINT inner = kShadowResolution - 2 * kShadowBorder;
+    const UINT inner = s_shadowResolution - 2 * kShadowBorder;
     SetWorldTranslation(0.0f, 0.0f, 0.0f);
 
     // 0x01109638 (a function static, set on first use): the up of the light's view before its tilt.
@@ -4927,7 +4935,7 @@ int SWorld::SetOption(UINT nOption, int nValue)
             if (!device || !g_pCamera || !m_adwOption[OPTION_STORE] ||
                 g_fBackBufferWidth < 1 || g_fBackBufferHeight < 1)
                 break;
-            s_post.Init(device, nValue != 0);
+            s_post.Init(device, nValue != 0, UltraQuality());
             if (!UseShaderPost() && !nValue)
                 break;
             if (FAILED(device->CreateTexture(s_post.width, s_post.height, 1, D3DUSAGE_RENDERTARGET,
@@ -4962,19 +4970,9 @@ int SWorld::SetOption(UINT nOption, int nValue)
         s_bShadowTargetFailed = false;
         if (m_pShadowSlots)
         {
-            bool ready = nValue == 2 && g_pCamera && g_RStateMgr.m_pDevice;
-            for (int i = 0; ready && i < kShadowSlotCount; ++i)
-            {
-                SShadowSlot& slot = m_pShadowSlots[i];
-                if (!slot.pTexture)
-                    ready = SUCCEEDED(g_RStateMgr.m_pDevice->CreateTexture(
-                        kShadowResolution, kShadowResolution, 1, D3DUSAGE_RENDERTARGET,
-                        D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &slot.pTexture, NULL));
-            }
-            // All or none. Detailed mode falls back to the round decal if allocation fails.
-            if (!ready)
-                for (int i = 0; i < kShadowSlotCount; ++i)
-                    ReleaseAndClear(m_pShadowSlots[i].pTexture);
+            IDirect3DDevice9* device = nValue == 2 && g_pCamera ? g_RStateMgr.m_pDevice : NULL;
+            s_shadowResolution = ConfigureShadows(device, m_pShadowSlots, kShadowSlotCount,
+                                                  s_shadowResolution, UltraQuality());
         }
         break;
 
@@ -5016,7 +5014,7 @@ int SWorld::SetOption(UINT nOption, int nValue)
                 char path[MAX_PATH];
                 s_water.enhanced = GraphicsBackend::IsOn12(device) && GraphicsBackend::ConfigPath(path) &&
                     GetPrivateProfileIntA("Graphics", "WaterOn12", 1, path) != 0;
-                const UINT target = s_water.enhanced ? 640 : 512;
+                const UINT target = UltraQuality() ? 1024 : (s_water.enhanced ? 640 : 512);
                 unsigned& size = CrowdRender::WaterStats().size;
                 if (size != target || !m_pReflectionTexture || !m_pReflectionDepth)
                 {

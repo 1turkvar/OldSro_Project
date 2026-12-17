@@ -21,6 +21,7 @@ void SDisplayConfig::ApplyPreset(BYTE byNewPreset)
         current.byEffectDetail = 2;
         current.byUnknown0F = 0;
         break;
+    case PRESET_ULTRA:
     case PRESET_HIGH:
         level[1] = 2;  level[2] = 4;  level[3] = 4;  level[4] = 1;
         level[5] = 2;  level[6] = 1;  level[7] = 1;  level[8] = 1;

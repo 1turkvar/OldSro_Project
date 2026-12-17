@@ -23,6 +23,27 @@ namespace
         }
     };
 
+    template<class Slot>
+    UINT ConfigureShadows(IDirect3DDevice9* device, Slot* slots, int count, UINT previous, bool ultra)
+    {
+        UINT size = ultra ? 256 : 128;
+        for (;;)
+        {
+            bool ready = device != NULL;
+            for (int i = 0; i < count; ++i)
+            {
+                if (previous != size) ReleaseAndClear(slots[i].pTexture);
+                if (ready && !slots[i].pTexture)
+                    ready = SUCCEEDED(device->CreateTexture(size, size, 1, D3DUSAGE_RENDERTARGET,
+                        D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &slots[i].pTexture, NULL));
+            }
+            if (ready) return size;
+            for (int i = 0; i < count; ++i) ReleaseAndClear(slots[i].pTexture);
+            if (!device || size == 128) return 128;
+            size = 128;
+        }
+    }
+
     // Commit both surfaces together. A failed upgrade leaves a working pair usable.
     bool CreateReflectionPair(IDirect3DDevice9* device, UINT size,
                               IDirect3DTexture9*& texture, IDirect3DSurface9*& depth)
@@ -88,7 +109,7 @@ namespace
             ReleaseAndClear(composite);
         }
 
-        void Init(IDirect3DDevice9* device, bool glow)
+        void Init(IDirect3DDevice9* device, bool glow, bool ultra = false)
         {
             Release();
             width = (UINT)g_fBackBufferWidth;
@@ -106,6 +127,7 @@ namespace
                     fxaa = GetPrivateProfileIntA("Graphics", "FXAA", 1, path) != 0;
                 }
             }
+            if (ultra) fxaa = true;
             if ((!glow && !fxaa) || g_d3dCaps.PixelShaderVersion < D3DPS_VERSION(3, 0))
                 return;
             if (FAILED(device->CreatePixelShader(s_Composite, &composite)) ||
@@ -115,10 +137,12 @@ namespace
                 Release();
                 return;
             }
-            // Quarter size up to 640x360, including portrait and ultrawide windows.
-            float scale = 0.25f;
-            if (width * scale > 640.0f) scale = 640.0f / width;
-            if (height * scale > 360.0f) scale = 360.0f / height;
+            // Keep aspect ratio and bound the cost of both blur targets.
+            const float maxWidth = ultra ? 1920.f : 640.f;
+            const float maxHeight = ultra ? 1080.f : 360.f;
+            float scale = ultra ? 0.5f : 0.25f;
+            if (width * scale > maxWidth) scale = maxWidth / width;
+            if (height * scale > maxHeight) scale = maxHeight / height;
             smallWidth = (UINT)(width * scale + 0.5f);
             smallHeight = (UINT)(height * scale + 0.5f);
             if (!smallWidth) smallWidth = 1;

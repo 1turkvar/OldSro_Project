@@ -2181,7 +2181,7 @@ void CGame::LoadStartupOptions()
             config.nScreenWidth = m_nRequestedWidth;
             BYTE byPreset = nConfig == 0 ? m_abSilkCfgOption[SILKCFG_QUALITY_PRESET]
                                          : m_abSilkCfgOption[SILKCFG_QUALITY_PRESET2];
-            if ( byPreset <= SDisplayConfig::PRESET_3 )
+            if ( byPreset <= SDisplayConfig::PRESET_3 || byPreset == SDisplayConfig::PRESET_ULTRA )
             {
                 config.ApplyPreset(byPreset);
                 config.byPreset = byPreset;

@@ -1,6 +1,7 @@
 // Offscreen D3D9 regression. No client data files, network, or Present call.
 #include <windows.h>
 #include <stdio.h>
+#include "../../SilkroadOnline/Client/client/Core/SDisplayConfig.h"
 #include <stdlib.h>
 #include <d3d9.h>
 #include "../../SilkroadOnline/Client/client/Renderer/GraphicsBackend.h"
@@ -116,15 +117,17 @@ static IDirect3DTexture9* Target(IDirect3DDevice9* d, UINT width, UINT height)
     return t;
 }
 
-static void CheckPasses(IDirect3DDevice9* d)
+static void CheckPasses(IDirect3DDevice9* d, bool ultra = false)
 {
-    s_post.Init(d, true);
+    s_post.Init(d, true, ultra);
+    CHECK(!ultra || s_post.fxaa);
     CHECK(s_post.composite && s_post.bright && s_post.blur);
-    CHECK(s_post.smallWidth == 80 && s_post.smallHeight == 45);
+    CHECK(s_post.smallWidth == (ultra ? 160 : 80) && s_post.smallHeight == (ultra ? 90 : 45));
+    printf("Ultra=%u bloom=%ux%u FXAA=%u\n",ultra,s_post.smallWidth,s_post.smallHeight,s_post.fxaa);
     IDirect3DTexture9* scene = Target(d, 320, 180);
-    IDirect3DTexture9* a = Target(d, 80, 45);
-    IDirect3DTexture9* b = Target(d, 80, 45);
-    const UINT size = GraphicsBackend::IsOn12(d) ? 640 : 512;
+    IDirect3DTexture9* a = Target(d, s_post.smallWidth, s_post.smallHeight);
+    IDirect3DTexture9* b = Target(d, s_post.smallWidth, s_post.smallHeight);
+    const UINT size = ultra ? 1024 : (GraphicsBackend::IsOn12(d) ? 640 : 512);
     IDirect3DTexture9* water = NULL;
     IDirect3DSurface9 *depth, *z, *mirror, *out, *input, *read;
     OK(d->GetDepthStencilSurface(&depth));
@@ -193,6 +196,14 @@ static void CheckPasses(IDirect3DDevice9* d)
 
 int main(int argc, char** argv)
 {
+    SDisplayConfig profile = {0};
+    profile.custom.abEntry[5] = 1;
+    profile.ApplyPreset(SDisplayConfig::PRESET_HIGH);
+    SDisplayQuality high = profile.current;
+    profile.ApplyPreset(SDisplayConfig::PRESET_ULTRA);
+    CHECK(profile.byPreset == 5 && !memcmp(&profile.current,&high,sizeof(high)));
+    profile.ApplyPreset(SDisplayConfig::PRESET_CUSTOM);
+    CHECK(profile.byPreset == 4 && profile.current.abEntry[5] == 1);
     CheckWaterHistory();
     const bool on12 = argc == 2 && !strcmp(argv[1], "--on12");
     CHECK(argc == 1 || on12);
@@ -220,13 +231,33 @@ int main(int argc, char** argv)
     CHECK(!on12 || active);
     printf("Renderer requested=%s active=%s\n", on12 ? "D3D9On12" : "D3D9", active ? "D3D9On12" : "D3D9");
     CheckPasses(d);
+    CheckPasses(d,true);
+    struct TestSlot { IDirect3DTexture9* pTexture; };
+    TestSlot slots[10] = {0};
+    UINT size = 128;
+    for (int pass=0;pass<3;++pass) {
+        size=ConfigureShadows(d, slots, 10, size, pass==1);
+        CHECK(size==(pass==1 ? 256u : 128u));
+        for (int i=0;i<10;++i) {
+            D3DSURFACE_DESC desc;
+            CHECK(slots[i].pTexture);
+            OK(slots[i].pTexture->GetLevelDesc(0,&desc));
+            CHECK(desc.Width==size && desc.Height==size);
+        }
+        printf("Shadow targets 10 x %ux%u\n",size,size);
+    }
+    ConfigureShadows(NULL, slots, 10, size, false);
+    for (int i=0;i<10;++i) CHECK(!slots[i].pTexture);
     OK(d->Reset(&pp));
     CHECK(GraphicsBackend::IsOn12(d) == active);
     CheckPasses(d);
+    CheckPasses(d,true);
     g_fBackBufferWidth = 3840;
     g_fBackBufferHeight = 2160;
     s_post.Init(d, true);
     CHECK(s_post.smallWidth == 640 && s_post.smallHeight == 360);
+    s_post.Init(d, true, true);
+    CHECK(s_post.smallWidth == 1920 && s_post.smallHeight == 1080);
     g_fBackBufferWidth = 3440;
     g_fBackBufferHeight = 1440;
     s_post.Init(d, true);

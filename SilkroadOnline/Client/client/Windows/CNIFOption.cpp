@@ -702,6 +702,7 @@ void CNIFOption::InitializeGraphicsOptions()
     AddChoiceText(aEntry[0], L"UIIT_STT_HIGH");
     AddChoiceText(aEntry[0], L"UIIT_STT_GRAPHIC_QUALITY_CONTROL_WAR");
     AddChoiceText(aEntry[0], L"UIIT_STT_GRAPHIC_QUALITY_CONTROL_USER");
+    aEntry[0].vecChoices.push_back(LWString(L"Ultra"));
 
     SetVideoOptionText(aEntry[1], 1, L"UIIT_STT_SHADOW_DETAIL", L"UIIT_STT_VIDIO_TTDESC_04");
     AddChoiceText(aEntry[1], L"UIIT_STT_NONE");
