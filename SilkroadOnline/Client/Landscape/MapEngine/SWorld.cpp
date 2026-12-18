@@ -1558,7 +1558,7 @@ void SWorld::DrawWaterSurfaces()
             // by the original; COUNT3 never reads it).
             D3DXMATRIX matProjection;
             memset(&matProjection, 0, sizeof(matProjection));
-            matProjection._11 = 0.65f;
+            matProjection._11 = 0.5f * m_camera2.matProj._11;
             matProjection._31 = 0.5f;
             matProjection._33 = 1.0f;
             const float kQuadSide = 320.0f;
