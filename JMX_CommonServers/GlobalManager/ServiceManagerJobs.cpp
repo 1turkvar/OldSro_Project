@@ -1199,8 +1199,7 @@ bool COverlapJob_PunishmentJob::Prepare()
 
 bool COverlapJob_PunishmentJob::Execute()
 {
-    // BUG(GM-007): the result is not initialised; without a row the stale stack value decides.
-    int nResult;
+    int nResult = -2; // No result row must not publish a punishment.
     CDBQuery query;
     memset(&query, 0, sizeof(query));
     query.m_pSession = g_pAccountDBSession;
