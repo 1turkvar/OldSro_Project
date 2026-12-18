@@ -317,6 +317,23 @@ BOOL CTriggeredMsgSender::CTriggerData::Send()
 {
     if (!this)
         return FALSE;
+    __int64 key = 0;
+    if (!m_pMsg && !m_strTarget.compare("ShardManager") && m_pStep &&
+        m_pStep->FindValue("HaroerisLayer", &key))
+    {
+        CMsg* notice = g_pBSNet->AllocMsg(FALSE);
+        if (!notice)
+            return FALSE;
+        BYTE kind = 1;
+        WORD world = LOWORD(key);
+        WORD layer = HIWORD(key);
+        notice->SetOpcode(0x7CE6);
+        notice->WriteBytes(&kind, 1);
+        notice->WriteBytes(&world, 2);
+        notice->WriteBytes(&layer, 2);
+        m_pStep->m_mapValue.erase("HaroerisLayer");
+        m_pMsg = notice;
+    }
     CMsg* pMsg = m_pMsg;
     if (!m_strTarget.compare("ShardManager") && pMsg)
     {
@@ -1440,6 +1457,11 @@ int CTriggeredMsgSender::CTriggerData::Load()
         return 0;
     }
     __int64 nMsg = 0;
+    if (!strTarget.compare("ShardManager") && m_pStep->FindValue("HaroerisLayer", &nMsg))
+    {
+        TriggerData_LoadTrigger(this, &m_strTrigger);
+        return 1;
+    }
     if (!m_pStep->GetMsgPtr(&nMsg))
     {
         BSAssertFail();
@@ -1632,7 +1654,8 @@ int CTriggeredMsgSender::AddMsgData(TriggeredActorStep* pStep)
         return 0;
     }
     __int64 nMsg;
-    if (!pStep->FindParam("Target") || !pStep->GetMsgPtr(&nMsg))
+    if (!pStep->FindParam("Target") ||
+        (!pStep->GetMsgPtr(&nMsg) && !pStep->FindValue("HaroerisLayer", &nMsg)))
         return 0;
     CTriggerData* pData = new CTriggerData(this, pStep);
     if (!pData->Load())

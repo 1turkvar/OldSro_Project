@@ -321,6 +321,10 @@ C_ASSERT(sizeof(CGameSJ_TempleOfAnubisAndIsisGate) == 0x90);
 // Seth. Slots 2 / 5 / 10 and sub_67C6E0: chunk 81 (GameSJ_TempleOfHaroerisGate.cpp, slot 2 in
 // GameSJ_TempleOfSelkisAndNeithGate.cpp by the address); slots 7 / 9 chunks 95 / 111.
 
+// Shared by scheduled (0x34FE) and manual (0x3CDE) Haroeris notifications.
+bool TempleGate_OpenHaroeris(DWORD world, WORD layer, BYTE winner, WORD templateWorld);
+bool TempleGate_CloseHaroeris(WORD world, WORD layer);
+
 class CGameSJ_TempleOfHaroerisGate : public IGame_ScheduleJob
 {
 public:
@@ -369,26 +373,7 @@ public:
     // 0x67D0C0 (IDA's CMsg::WriteBytes_wrap_2; job in eax, packet in ebx; sub_67C800): the two
     // rows of four gate bytes, byte by byte; nothing without a packet. The caller ignores ax.
     void WriteGateStates(CMsg* pMsg);
-    // sub_67C800 (__stdcall job; vf09 state 2, chunk 111): the one-instance twin of
-    // GameSJ_OpenTempleGates. The notice 0x300C {WORD 0x0C18} is allocated first; without the
-    // game world INS_TEMPLE_DEFAULT or its reference nothing else happens (BUG(GS-3411): the
-    // notice is not released here nor on any early end below). The gate kind m_by73 sets the
-    // condition of both gates: 1 trader or thief, 2 hunter, 3 everybody, but only when the
-    // shard is a teenage one (sShardInfo::bTeenage 1; else asserted, the end); another kind
-    // keeps the default. Kind 0 reads no gates; else the enter / leave gate of the world
-    // reference of m_dwGateWorld between the template (layer 1) and the instance (a missing
-    // parameter asserts, the end). The notice gets {BYTE 1, the kind, the gate bytes}. The
-    // public instance (m_dwGateWorld, m_wGateLayer) must exist (asserted, the end) and is bound
-    // to its layer (another result asserted); its world object (a CDataDrivenGameWorld) gets
-    // the teleports "INS_TEMPLE_TELEPORT" of the gates whose place has a cell (kind 0: none;
-    // the enter gate's one joins the layer objects), then its slot 47 with the key when it runs
-    // on this server. On the layer of the world (none: straight to the log) the actors
-    // "Temple_Of_Haroeris" (a WaveSpawner: one MOB_SD_HAROERIS at region -32754 (9919, 100,
-    // 24), trigger "Temple_Of_Seth_Create_Msg") and "Temple_Of_Seth_Create_Msg" (a MsgSender:
-    // 0x7CE6 {BYTE 1, WORD world, WORD layer} to the shard manager) are made (a missing one is
-    // asserted, the end) and "Initialize" of "Temple_Of_Haroeris" is queued. Then "[%s]
-    // Temple gate is now Opened!!" with the code name of the world reference at the schedule
-    // log level and the notice to every game world.
+    // Both services accept a draw (3). Only a successful bind publishes 0x0C18.
     void OpenGates();                                                           // 0x67C800
 
 public:
