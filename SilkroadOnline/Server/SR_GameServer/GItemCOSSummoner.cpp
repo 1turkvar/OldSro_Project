@@ -421,7 +421,6 @@ void CGItemCOSSummoner::UseSummonOrScroll(CMsg* pMsg, WORD* pwResult, DWORD nArg
     if (*pwResult != 1)
         return;
     ((CGObjPC*)m_pOwner)->SummonCOS(&m_CharData, this, pwResult);
-    *pwResult = 1;
 }
 
 // CGItemCOSSummoner::vf325 (0x493960): the state byte of the COS (slot 328) as the item update

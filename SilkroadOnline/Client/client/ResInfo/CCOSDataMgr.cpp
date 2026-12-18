@@ -122,7 +122,10 @@ DWORD* CCOSDataMgr::ReadCosInfo(DWORD* pCosIdOut, CMsgStreamBuffer* pMsg)
 
     if (byType == 3)
     {
-        pMsg->ReadBytes(&dwQwordLo, 8);   // qword into dwQwordLo/dwQwordHi
+        ULONGLONG qwExp = 0;
+        pMsg->ReadBytes(&qwExp, sizeof(qwExp));
+        dwQwordLo = (DWORD)qwExp;
+        dwQwordHi = (DWORD)(qwExp >> 32);
         pMsg->ReadBytes(&byField12, 1);
         pMsg->ReadBytes(&wHunger, 2);
     }

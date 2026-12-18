@@ -1,4 +1,5 @@
 #include "SR_GameServer/AsyncQuery.h"
+#include "SR_GameServer/GameAI.h"
 
 #include "SR_GameServer/AsyncQuery_CharDataLoader.h"
 
@@ -722,7 +723,17 @@ BOOL AQ_COSManipulator::Init(DWORD_PTR dwSubject, int nKind, CGObjPC* pPC, DWORD
     }
 
     m_strQuery.assign(szSql);
-    return m_strQuery.size() != 0;
+    if (m_strQuery.empty())
+        return FALSE;
+    if (nKind == COS_OP_ADD_NEW || nKind == COS_OP_LOAD)
+    {
+        DWORD count = 1;
+        if (nKind == COS_OP_ADD_NEW &&
+            RefObj_IsGuildMercenary(((const RefObjChar*)m_dwTarget)->GetTypeID()) == 1)
+            count = (BYTE)m_dwSubject;
+        return GetSingleton_CGameAI()->HoldSummon(this, pPC->GetCharID(), count);
+    }
+    return TRUE;
 }
 
 bool AQ_COSManipulator::Execute()
@@ -969,6 +980,9 @@ BOOL AQ_COSManipulator::LoadStorage(CharData* pData, DWORD dwCOSID)
 
 void AQ_COSManipulator::ReleaseId()
 {
+    // Cancellation or queue rejection. Completed jobs already returned the slots.
+    if (m_nKind == COS_OP_ADD_NEW || m_nKind == COS_OP_LOAD)
+        CGameAI::ReleaseSummon(this);
     COverlapJob::ReleaseId();
     m_dwOwnerID = 0;
     m_nKind = -1;
@@ -982,6 +996,20 @@ void AQ_COSManipulator::ReleaseId()
     m_Data.Release();
 }
 
+// Main-thread dispatch consumes the reservation immediately before synchronous spawn.
+static CGObjPC* ResolveCOSOwner(AQ_COSManipulator* job)
+{
+    bool summon = job->m_nKind == COS_OP_ADD_NEW || job->m_nKind == COS_OP_LOAD;
+    DWORD character = summon ? CGameAI::ReleaseSummon(job) : 0;
+    CGObjChar* owner = CGame::FindObjectByID(job->m_dwOwnerID);
+    if (!owner || !GObj_Cast(owner)->IsPC() || owner->m_dwGameID != job->m_dwOwnerID)
+        return NULL;
+    CGObjPC* pc = (CGObjPC*)owner;
+    if (summon && (!character || pc->GetCharID() != character))
+        return NULL;
+    return pc;
+}
+
 bool AQ_COSManipulator::OnComplete()
 {
     if (!m_dwOwnerID)
@@ -989,9 +1017,9 @@ bool AQ_COSManipulator::OnComplete()
         BSAssertFail();
         return true;
     }
-    CGObjChar* pChar = CGame::FindObjectByID(m_dwOwnerID);
+    CGObjPC* pChar = ResolveCOSOwner(this);
     if (pChar)
-        ((CGObjPC*)pChar)->OnAsyncQueryResult((DWORD)this, TRUE);
+        pChar->OnAsyncQueryResult((DWORD)this, TRUE);
     return true;
 }
 
@@ -1002,9 +1030,9 @@ bool AQ_COSManipulator::OnFail()
         BSAssertFail();
         return true;
     }
-    CGObjChar* pChar = CGame::FindObjectByID(m_dwOwnerID);
+    CGObjPC* pChar = ResolveCOSOwner(this);
     if (pChar)
-        ((CGObjPC*)pChar)->OnAsyncQueryResult((DWORD)this, FALSE);
+        pChar->OnAsyncQueryResult((DWORD)this, FALSE);
     return true;
 }
 

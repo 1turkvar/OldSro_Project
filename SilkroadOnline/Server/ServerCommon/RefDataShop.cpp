@@ -288,6 +288,9 @@ void RefPackageItem::ValidateCost(const RefPricePolicyOfItem& policy)
             DebugBreak();
         exit(0);
     }
+    // Zero-valued alternatives would enable Gift Silk / points for a Silk-only price.
+    if (policy.Cost == 0 && (policy.PaymentDevice == 4 || policy.PaymentDevice == 16))
+        return;
     for (int nCurrency = 0; nCurrency < REF_PRICE_CURRENCY_COUNT; ++nCurrency)
     {
         if ((1 << nCurrency) & policy.PaymentDevice)

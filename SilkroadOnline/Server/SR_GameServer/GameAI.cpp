@@ -1,4 +1,6 @@
 #include "SR_GameServer/GameAI.h"
+#include "SR_GameServer/TacticsBudget.h"
+#include "SR_GameServer/GameTime.h"
 
 #include <math.h>
 
@@ -138,6 +140,44 @@ CGameAI::~CGameAI()
     Release();
 }
 
+static CTacticsBudget s_budget;
+static DWORD s_reserve = 1000;
+
+static void LogTacticsLimit(DWORD available, DWORD requested)
+{
+    static DWORD last = 0;
+    DWORD now = GetTickCount();
+    if (!last || now - last >= 60000)
+    {
+        last = now;
+        LogPrintf(0x2000001, "AI tactics denied: free=%u reserve=%u requested=%u",
+                  available, s_reserve, requested);
+    }
+}
+
+BOOL CGameAI::CanAllocTactics(BOOL player) const
+{
+    DWORD available = m_TacticsPool.GetFreeCount();
+    if (s_budget.CanSpawn(available, s_reserve, player != FALSE))
+        return TRUE;
+    LogTacticsLimit(available, 1);
+    return FALSE;
+}
+
+BOOL CGameAI::HoldSummon(const void* job, DWORD character, DWORD count) const
+{
+    DWORD available = m_TacticsPool.GetFreeCount();
+    if (s_budget.Hold(job, character, count, available))
+        return TRUE;
+    LogTacticsLimit(available, count);
+    return FALSE;
+}
+
+DWORD CGameAI::ReleaseSummon(const void* job)
+{
+    return s_budget.Release(job);
+}
+
 BOOL CGameAI::Initialize()
 {
     g_dwAITick = GetTickCount();
@@ -146,7 +186,10 @@ BOOL CGameAI::Initialize()
         return FALSE;
     m_pSquadManager = new AI::CSquadManager;
     m_pSquadManager->InitPlaceDirections();
-    m_TacticsPool.Initialize();
+    DWORD count = CTacticsBudget::ReadCount(GameConfig_GetValue("AITacticsCount"), 50000, 50000, 500000);
+    s_reserve = CTacticsBudget::ReadCount(GameConfig_GetValue("AITacticsReserve"), 1000, 0, count / 2);
+    LogPrintf(0x2000001, "AITacticsCount=%u AITacticsReserve=%u", count, s_reserve);
+    m_TacticsPool.Initialize(count);
     if (!g_pAINavDataManager)
         BSAssertFail();
     g_pAINavDataManager->LoadNavData();

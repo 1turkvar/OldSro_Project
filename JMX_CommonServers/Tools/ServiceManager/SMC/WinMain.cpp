@@ -175,6 +175,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int)
                 }
             } while (GetMessageA(&msg, NULL, 0, 0));
         }
+        // A child can post WM_QUIT. Close its frame while plugin handlers still exist.
+        if (IsWindow(frame.m_hWnd))
+            DestroyWindow(frame.m_hWnd);
         frame.ClearPlugins();
         g_ServerArchitecture.Clear();
         g_SMNet.Shutdown();

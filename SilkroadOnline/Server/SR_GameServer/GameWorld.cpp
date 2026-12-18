@@ -376,6 +376,9 @@ void* CGameWorld::SpawnObject(DWORD dwWorldRegion, int nOwner, const BYTE* pRefO
         }
     }
 
+    if (!GetSingleton_CGameAI()->CanAllocTactics(pOwner && pOwner->IsPC()))
+        return NULL;
+
     AI::CNest* pNest = NULL;
     CharData localData;
     int bLocalData = 0;

@@ -6219,7 +6219,24 @@ BOOL GameDBJob_Post(AQ_Base* pJob, int nTask)
     }
     if (!pMain)
         BSAssertFail();
-    return (BYTE)pMain->PostJobToTask(pJob, pTask);
+    // PostJobToTask sets the COS owner's busy flag before pushing. A failed
+    // push can already have recycled pJob, so keep only the live owner ID.
+    DWORD summonOwner = 0;
+    if (pJob->m_nType == AQ_TYPE_COS_MANIPULATOR)
+    {
+        AQ_COSManipulator* cosJob = static_cast<AQ_COSManipulator*>(pJob);
+        if (cosJob->m_nKind == COS_OP_ADD_NEW || cosJob->m_nKind == COS_OP_LOAD)
+            summonOwner = cosJob->m_dwOwnerID;
+    }
+    if (pMain->PostJobToTask(pJob, pTask))
+        return TRUE;
+    if (summonOwner)
+    {
+        CGObjChar* owner = CGame::FindObjectByID(summonOwner);
+        if (owner && owner->m_dwGameID == summonOwner && GObj_Cast(owner)->IsPC())
+            owner->SetAsyncQueryPending(0);
+    }
+    return FALSE;
 }
 
 /// sub_4E7250: the answer 2 with the error. eax: the send's result.
@@ -6408,7 +6425,11 @@ int CGObjPC::vf330(DWORD dwArg1, DWORD dwArg2, DWORD dwArg3)
     BYTE* pEntry = (BYTE*)pMgr->FindDataByCOSID(dwCOSID);
     if (!pEntry)
     {
-        pMgr->PostLoadJob(dwCOSID, dwArg2);
+        if (!pMgr->PostLoadJob(dwCOSID, dwArg2))
+        {
+            *pwResult = COS_ERROR_SUMMON_FAILED;
+            return 0;
+        }
         *pwResult = 1;
         return 1;
     }

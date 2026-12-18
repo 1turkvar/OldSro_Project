@@ -121,6 +121,9 @@ public:
     // sub_5EB310 (in edi; CGameWorld::SpawnObject; inline, its body sits in the GameWorld.obj
     // range): a tactics of the pool (+04), registered in m_mapTactics by its ID; NULL when the
     // pool is empty.
+    BOOL CanAllocTactics(BOOL player) const;
+    BOOL HoldSummon(const void* job, DWORD character, DWORD count) const;
+    static DWORD ReleaseSummon(const void* job);
     AI::CTactics* AllocTactics()
     {
         AI::CTactics* pTactics = m_TacticsPool.Alloc();
