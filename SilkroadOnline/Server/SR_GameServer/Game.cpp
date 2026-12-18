@@ -3659,7 +3659,9 @@ BOOL CGame::Initialize()
         if (pBody->pShard == g_pSelfBody->pShard && pBody->nState == 5 && pBody != g_pSelfBody)
         {
             WORD wBodyID = pBody->wID;
-            GetSingleton_CGame()->OnGameServerUp(wBodyID);
+            // A state notification can precede the startup snapshot.
+            if (!IsGameServerOnline(wBodyID))
+                OnGameServerUp(wBodyID);
             GetSingleton_CMap();
             CMap::SetGameServerOnline(pBody->wID, TRUE);
         }

@@ -184,17 +184,67 @@ void MapData_Clear()
 // CMap
 
 
+namespace
+{
+// CMap is a singleton with a fixed layout. Certification notifications and
+// map construction can run on different threads. Never publish a partial map.
+CRITICAL_SECTION s_regionStateLock;
+bool s_regionsReady;
+enum { REGION_PENDING_NONE, REGION_PENDING_DOWN, REGION_PENDING_UP };
+BYTE s_pendingRegionState[0x10000]; // one last notification per WORD body ID
+
+class RegionStateGuard
+{
+public:
+    RegionStateGuard() { EnterCriticalSection(&s_regionStateLock); }
+    ~RegionStateGuard() { LeaveCriticalSection(&s_regionStateLock); }
+private:
+    RegionStateGuard(const RegionStateGuard&);
+    RegionStateGuard& operator=(const RegionStateGuard&);
+};
+
+void ResetRegionState()
+{
+    RegionStateGuard guard;
+    s_regionsReady = false;
+    ZeroMemory(s_pendingRegionState, sizeof(s_pendingRegionState));
+}
+
+int ApplyRegionState(RegionMap& regions, WORD bodyID, BOOL online)
+{
+    // CreateRegion passes the shard server index to CRegion, not the body ID.
+    std::map<WORD, int>::const_iterator server = g_mapShardGameServerIndex.find(bodyID);
+    if (server == g_mapShardGameServerIndex.end())
+        return 0;
+    int count = 0;
+    for (RegionMap::iterator it = regions.begin(); it != regions.end(); ++it)
+    {
+        CRegion* region = it->second;
+        if (region && region->GetBodyID() == server->second)
+        {
+            region->SetOnline(online);
+            ++count;
+        }
+    }
+    return count;
+}
+} // namespace
+
 CMap::CMap()
 {
+    InitializeCriticalSection(&s_regionStateLock);
+    ResetRegionState();
 }
 
 CMap::~CMap()
 {
     Clear();
+    DeleteCriticalSection(&s_regionStateLock);
 }
 
 void CMap::Clear()
 {
+    ResetRegionState();
     for (WorldMapMap::iterator it = m_mapWorld.begin(); it != m_mapWorld.end(); ++it)
     {
         CWorldMap* pMap = it->second;
@@ -221,11 +271,12 @@ BOOL CMap::Initialize(const char* pszPath)
     if (!g_pRegionManager->Load(0, pszPath, 1, 0) || !CreateWorldMaps())
         return 0;
     g_pRegionManager->VisitMeshes();
-    if (!GetSingleton_CGameWorldMgr()->FindWorld(1))
-        BSAssertFail();
     CWorldMap* pWorld1 = FindWorldMap(1);
     if (!pWorld1)
-        BSAssertFail();
+    {
+        LogPrintf(0x2000000, "Cannot initialize regions: world map 1 is missing");
+        return FALSE;
+    }
     m_itRegion = pWorld1->GetRegions()->begin();
     LogPrintf(0, "Creating Map is completed!!");
     g_pRegionManager->ActivateMeshes(0);
@@ -306,9 +357,23 @@ BOOL CMap::InitializeStructures()
 {
     for (WorldMapMap::iterator it = m_mapWorld.begin(); it != m_mapWorld.end(); ++it)
     {
-        if (!it->second->InitializeStructures())
+        if (!it->second || !it->second->InitializeStructures())
             return 0;
     }
+    CWorldMap* world = FindWorldMap(1);
+    if (!world)
+        return FALSE;
+    RegionStateGuard guard;
+    RegionMap& regions = *world->GetRegions();
+    for (size_t id = 0; id < sizeof(s_pendingRegionState); ++id)
+    {
+        BYTE state = s_pendingRegionState[id];
+        if (state == REGION_PENDING_NONE)
+            continue;
+        ApplyRegionState(regions, (WORD)id, state == REGION_PENDING_UP);
+        s_pendingRegionState[id] = REGION_PENDING_NONE;
+    }
+    s_regionsReady = true;
     return 1;
 }
 
@@ -399,26 +464,14 @@ BOOL CRegion::IsState4ZeroOrOne() const
 
 int CMap::SetGameServerOnline(WORD wBodyID, BOOL bOnline)
 {
-    if (!GetSingleton_CGameWorldMgr()->FindWorld(1))
-        BSAssertFail();
-    CGameWorld* pWorld = GetSingleton_CGameWorldMgr()->FindWorld(1);
-    if (!pWorld)
-        return 0;
-    pWorld = GetSingleton_CGameWorldMgr()->FindWorld(1);
-    if (!pWorld->GetWorldMap())
-        BSAssertFail();
-    RegionMap* pRegions = pWorld->GetRegionMap();
-    int nCount = 0;
-    for (RegionMap::iterator it = pRegions->begin(); it != pRegions->end(); ++it)
+    RegionStateGuard guard;
+    CWorldMap* world = s_regionsReady && g_pMap ? g_pMap->FindWorldMap(1) : NULL;
+    if (!world)
     {
-        CRegion* pRegion = it->second;
-        if (pRegion->GetBodyID() == wBodyID)
-        {
-            pRegion->SetOnline(bOnline);
-            ++nCount;
-        }
+        s_pendingRegionState[wBodyID] = bOnline ? REGION_PENDING_UP : REGION_PENDING_DOWN;
+        return 0;
     }
-    return nCount;
+    return ApplyRegionState(*world->GetRegions(), wBodyID, bOnline);
 }
 
 void* CMap::FindRegion(DWORD* pdwWorldLayer, WORD wRegionID)
