@@ -63,8 +63,9 @@ inline bool Start()
     std::string dir=Directory();
     return running.Open(dir,false) && Read(dir,Current());
 }
-inline bool Publish(const std::string& dir,const Profile& p)
+inline bool Publish(const std::string& dir,const Profile& p,bool* replaced=NULL)
 {
+    if(replaced) *replaced=false;
     if(dir.empty() || !p.Valid() || p.revision<=0 || p.reference<0) return false;
     std::string path=dir+"LevelLimits.dat", tmp=path+".new";
     HANDLE f=CreateFileA(tmp.c_str(),GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
@@ -78,6 +79,7 @@ inline bool Publish(const std::string& dir,const Profile& p)
         DeleteFileA(tmp.c_str());
         return false;
     }
+    if(replaced) *replaced=true;
     Profile check;
     return Read(dir,check) && check.Digest()==p.Digest();
 }

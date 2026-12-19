@@ -4,6 +4,7 @@
 #include <commctrl.h>
 #include "../../../../../SilkroadOnline/OldCapeOptions.h"
 #include "ConfigStore.h"
+#include "LevelDistribution.h"
 #include "resource.h"
 
 using namespace ConfigStore;
@@ -74,14 +75,17 @@ class CSR_Config : public ISMPlugin
     }
     void LevelState()
     {
+        const bool sync=saved.revision>0 &&
+            !LevelDistribution::Matches(LevelDistribution::ClientDir(directory),saved);
         EnableWindow(GetDlgItem(window,IDC_LIMIT_SAVE),loaded && Dirty() && draft.Valid());
         EnableWindow(GetDlgItem(window,IDC_LIMIT_PUBLISH),loaded && !Dirty() && saved.revision>0 && saved.revision>=active.revision &&
-            saved.Digest()!=active.Digest());
+            (saved.Digest()!=active.Digest() || sync));
         char status[512];
         sprintf_s(status,sizeof(status),"SQL v%d -> draft   |   Published v%d   |   EU at cap %d   |   %s%s",
             saved.revision,active.revision,draft.EuropeanLimit(draft.value[LevelLimits::Player]),
             !draft.Valid()?"Check skill <= mastery <= player, pet, academy and teleport ranges.":
-            Dirty()?"Preview with Save all.":saved.revision && saved.Digest()!=active.Digest()?"Offline publish required.":"Restart both servers after publishing.",
+            Dirty()?"Preview with Save all.":saved.revision && saved.Digest()!=active.Digest()?"Offline publish required.":
+            sync?"Client_Bin out of sync. Publish to repair.":"Restart both servers after publishing.",
             draft.value[LevelLimits::Association]>draft.value[LevelLimits::Player]?" Association unreachable.":"");
         Text(IDC_STATUS,status);
     }
@@ -279,7 +283,7 @@ class CSR_Config : public ISMPlugin
         sprintf_s(prompt+used,sizeof(prompt)-used,
             "\nAbove limits: characters %d, mastery rows %d, COS (all) %d, skill references %d, jobs %d, guilds %d.\n"
             "No character data will be changed.\n%s",counts[0],counts[1],counts[2],counts[3],counts[4],counts[5],
-            publish?"Stop both servers first. Distribute Server_Bin\\LevelLimits.dat with the matching client before restart.":"Save to SQL history only?");
+            publish?"Stop both servers first. Publish LevelLimits.dat to Server_Bin and Client_Bin?":"Save to SQL history only?");
         if(MessageBoxA(window,prompt,"Level & Mastery Limits",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES) return;
         if(!loaded || !levels || !LevelAllowed() || proposal.revision!=draft.revision ||
            memcmp(proposal.value,draft.value,sizeof(draft.value))!=0) return;
@@ -304,13 +308,17 @@ class CSR_Config : public ISMPlugin
             Text(IDC_STATUS,"Profile or preview changed. Query again.");
             return;
         }
-        if(publish && !LevelLimits::Publish(directory,proposal))
+        if(publish)
         {
-            Text(IDC_STATUS,"LevelLimits.dat write or verification failed. Check Server_Bin.");
-            return;
+            const char* error=LevelDistribution::Publish(directory,proposal);
+            if(error)
+            {
+                Text(IDC_STATUS,error);
+                return;
+            }
         }
         if(Query() && publish)
-            Text(IDC_STATUS,"Published. Distribute LevelLimits.dat with the client, then restart ShardManager and GameServer.");
+            Text(IDC_STATUS,"Server_Bin and Client_Bin verified. Restart both servers and any open client.");
     }
     bool Allowed() const
     {
