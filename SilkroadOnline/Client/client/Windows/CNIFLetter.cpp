@@ -1,4 +1,5 @@
 #include "CNIFLetter.h"
+#include "CIFCommunity.h"
 #include "CNIFLetterSlot.h"
 #include "CNIFMultiLetter.h"
 #include "CNIFButton.h"
@@ -250,6 +251,7 @@ void CNIFLetter::OpenSelectedLetter()
     {
         const LWString strSender(m_pSelectedSlot->m_pLetter->strSender);   // 0x5BEE90 (inline)
         const LWString strText(m_pSelectedSlot->m_pLetter->strText);
+        CIFCommunity::BeginNativeLetterRead();
         g_InterfaceNetSender.SendLetterRead(m_pSelectedSlot->m_byRowNumber);
         static_cast<CNIFWnd*>(m_pDetail->FindChildById(CONTROL_DETAIL_TITLE))->SetText(Text(L"UIIT_STT_LETTER_READ"));
         static_cast<CNIFWnd*>(m_pDetail->FindChildById(CONTROL_NAME_LABEL))->SetText(Text(L"UIIT_STT_LETTER_SENDER"));
@@ -299,6 +301,11 @@ void CNIFLetter::OnDeleteClicked()
     {
         pBox->SetParam("type", MSGBOX_KIND_DELETE_LETTER);
         pBox->SetParam("letter_index", byIndex);
+        if(CIFCommunity::ShowingClassicPage(5))
+        {
+            pBox->SetParam("ClassicLetter",1);
+            CIFCommunity::TrackClassicDelete(pBox->GetWindowId(),byIndex);
+        }
         pBox->AddToTopLevelList();
     }
 }
@@ -320,9 +327,12 @@ void CNIFLetter::SelectLetterSlot(CNIFLetterSlot* pSlot)
 int CNIFLetter::OnDeleteBoxResult(DWORD wParam, int nResult)
 {
     CIFMessageBox* pBox = static_cast<CIFMessageBox*>(g_pCGInterface->GetSimpleMsgBox(wParam));
+    if(!pBox)return 1;
     if ( pBox->GetParam("type") == MSGBOX_KIND_DELETE_LETTER && nResult == 1 )
     {
-        g_InterfaceNetSender.SendLetterDelete((BYTE)pBox->GetParam("letter_index"));
+        const BYTE index=(BYTE)pBox->GetParam("letter_index");
+        if(pBox->GetParam("ClassicLetter")!=1 || CIFCommunity::ConfirmClassicDelete(pBox->GetWindowId(),index))
+            g_InterfaceNetSender.SendLetterDelete(index);
         SelectLetterSlot(NULL);
     }
     g_pCGInterface->CloseSimpleMsgBox(wParam);
@@ -542,6 +552,12 @@ int CNIFLetter::OnBindControls(const int* /*pInfo*/, const void* /*pArgument*/)
 }
 
 // 0x5C4B90
+bool CNIFLetter::CanSendClassic() const
+{
+    CNIFButton* button=m_pDetail?static_cast<CNIFButton*>(m_pDetail->FindChildById(CONTROL_SEND)):NULL;
+    return button && button->IsEnabled();
+}
+
 void CNIFLetter::OnSendClicked()
 {
     LWString strName(m_pName->GetText());

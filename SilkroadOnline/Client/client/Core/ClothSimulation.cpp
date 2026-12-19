@@ -1,4 +1,10 @@
 #include "ClothSimulation.h"
+#include "VertexPath.h"
+#include "ClothSkin.h"
+#include "CrowdRender.h"
+#include "CGlobalObj.h"
+#include "CObjRendererVS.h"
+#include <new>
 #include "CRTMeshDynamic.h"   // the particle state (m_dynVertices) and the primitive's cloth data
 #include "CPrimMesh.h"
 #include "CRTGeometry.h"      // the material batches and their meshes
@@ -148,6 +154,7 @@ void UpdateAllClothInObject(int nSteps, CCompoundObj* pObject, LMap<DWORD, CRTGe
              ++itBatch)
         {
             SCRTGeometryBatchElem* pBatch = *itBatch;
+            ClothSkin::Restore(pBatch);
             BYTE* pVertices = reinterpret_cast<BYTE*>(pBatch->vertexBuffer);
             const int nMeshes = (int)pBatch->meshes.size();
             for (int i = 0; i < nMeshes; ++i)
@@ -191,16 +198,16 @@ static const D3DXMATRIX* GetBoneBlendMatrix(CRTBranch* pBranch, BYTE byBone)
         return NULL;
     if (pBone->m_flags & 2)
         return pBone->m_pWorldMatrix;
-    return &pBone->m_pPose[2];
+    return pBone->m_pPose ? &pBone->m_pPose[2] : NULL;
 }
 
-// 0xC52270
-void BlendBoneVertexPositions(CRTMeshDynamic* pMesh, MeshBlock* pBlock, MeshBlockVertex* pVertices,
-                              CRTBranch* pBranch, BOOL bPinnedOnly)
+static void BlendClothPose(CRTMeshDynamic* pMesh, MeshBlock* pBlock, MeshBlockVertex* pVertices,
+                           CRTBranch* pBranch, BOOL bPinnedOnly, const D3DXMATRIX* const* saved)
 {
     const CPrimMesh* pPrim = pMesh->m_primitive;
-    // m_field08: the block's first vertex in the batch's vertex stream.
-    MeshBlockVertex* pVertex = pVertices + pBlock->m_field08;
+    unsigned blended = 0;
+    // The primitive may be shared between batches with different offsets.
+    MeshBlockVertex* pVertex = pVertices + pMesh->m_field0C;
     LVector<CPrimMesh::Elem44>::Type::const_iterator itSource = pPrim->m_vec44.begin();
     LVector<MeshBlockSkin>::Type::const_iterator itSkin = pBlock->m_skin.begin();
     LVector<CPrimMesh::Elem24>::Type::iterator itParticle = pMesh->m_dynVertices.begin();
@@ -219,7 +226,7 @@ void BlendBoneVertexPositions(CRTMeshDynamic* pMesh, MeshBlock* pBlock, MeshBloc
         D3DXVECTOR4 transformed;
 
         // The first influence: weight0. The normal goes through the same transform minus the translation.
-        const D3DXMATRIX* pMatrix = GetBoneBlendMatrix(pBranch, byBone0);
+        const D3DXMATRIX* pMatrix = saved ? saved[byBone0] : GetBoneBlendMatrix(pBranch, byBone0);
         if (!pMatrix)
             continue;
         const float fWeight0 = itSkin->weight0;
@@ -231,9 +238,9 @@ void BlendBoneVertexPositions(CRTMeshDynamic* pMesh, MeshBlock* pBlock, MeshBloc
 
         // The second influence (when present): 1 - weight0.
         const BYTE byBone1 = (BYTE)itSkin->bone[1];
-        if (byBone1 != 0xFF && GetBoneBlendMatrix(pBranch, byBone1))
+        pMatrix = byBone1 == 0xFF ? NULL : (saved ? saved[byBone1] : GetBoneBlendMatrix(pBranch, byBone1));
+        if (pMatrix)
         {
-            pMatrix = GetBoneBlendMatrix(pBranch, byBone1);
             const float fWeight1 = 1.0f - itSkin->weight0;
             D3DXVec3Transform(&transformed, &srcPos, pMatrix);
             pos.x += transformed.x * fWeight1;
@@ -254,8 +261,19 @@ void BlendBoneVertexPositions(CRTMeshDynamic* pMesh, MeshBlock* pBlock, MeshBloc
         itParticle->pos[0] = pos.x;
         itParticle->pos[1] = pos.y;
         itParticle->pos[2] = pos.z;
+        ++blended;
     }
+    VertexPath::Current().totals.cloth += blended;
 }
+
+// 0xC52270
+void BlendBoneVertexPositions(CRTMeshDynamic* pMesh, MeshBlock* pBlock, MeshBlockVertex* pVertices,
+                              CRTBranch* pBranch, BOOL bPinnedOnly)
+{
+    BlendClothPose(pMesh,pBlock,pVertices,pBranch,bPinnedOnly,NULL);
+}
+
+#include "ClothSkin.inl"
 
 // 0xC526E0
 void UpdateMeshBlendedVertices(CCompoundObj* pObject, BOOL bPinnedOnly)
@@ -279,7 +297,10 @@ void UpdateMeshBlendedVertices(CCompoundObj* pObject, BOOL bPinnedOnly)
              ++itBatch)
         {
             SCRTGeometryBatchElem* pBatch = *itBatch;
-            // The batch's CPU vertices are the 32-byte render vertex layout.
+            if (!bPinnedOnly && ClothSkin::Prepare(pBatch,pBranch))
+                continue;
+            ClothSkin::Restore(pBatch);
+            if (!pBranch) continue;
             MeshBlockVertex* pVertices = reinterpret_cast<MeshBlockVertex*>(pBatch->vertexBuffer);
             const int nMeshes = (int)pBatch->meshes.size();
             for (int i = 0; i < nMeshes; ++i)

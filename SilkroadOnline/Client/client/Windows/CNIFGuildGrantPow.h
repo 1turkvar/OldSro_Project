@@ -86,6 +86,7 @@ private:
 public:   // CNIFGuildWnd
     // 0x5AC8D0: fill the rows from the member ids at the scroll position.
     void RefreshRows();
+    void ApplyClassic(){SendChangedRights();}
 private:
     // 0x5ACE60: request 0x7104 with BYTE count, then (DWORD member id, DWORD rights) for every member
     // whose edited rights differ from its stored ones; nothing when none changed.

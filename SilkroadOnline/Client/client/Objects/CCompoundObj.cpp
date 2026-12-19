@@ -1,4 +1,5 @@
 #include "CCompoundObj.h"
+#include "CrowdRender.h"
 #include "CGlobalObj.h"   // g_GlobalObj (0x01112FB0): the render context
 #include "CRStateMgr.h"   // g_RStateMgr (0x01112428): the texture-stage cache of the render passes
 #include "BSLib/BSDebug.h"   // BSAssertDialog (0x49E490)
@@ -716,9 +717,9 @@ void CCompoundObj::ApplyLightingTextureState(const DWORD* pModifierFlags)
                                m_moveCopy.z * g_RStateMgr.m_light0Ambient.b, 1.0f);
     const D3DXVECTOR4 vPointLight(g_RStateMgr.m_light1Diffuse.r * m_moveCurrent.x, m_moveCurrent.y * g_RStateMgr.m_light1Diffuse.g,
                                   m_moveCurrent.z * g_RStateMgr.m_light1Diffuse.b, 1.0f);
-    g_RStateMgr.m_pDevice->SetVertexShaderConstantF(11, vDiffuse, 1);     // CObjRendererVS::VSC_MATERIAL_COLOR2
-    g_RStateMgr.m_pDevice->SetVertexShaderConstantF(10, vAmbient, 1);     // VSC_MATERIAL_COLOR
-    g_RStateMgr.m_pDevice->SetVertexShaderConstantF(14, vPointLight, 1);
+    g_RStateMgr.SetVertexShaderConstantF(11, vDiffuse, 1);     // CObjRendererVS::VSC_MATERIAL_COLOR2
+    g_RStateMgr.SetVertexShaderConstantF(10, vAmbient, 1);     // VSC_MATERIAL_COLOR
+    g_RStateMgr.SetVertexShaderConstantF(14, vPointLight, 1);
     if (*pModifierFlags & MODFLAG_TEXTURE_ON_STAGE1)
     {
         // The stage-1 colour operation is saved from the cache (from the device while it is unknown).
@@ -1607,7 +1608,8 @@ double CCompoundObj::Update(int dt, int active, float emissionScale)
             m_pModDriver->RefreshActiveMods((DWORD)remaining);
         if (g_GlobalObj.IsDynamicBatchEnabled())
         {
-            BOOL belowThreshold = (m_lodIndex < g_GlobalObj.GetBlendLodThreshold());
+            BOOL belowThreshold = (m_lodIndex < g_GlobalObj.GetBlendLodThreshold()) &&
+                                  CrowdRender::AllowClothPhysics(m_lodIndex, g_GlobalObj.m_bManyCharacters != 0);
             if (m_resourceFlags0 == 1 && m_pSkeleton)
                 UpdateMeshBlendedVertices(this, belowThreshold);
             if (belowThreshold && (m_resourceFlags1 || m_resourceFlags0))

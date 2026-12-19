@@ -394,6 +394,8 @@ void CGWeatherManager::Update()
     }
 }
 
+#include "WeatherParticles.inl"
+
 // 0xA43530 (slot 10)
 void CGWeatherManager::Render()
 {
@@ -438,17 +440,14 @@ void CGWeatherManager::Render()
     g_RStateMgr.SetTextureStageState(0, D3DTSS_ALPHAARG2, D3DTA_TFACTOR);
 
     // The rain drops.
-    for (CClassLink<CWRain>* pLink = CClassLink<CWRain>::IterFirst(); pLink; pLink = CClassLink<CWRain>::IterNext())
-        ListOwner(pLink, FIELD_OFFSET(CWRain, m_rainLink))->Render();
+    DrawWeatherList<CWRain, CWeather::kTileCount>(FIELD_OFFSET(CWRain, m_rainLink));
 
     // The waves on the water, then their splashes, faded by the texture factor.
     g_RStateMgr.SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_MODULATE);
     g_RStateMgr.SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
     g_RStateMgr.SetTextureStageState(0, D3DTSS_ALPHAARG2, D3DTA_TFACTOR);
     g_RStateMgr.SetTexture(0, g_World.GetRainTexture(1));
-    for (CClassLink<CWRainWave>* pLink = CClassLink<CWRainWave>::IterFirst(); pLink;
-         pLink = CClassLink<CWRainWave>::IterNext())
-        ListOwner(pLink, FIELD_OFFSET(CWRainWave, m_waveLink))->Render();
+    DrawWeatherList<CWRainWave, 1>(FIELD_OFFSET(CWRainWave, m_waveLink));
     g_RStateMgr.SetTexture(0, g_World.GetRainTexture(1));
     for (CClassLink<CWRainWaveSplash>* pLink = CClassLink<CWRainWaveSplash>::IterFirst(); pLink;
          pLink = CClassLink<CWRainWaveSplash>::IterNext())

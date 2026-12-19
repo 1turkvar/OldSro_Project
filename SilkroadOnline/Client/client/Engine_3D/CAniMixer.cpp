@@ -1,5 +1,8 @@
+#include "CpuGroups.h"
 #include "CAniMixer.h"
 #include "CrowdRender.h"
+#include "SharedTrack.h"
+#include "VertexPath.h"
 #include <intrin.h>                    // __debugbreak
 #include <new>                         // placement new (CMemPool::New)
 #include "BSLib/BSDebug.h"             // BSAssertDialog (0x49E490)
@@ -16,6 +19,275 @@
 #include "PrimAniGroup.h"
 #include "SAnimSampleCursor.h"
 #include "STransform7.h"
+
+#include "CyclePose.h"
+#include "CRTBone.h"
+#include "CPrimNode.h"
+
+namespace CyclePose
+{
+    // Remember the span actually applied, not the advancing clock on skipped frames.
+    // Mixer layout stays unchanged. Identity tokens are never dereferenced.
+    struct Span
+    {
+        CAniMixer* owner;
+        CRTAnimation* clip;
+        CPrimAnimation* source;
+        SAnimSampleCursor key;
+    };
+    static Span spans[4096];
+    static Span& Slot(CAniMixer* mixer)
+    {
+        return spans[(((DWORD_PTR)mixer >> 3)*2654435761u)>>20];
+    }
+    static void Forget(CAniMixer* mixer)
+    {
+        if (!SharedTrack::IsGameThread()) return;
+        Span& s=Slot(mixer);
+        if (s.owner==mixer) s.owner=NULL;
+    }
+
+    struct Pair { D3DXMATRIX model[2]; };
+    struct Entry
+    {
+        bool valid;
+        unsigned step;
+        STransform7 from, to;
+        Pair parent, value;
+    };
+    // Share sampled chains across instances. Cache identity includes both parent
+    // matrices and authored key values, so pooled resources cannot alias a hit.
+    static Entry cache[2048];
+    // Whole-pose clip bank: skips hierarchy traversal, track binding scans,
+    // quaternion slerp, matrix multiplies, and bone packing on matching clip+step+skeleton.
+    struct ClipPoseEntry
+    {
+        bool valid, motion;
+        CPrimAnimation* source;
+        DWORD key0, key1;
+        unsigned step, length, bindingsCount;
+        STransform7 rootFrom, rootTo;
+        unsigned short indices[75];
+        const CPrimNode* prims[75];
+        float first[75 * 12];
+        float last[75 * 12];
+    };
+    enum { CLIP_CACHE_SIZE = 256 };
+    static ClipPoseEntry clipCache[CLIP_CACHE_SIZE];
+
+    static unsigned ClipPoseHash(const CPrimAnimation* source, DWORD key0, DWORD key1, unsigned step,
+                                 const unsigned short* indices, unsigned length)
+    {
+        unsigned h = ((unsigned)(DWORD_PTR)source >> 3) ^ (key0 * 2654435761u) ^ (key1 * 2246822519u) ^ (step * 3266489917u) ^ length;
+        for (unsigned i = 0; i < length; ++i)
+            h = (h * 16777619u) ^ indices[i];
+        return h & (CLIP_CACHE_SIZE - 1);
+    }
+
+    static bool ClipPoseRootKeys(const CRTAnimation* clip, const CRTSocket* rootNode, const SAnimSampleCursor& k,
+                                 STransform7& outFrom, STransform7& outTo)
+    {
+        if (!clip || !rootNode || !clip->m_resource) return false;
+        const CRTAnimationSocketBindings& tracks = clip->m_socketBindings;
+        for (CRTAnimationSocketBindings::const_iterator it = tracks.begin(); it != tracks.end(); ++it)
+        {
+            if (it->socket == rootNode)
+            {
+                if (it->trackIndex >= clip->m_resource->m_animation.m_tracks.size()) return false;
+                const AnimationTrack& track = clip->m_resource->m_animation.m_tracks[it->trackIndex];
+                if (k.nKey0 >= track.vecKeys.size() || k.nKey1 >= track.vecKeys.size()) return false;
+                outFrom = track.vecKeys[k.nKey0];
+                outTo = track.vecKeys[k.nKey1];
+                return true;
+            }
+        }
+        return false;
+    }
+    struct Builder
+    {
+        Span* span;
+        CRTAnimation* clip;
+        unsigned step, used;
+        CRTSocket* done[128];
+        Pair values[128];
+        Pair root;
+
+        const Pair* Build(CRTSocket* node, unsigned depth)
+        {
+            if (!node) return &root;
+            if (depth>=64 || node->m_kind!=1 || (node->m_flags&2) ||
+                static_cast<CRTBone*>(node)->m_attachMode!=0) return NULL;
+            for (unsigned i=0;i<used;++i) if (done[i]==node) return &values[i];
+            CRTAnimationSocketBindings& tracks=clip->m_socketBindings;
+            CRTAnimationSocketBindings::iterator it=tracks.begin();
+            while (it!=tracks.end() && it->socket!=node) ++it;
+            if (it==tracks.end() || it->trackIndex>=clip->m_resource->m_animation.m_tracks.size()) return NULL;
+            const AnimationTrack& track=clip->m_resource->m_animation.m_tracks[it->trackIndex];
+            const SAnimSampleCursor& k=span->key;
+            if (k.nKey0>=track.vecKeys.size() || k.nKey1>=track.vecKeys.size()) return NULL;
+            const Pair* parent=Build(node->m_pParent,depth+1);
+            if (!parent || used>=128) return NULL;
+            const STransform7& a=track.vecKeys[k.nKey0];
+            const STransform7& b=track.vecKeys[k.nKey1];
+            Entry& e=cache[((((DWORD_PTR)&a>>2)+step)*2654435761u)>>21];
+            if (e.valid && e.step==step && !memcmp(&a,&e.from,sizeof(a)) &&
+                !memcmp(&b,&e.to,sizeof(b)) && !memcmp(parent,&e.parent,sizeof(Pair)))
+            {
+                if (PerformancePanel::MeasuringModel())
+                    ++PerformancePanel::cpuGroups.ticks[PerformancePanel::CycleCache];
+            }
+            else
+            {
+                e.step=step; e.from=a; e.to=b; e.parent=*parent;
+                for (unsigned j=0;j<2;++j)
+                {
+                    STransform7 t=a;
+                    t.Interpolate((step+j)/16.0f,b);
+                    D3DXMATRIX local;
+                    D3DXMatrixRotationQuaternion(&local,(const D3DXQUATERNION*)t.quat);
+                    local._41=t.trans[0]; local._42=t.trans[1]; local._43=t.trans[2];
+                    D3DXMatrixMultiply(&e.value.model[j],&local,&parent->model[j]);
+                }
+                e.valid=true;
+            }
+            done[used]=node;
+            values[used]=e.value;
+            return &values[used++];
+        }
+    };
+
+    int Sample(CCompoundObj* owner, CRTSocket* const* sockets, unsigned count,
+               const unsigned short* indices, unsigned length, const float* reference,
+               float* first, float* last, float& time)
+    {
+        if (!SharedTrack::IsGameThread()) return 0;
+        CAniMixer* mixer=owner ? owner->m_pMixer : NULL;
+        if (!mixer || !length || length>75 || !sockets || !indices || !reference || !first || !last ||
+            owner->m_lodIndex<2 || !mixer->m_nFrameSkipLimit || mixer->m_pOwner!=owner ||
+            !owner->m_rotations.empty() || owner->HasAnyTrailSource() ||
+            !mixer->m_aniTypeLists[CAniMixer::ANITYPE_ONESHOT].empty()) return 0;
+        Span& s=Slot(mixer);
+        CAniMixer::AnimationList& list=mixer->m_aniTypeLists[CAniMixer::ANITYPE_CYCLIC];
+        if (s.owner!=mixer || list.size()!=1 || list.front()!=s.clip ||
+            list.front()->m_resource!=s.source || list.front()->m_blendWeight!=1.0f) return 0;
+        Builder builder;
+        builder.span=&s; builder.clip=list.front(); builder.used=0;
+        D3DXMatrixIdentity(&builder.root.model[0]);
+        builder.root.model[1]=builder.root.model[0];
+        float sample=s.key.fBlend*16.0f;
+        if (!(sample>0 && sample<16)) return 0;
+        builder.step=(unsigned)sample;
+        // ambient.w stores 8 index bits plus half the weight. Check the
+        // residual at the exact weight that survives even the largest row ID.
+        time=(unsigned)((sample-builder.step)*32768.0f+0.5f)/32768.0f;
+        if (time==0 || time==1) return 0;
+        memcpy(first,reference,48); memcpy(last,reference,48);
+        const bool verify=PerformancePanel::CycleVerify();
+        const DWORD bindingsCount=(DWORD)builder.clip->m_socketBindings.size();
+        const unsigned clipSlot=ClipPoseHash(s.source,s.key.nKey0,s.key.nKey1,builder.step,indices,length);
+        ClipPoseEntry& ce=clipCache[clipSlot];
+        bool primsValid=true;
+        STransform7 rootFrom, rootTo;
+        bool haveRoot=false;
+        if (ce.valid && ce.source==s.source && ce.key0==s.key.nKey0 && ce.key1==s.key.nKey1 &&
+            ce.step==builder.step && ce.length==length && ce.bindingsCount==bindingsCount &&
+            !memcmp(ce.indices,indices,length*sizeof(unsigned short)))
+        {
+            for (unsigned i=0;i<length;++i)
+            {
+                if (indices[i]>=count) { primsValid=false; break; }
+                CRTSocket* node=sockets[indices[i]];
+                if (!node || !node->m_pPrimitive || !node->m_pPrimitive->m_pPose || node->m_pPrimitive!=ce.prims[i])
+                { primsValid=false; break; }
+            }
+            if (primsValid && indices[0]<count &&
+                ClipPoseRootKeys(builder.clip,sockets[indices[0]],s.key,rootFrom,rootTo) &&
+                !memcmp(&rootFrom,&ce.rootFrom,sizeof(rootFrom)) &&
+                !memcmp(&rootTo,&ce.rootTo,sizeof(rootTo)))
+            {
+                haveRoot=true;
+                const unsigned floats=length*12;
+                memcpy(first+12,ce.first,floats*sizeof(float));
+                memcpy(last+12,ce.last,floats*sizeof(float));
+                if (verify)
+                {
+                    for (unsigned k=12;k<12+floats;++k)
+                    {
+                        float diff=last[k]-first[k];
+                        float error=first[k]+time*diff-reference[k];
+                        float limit=(k%4==3) ? 0.005f : 0.00005f;
+                        if (!(error>=-limit && error<=limit)) return -1;
+                    }
+                }
+                if (PerformancePanel::MeasuringModel())
+                {
+                    ++PerformancePanel::cpuGroups.ticks[PerformancePanel::CycleClipHits];
+                    if (ce.motion && !verify)
+                        ++PerformancePanel::cpuGroups.ticks[PerformancePanel::CycleSkipped];
+                }
+                return ce.motion ? 1 : 0;
+            }
+        }
+        bool motion=false;
+        const CPrimNode* builtPrims[75];
+        for (unsigned i=0;i<length;++i)
+        {
+            if (indices[i]>=count) return 0;
+            CRTSocket* node=sockets[indices[i]];
+            if (!node || !node->m_pPrimitive || !node->m_pPrimitive->m_pPose) return 0;
+            builtPrims[i]=node->m_pPrimitive;
+            const Pair* pair=builder.Build(node,0);
+            if (!pair) return 0;
+            unsigned offset=(i+1)*12;
+            for (unsigned j=0;j<2;++j)
+            {
+                D3DXMATRIX skin;
+                D3DXMatrixMultiply(&skin,&node->m_pPrimitive->m_pPose[2],&pair->model[j]);
+                CrowdRender::PackBone((j ? last : first)+offset,skin);
+            }
+            if (verify)
+            {
+                for (unsigned k=offset;k<offset+12;++k)
+                {
+                    float diff=last[k]-first[k];
+                    float error=first[k]+time*diff-reference[k];
+                    float limit=(k%4==3) ? 0.005f : 0.00005f;
+                    if (!(error>=-limit && error<=limit)) return -1;
+                    if (diff!=0) motion=true;
+                }
+            }
+            else if (!motion)
+            {
+                for (unsigned k=offset;k<offset+12;++k)
+                {
+                    if (last[k]!=first[k]) { motion=true; break; }
+                }
+            }
+        }
+        if (haveRoot || (indices[0]<count && ClipPoseRootKeys(builder.clip,sockets[indices[0]],s.key,rootFrom,rootTo)))
+        {
+            const unsigned floats=length*12;
+            ce.valid=false;
+            ce.source=s.source;
+            ce.key0=s.key.nKey0;
+            ce.key1=s.key.nKey1;
+            ce.step=builder.step;
+            ce.length=length;
+            ce.bindingsCount=bindingsCount;
+            ce.rootFrom=rootFrom;
+            ce.rootTo=rootTo;
+            ce.motion=motion;
+            memcpy(ce.indices,indices,length*sizeof(unsigned short));
+            memcpy(ce.prims,builtPrims,length*sizeof(const CPrimNode*));
+            memcpy(ce.first,first+12,floats*sizeof(float));
+            memcpy(ce.last,last+12,floats*sizeof(float));
+            ce.valid=true;
+        }
+        if (motion && !verify && PerformancePanel::MeasuringModel())
+            ++PerformancePanel::cpuGroups.ticks[PerformancePanel::CycleSkipped];
+        return motion ? 1 : 0;
+    }
+}
 
 // The mixer pool (0xD79D80) and the two runtime-animation pools (0xD7A700 / 0xD7A750; destroyed at exit
 // by 0xD7E940 / 0xD7EA80 / 0xD7EA90).
@@ -43,22 +315,92 @@ namespace
         return g_poolRTAniOneShot.New();       // 0xC53160
     }
 
+    struct DeferredStop { SRTAnimationApplySink* sink; CRTAnimation* anim; };
+    enum { MAX_DEFERRED_STOPS = 256 };
+    static CRITICAL_SECTION s_stopLock;
+    static LONG s_stopInit = 0;
+    static DeferredStop s_stopQueue[MAX_DEFERRED_STOPS];
+    static unsigned s_stopCount = 0;
+
     void ReportStopped(SRTAnimationApplySink* pSink, CRTAnimation* pAnimation)
     {
-        if (pSink)
+        if (!pSink)
+            return;
+        if (SharedTrack::IsGameThread())
+        {
             pSink->vptr->Apply(pSink, ANIMATION_EVENT_STOPPED, pAnimation, NULL);
+            return;
+        }
+        // Defer event callbacks from worker threads until drained on the game thread.
+        if (InterlockedCompareExchange(&s_stopInit, 1, 0) == 0)
+        {
+            InitializeCriticalSection(&s_stopLock);
+            InterlockedExchange(&s_stopInit, 2);
+        }
+        while (s_stopInit != 2) Sleep(0);
+        EnterCriticalSection(&s_stopLock);
+        if (s_stopCount < MAX_DEFERRED_STOPS)
+        {
+            s_stopQueue[s_stopCount].sink = pSink;
+            s_stopQueue[s_stopCount].anim = pAnimation;
+            ++s_stopCount;
+        }
+        LeaveCriticalSection(&s_stopLock);
+    }
+
+    void DrainDeferredStops()
+    {
+        if (s_stopInit != 2 || !SharedTrack::IsGameThread())
+            return;
+        DeferredStop local[MAX_DEFERRED_STOPS];
+        unsigned n = 0;
+        EnterCriticalSection(&s_stopLock);
+        if (s_stopCount)
+        {
+            n = s_stopCount;
+            memcpy(local, s_stopQueue, n * sizeof(DeferredStop));
+            s_stopCount = 0;
+        }
+        LeaveCriticalSection(&s_stopLock);
+        for (unsigned i = 0; i < n; ++i)
+        {
+            if (local[i].sink)
+                local[i].sink->vptr->Apply(local[i].sink, ANIMATION_EVENT_STOPPED, local[i].anim, NULL);
+        }
     }
 
     // Blend the keyframe at cursor of every bound track of pAnimation into its socket.
     void BlendAnimationSockets(CRTAnimation* pAnimation, const SAnimSampleCursor& cursor, STransform7* pKey,
                                int bOnlyDirty)
     {
+        CPrimAnimation* resource = pAnimation->m_resource;
+        SharedTrack::Sample* samples = g_GlobalObj.m_bManyCharacters && !bOnlyDirty &&
+            cursor.nKey0 != cursor.nKey1 ? SharedTrack::Group(resource,cursor.dwTime) : NULL;
         CRTAnimationSocketBindings& bindings = pAnimation->m_socketBindings;
         for (CRTAnimationSocketBindings::iterator it = bindings.begin(); it != bindings.end(); ++it)
         {
             if (bOnlyDirty && !(it->socket->m_flags & 1))
                 continue;
-            pAnimation->m_resource->SampleTrackKeyframe(cursor, it->trackIndex, pKey);
+            const DWORD index = it->trackIndex;
+            if (index >= resource->m_animation.m_tracks.size()) continue;
+            const AnimationTrack& track = resource->m_animation.m_tracks[index];
+            if (cursor.nKey0 >= track.vecKeys.size() || cursor.nKey1 >= track.vecKeys.size()) continue;
+            if (samples && index < 96)
+            {
+                SharedTrack::Sample& sample = samples[index];
+                const STransform7& first = track.vecKeys[cursor.nKey0];
+                const STransform7& last = track.vecKeys[cursor.nKey1];
+                if (sample.Read(first,last,cursor.fBlend,*pKey))
+                    ++VertexPath::Current().totals.keyHit;
+                else
+                {
+                    resource->SampleTrackKeyframe(cursor,index,pKey);
+                    sample.Store(first,last,cursor.fBlend,*pKey);
+                    ++VertexPath::Current().totals.keyMiss;
+                }
+            }
+            else
+                resource->SampleTrackKeyframe(cursor,index,pKey);
             it->socket->BlendTransform(pAnimation->m_blendWeight, pKey);   // slot 2
         }
     }
@@ -208,6 +550,8 @@ void CAniMixer::UpdateAnimationLayers(int /*nArg1*/, int /*nArg2*/)
 // 0xC53E80
 float CAniMixer::Update(DWORD dwElapsed)
 {
+    DrainDeferredStops();
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupAnim);
     float fMovement = 0.0f;
     float fSample = 0.0f;
 
@@ -297,6 +641,7 @@ float CAniMixer::Update(DWORD dwElapsed)
 // 0xC54200
 void CAniMixer::ApplyAnimations(DWORD dwElapsed, int bOnlyDirty)
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupAnim);
     if (g_GlobalObj.m_bManyCharacters && m_nFrameSkipLimit && !bOnlyDirty &&
         m_aniTypeLists[ANITYPE_ONESHOT].empty() && !m_aniTypeLists[ANITYPE_CYCLIC].empty() &&
         m_pOwner->m_rotations.empty() && !m_pOwner->HasAnyTrailSource())
@@ -307,6 +652,7 @@ void CAniMixer::ApplyAnimations(DWORD dwElapsed, int bOnlyDirty)
     else
         m_nFrameSkip = 0;
 
+    CyclePose::Forget(this);
     CRTSkeleton* pSkeleton = m_pOwner->m_pSkeleton;
     pSkeleton->ResetBlends(bOnlyDirty);   // 0xC4C3F0
 
@@ -325,7 +671,9 @@ void CAniMixer::ApplyAnimations(DWORD dwElapsed, int bOnlyDirty)
         CRTAnimation* pAnimation = *it;
         pLastOneShot = pAnimation;
         const DWORD dwFrame = pAnimation->GetStatus();   // slot 3
-        cursor.dwTime = dwFrame % pAnimation->m_resource->GetDuration();
+        const DWORD duration = pAnimation->m_resource->GetDuration();
+        if (!duration) continue;
+        cursor.dwTime = dwFrame % duration;
         if (pAnimation->m_resource->FindKeyframeSpan(cursor))
             BlendAnimationSockets(pAnimation, cursor, &key, bOnlyDirty);
     }
@@ -347,8 +695,24 @@ void CAniMixer::ApplyAnimations(DWORD dwElapsed, int bOnlyDirty)
                                        * (double)m_dwCycleTime);
         else
             dwFrame = 0;
-        cursor.dwTime = dwFrame % pAnimation->m_resource->GetDuration();
-        pAnimation->m_resource->FindKeyframeSpan(cursor);   // the span is used even when none is found
+        const DWORD duration = pAnimation->m_resource->GetDuration();
+        if (!duration) continue;
+        cursor.dwTime = dwFrame % duration;
+        if (!pAnimation->m_resource->FindKeyframeSpan(cursor))
+        {
+            // After the final authored key hold that key, never a previous layer's cursor.
+            const CPrimAnimation::KeyTimeIndexMap& times = pAnimation->m_resource->m_keyTimeIndex;
+            if (times.empty()) continue;
+            cursor.nKey0 = cursor.nKey1 = times.rbegin()->second;
+            cursor.fBlend = 0;
+        }
+        if (SharedTrack::IsGameThread() && PerformancePanel::CycleEnabled() && !bOnlyDirty && oneShots.empty() && cyclics.size()==1 &&
+            m_nFrameSkipLimit && cursor.nKey0!=cursor.nKey1 && pAnimation->m_blendWeight==1.0f &&
+            m_pOwner->m_rotations.empty() && !m_pOwner->HasAnyTrailSource())
+        {
+            CyclePose::Span& span=CyclePose::Slot(this);
+            span.owner=this; span.clip=pAnimation; span.source=pAnimation->m_resource; span.key=cursor;
+        }
         BlendAnimationSockets(pAnimation, cursor, &key, bOnlyDirty);
     }
     if (pLastCyclic)
@@ -362,6 +726,7 @@ void CAniMixer::ApplyAnimations(DWORD dwElapsed, int bOnlyDirty)
 // 0xC54630
 void CAniMixer::Clear()
 {
+    CyclePose::Forget(this);
     for (AnimationList::iterator it = m_animations.begin(); it != m_animations.end(); ++it)
         ReleaseAnimation(*it);
     m_animations.clear();

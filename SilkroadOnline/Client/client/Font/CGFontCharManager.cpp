@@ -1,3 +1,4 @@
+#include "CpuGroups.h"
 #include "CGFontCharManager.h"
 #include "GFXFileManager/FileManager.h"  // IFileManager (the media pack reader)
 #include "CGame.h"                // g_Game: the media pack (m_pMediaFM) and the client settings
@@ -89,6 +90,7 @@ void CGFontCharManager::FreeGlyphEntry(SGFontChar* pGlyph)
 // 0x8B0A00
 bool CGFontCharManager::RenderGlyphToTexture(const DWORD* pKey, SGFontChar** ppGlyph)
 {
+    PerformancePanel::SectionScope atlasTime(PerformancePanel::NameAtlas);
     SGFontChar* pGlyph = m_poolChar.New();
     *ppGlyph = pGlyph;
     pGlyph->dwState = 1;

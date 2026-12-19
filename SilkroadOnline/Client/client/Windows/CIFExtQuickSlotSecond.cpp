@@ -1,4 +1,5 @@
 #include "CIFExtQuickSlotSecond.h"
+#include "CIFExtQuickSlot.h"
 #include "CIFExtQuickSlotSlot.h"
 #include "CIFSlotWithHelp.h"
 #include "CIFButton.h"
@@ -20,6 +21,7 @@ SGWndRuntimeClass g_CIFExtQuickSlotSecondRuntimeClass("CIFExtQuickSlotSecond",
                                                       sizeof(CIFExtQuickSlotSecond), 0);
 
 BEGIN_MSGMAP(CIFExtQuickSlotSecond, CIFWnd)
+    MSGMAP_ENTRY(0x1, 0x0, 11, 11, MSGSIG_V, CIFExtQuickSlotSecond::ToggleOptions)
     MSGMAP_ENTRY(0x1, 0x0, 12, 12, MSGSIG_V, CIFExtQuickSlotSecond::SelectHorizontalLayout)
     MSGMAP_ENTRY(0x1, 0x0, 13, 13, MSGSIG_V, CIFExtQuickSlotSecond::SelectVerticalLayout)
     MSGMAP_ENTRY(0x1, 0x0, 14, 14, MSGSIG_V, CIFExtQuickSlotSecond::ToggleExpanded)
@@ -313,6 +315,14 @@ void CIFExtQuickSlotSecond::SetExpanded(BYTE bExpanded)
             pLabel->SetText(szPage);
         }
     }
+}
+
+void CIFExtQuickSlotSecond::ToggleOptions()
+{
+    if ( !g_pCGInterface )
+        return;
+    if ( CIFExtQuickSlot* pPrimary = static_cast<CIFExtQuickSlot*>(g_pCGInterface->GetExtQuickSlotWnd()) )
+        pPrimary->ToggleOptions();
 }
 
 void CIFExtQuickSlotSecond::ToggleExpanded()

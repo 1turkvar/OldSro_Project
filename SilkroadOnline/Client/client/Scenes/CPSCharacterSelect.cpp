@@ -26,6 +26,7 @@
 #include "IObjRenderer.h"
 #include "ICompoundObj.h"
 #include "CCompoundObj.h"                       // SCompoundBounds
+#include "FieldVisibility.h"
 #include "Landscape/MapEngine/SWorld.h"         // g_World
 #include "gfx/gfxmainframe/FrameTime.h"         // g_fElapsedTime / g_dwElapsedTime
 #include "ClientNet.h"                   // g_pClientNet
@@ -544,6 +545,7 @@ int CPSCharacterSelect::DispatchEnabledPhases()
     if ( m_nState == STATE_CREATING )
         return 0;
 
+    FieldVisibility::IntroScope introVisibility;
     g_World.Draw(0);
     g_RStateMgr.SetRenderState(D3DRS_LIGHTING, 1);
     g_RStateMgr.SetRenderState(D3DRS_FOGENABLE, 1);

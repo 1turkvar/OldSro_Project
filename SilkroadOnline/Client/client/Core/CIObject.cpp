@@ -1,5 +1,9 @@
 #include "CIObject.h"
+#include "CpuGroups.h"
+#include "ModelEquipment.h"
 #include "SkinQueue.h"
+#include "CrowdRender.h"
+#include "FieldVisibility.h"
 #include "CCObjCharacter.h"               // the character model (m_pAnimation)
 #include "SGWndRuntimeClass.h"
 #include <new>                                  // placement new
@@ -271,14 +275,20 @@ int CIObject::GetEquipmentVariant(int nSlot)
 void CIObject::Render()
 {
     if ((m_dwRenderFlags & RENDER_HIDDEN) || IsInactive() || !m_pAnimation)
+    {
+        if (PerformancePanel::cpuGroups.active && m_pAnimation)
+            PerformancePanel::Equipment().MarkOmission(m_pAnimation->m_pAnim, PerformancePanel::HiddenGear);
         return;
+    }
 
-    if (m_bSkipCullOnce || (m_dwRenderFlags & RENDER_NO_CULL))
+    const bool bypass = m_bSkipCullOnce || (m_dwRenderFlags & RENDER_NO_CULL);
+    if (bypass)
     {
         m_bSkipCullOnce = 0;
     }
     else
     {
+        PerformancePanel::CpuScope visibilityTime(PerformancePanel::GroupVisibility);
         // World-space box: the local AABB moved to the world position (CopyVec6 0x9C4430 inlined).
         SCompoundBounds box = m_bounds;
         box.max.x = m_vWorldPos.x + box.max.x;
@@ -292,6 +302,8 @@ void CIObject::Render()
         CFrustum* pFrustum = g_World.FindRegion(&m_wRegionId);
         if (!pFrustum->IntersectsAxisAlignedBox(&box.min.x))
         {
+            if (PerformancePanel::cpuGroups.active)
+                PerformancePanel::Equipment().MarkOmission(m_pAnimation->m_pAnim, PerformancePanel::HiddenGear);
             // Culled: only an object not drawn yet this frame becomes invisible.
             if (m_dwLastRenderFrame != m_dwFrameStamp)
                 m_bVisible = 0;
@@ -306,7 +318,7 @@ void CIObject::Render()
     // Model LOD: GetLodDistance / 800. Characters scale it by their height; uniques (CICMonster
     // rarity 3/8) and players always draw at full detail (0).
     float fLod = 0.0f;
-    if (g_World.IsOptionEnabled(kWorldOptionModelLod))
+    if (g_World.IsOptionEnabled(kWorldOptionModelLod) && !IsExactKindOf(&g_CICPlayerRuntimeClass))
     {
         fLod = (float)(GetLodDistance() / kLodDistanceUnit);
         if (IsKindOf(&g_CICharactorRuntimeClass))
@@ -325,36 +337,30 @@ void CIObject::Render()
                     bUnique = true;
             }
 
-            if (IsExactKindOf(&g_CICPlayerRuntimeClass) || bUnique)
+            if (bUnique)
             {
                 fLod = 0.0f;
             }
             else
             {
-                int nLevelBefore;
-                int nLevelAfter;
-                if (pChar->m_pLodData)
+                const bool debug = g_Game.m_settings.bLodDebug && g_Game.m_settings.bLodDebugTarget &&
+                    g_pCGInterface && g_pCGInterface->m_dwSelectedObjectId == pGidObject->m_dwGID;
+                const float before = fLod;
+                const bool full = pChar->m_pLodData && (pChar->m_pLodData->byFlags & kLodDataFullDetail);
+                if (pChar->m_pLodData && (!full || debug))
                 {
                     float fScaledHeight = pChar->GetScaledHeight();
                     double dHeightTerm  = g_Game.m_settings.fLodHeightFactor * fScaledHeight;
                     float  fHeightScale = (float)(g_Game.m_settings.fLodHeightBias + dHeightTerm);
 
-                    nLevelBefore = (int)(ClampLod(fLod) * kLodLevelsClamped);
                     fLod = fLod * fHeightScale;
-                    nLevelAfter  = (int)(ClampLod(fLod) * kLodLevelsClamped);
-                    if (pChar->m_pLodData->byFlags & kLodDataFullDetail)
-                        fLod = 0.0f;
                 }
-                else
+                if (debug)
                 {
-                    nLevelBefore = (int)(fLod * kLodLevelsRaw);
-                    nLevelAfter  = nLevelBefore;
-                }
-
-                // Debug log for the selected object.
-                if (g_Game.m_settings.bLodDebug && g_Game.m_settings.bLodDebugTarget
-                    && g_pCGInterface->m_dwSelectedObjectId == pGidObject->m_dwGID)
-                {
+                    const int nLevelBefore = pChar->m_pLodData ?
+                        (int)(ClampLod(before) * kLodLevelsClamped) : (int)(before * kLodLevelsRaw);
+                    const int nLevelAfter = pChar->m_pLodData ?
+                        (int)(ClampLod(fLod) * kLodLevelsClamped) : nLevelBefore;
                     LString strName = WideToLString(pGidObject->m_strName);
                     char szLine[512];
                     // Without LOD data the scale prints as 0 (the original reads through NULL).
@@ -364,11 +370,35 @@ void CIObject::Render()
                                      nLevelBefore, nLevelAfter);
                     g_Game.m_settings.strDebugText = szLine;
                 }
+                if (full)
+                    fLod = 0.0f;
             }
         }
     }
 
+    if (g_GlobalObj.m_bManyCharacters && CrowdRender::DetailBudget() &&
+        !IsExactKindOf(&g_CICPlayerRuntimeClass) &&
+        !(g_pCGInterface && IsKindOf(&g_CICharactorRuntimeClass) &&
+          g_pCGInterface->m_dwSelectedObjectId == static_cast<CIGIDObject*>(this)->m_dwGID))
+    {
+        const D3DXVECTOR3& eye = g_World.m_camera2.vEye;
+        const float dx = m_vWorldPos.x - eye.x, dy = m_vWorldPos.y - eye.y, dz = m_vWorldPos.z - eye.z;
+        if (CrowdRender::ShouldSkipFarDetails(dx * dx + dy * dy + dz * dz, true))
+        {
+            if (fLod < 0.55f) fLod = 0.55f;
+            else fLod *= 1.5f;
+        }
+    }
     pModel->SetNormalizedLod(fLod, 0);                                   // ICompoundObj slot 2
+    // Preserve the entity's frustum result, animation clock, name and UI.
+    // Only omit the model submission, including its attached equipment.
+    if (!bypass && FieldVisibility::current == this && FieldVisibility::HideActorModel(this))
+    {
+        if (PerformancePanel::cpuGroups.active)
+            PerformancePanel::Equipment().MarkOmission(pModel, PerformancePanel::HiddenGear);
+        SkinQueue::Flush();
+        return;
+    }
     if (SkinQueue::Collect(this))
         return;
     GetModelRenderer()->QueueRenderItem(GetCompoundObj(), 0);

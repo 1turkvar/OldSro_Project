@@ -1,6 +1,9 @@
+#include "CpuGroups.h"
 #include "NavMesh_new/RegionManagerBody.h"      // g_pRegionManager / IDungeon (winsock2.h before windows.h)
 #include "Landscape/MapEngine/SWorld.h"
 #include "SkinQueue.h"
+#include "WorldLabels.h"
+#include "DynamicEffectLights.h"
 #include <math.h>                               // pow
 #include <stdio.h>                              // sprintf_s
 #include <stdlib.h>                             // free
@@ -48,6 +51,10 @@
 #include "CIObject.h"
 #include "CICUser.h"                     // CICUser::s_nRenderCount
 #include "CrowdRender.h"
+#include "FieldVisibility.h"
+#include "CRTGeometry.h"
+#include "CResObject.h"
+#include "CIBStatic.h"
 #include "GraphicsBackend.h"
 #include "SDisplayConfig.h"
 SDisplayConfig* GetCurrentDisplayConfig();
@@ -1315,6 +1322,7 @@ void SWorld::EndTerrainColorPass()
 // 0xA1FDB0
 void SWorld::RenderTerrainPasses()
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupWorld);
     if ( !m_adwOption[OPTION_TERRAIN] )
         return;
 
@@ -1493,6 +1501,7 @@ void SWorld::RenderTerrainPasses()
 // 0xA2DF70
 void SWorld::DrawWaterSurfaces()
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupWater);
     g_RStateMgr.SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_MODULATE);
     g_RStateMgr.SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
     g_RStateMgr.SetTextureStageState(0, D3DTSS_COLORARG2, D3DTA_CURRENT);
@@ -2343,6 +2352,7 @@ static LVector<SRenderItem>::Type s_avecObjectQueue[2];
 // 0xA26F60
 void SWorld::DrawWorldScene()
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupWorld);
     g_RStateMgr.SetRenderState(D3DRS_SPECULARENABLE, FALSE);
     g_RStateMgr.SetRenderState(D3DRS_FOGENABLE, FALSE);
     g_RStateMgr.SetRenderState(D3DRS_CULLMODE, D3DCULL_CCW);
@@ -2501,6 +2511,20 @@ void SWorld::DrawOutdoorWorld()
     g_GlobalObj.SetViewProjectionMatrices(&m_camera2.matView, &m_camera2.matProj);   // 0xBBDBD0
     ApplyObjectDefaultMaterial();
     RenderTerrainPasses();
+    // Test actors before water, characters or translucent objects write depth.
+    // Reflection passes must neither consume nor invalidate main-camera results.
+    if (!m_bReflectionPass)
+    {
+        PerformancePanel::CpuScope groupTime(PerformancePanel::GroupVisibility);
+        const bool enabled = FieldVisibility::AllowQueries() && IsOutdoorRegion() && m_bTerrainEnabled && m_adwOption[OPTION_TERRAIN] &&
+            m_adwOption[OPTION_22] && m_pCameraDistanceIndex && !s_byDrawPass;
+        g_RStateMgr.FlushRenderStates();
+        unsigned draws = FieldVisibility::actors.Begin(g_RStateMgr.m_pDevice, g_GlobalObj.GetOption188(),
+            ((DWORD)m_wCameraRegion << 16) | m_wFieldRegion, enabled);
+        FieldVisibility::totals.actorQueries += draws;
+        g_RStateMgr.m_nDrawCallCount += draws;
+        g_RStateMgr.m_nPrimitiveCount += draws * 12;
+    }
     ApplyWorldLight();
     RenderVisibleObjects();
 
@@ -2539,7 +2563,9 @@ void SWorld::DrawOutdoorWorld()
             if ( pObject && (short)pObject->m_wRegionId >= 0 && m_fWaterHeight > pObject->m_vWorldPos.y )
             {
                 SkinQueue::Before(pObject);
+                FieldVisibility::current = !m_bReflectionPass && FieldVisibility::actors.active ? pObject : NULL;
                 pObject->Render();
+                FieldVisibility::current = NULL;
             }
         }
         SkinQueue::Flush();
@@ -2580,7 +2606,9 @@ void SWorld::DrawOutdoorWorld()
             if ( pObject && (short)pObject->m_wRegionId >= 0 && m_fWaterHeight <= pObject->m_vWorldPos.y )
             {
                 SkinQueue::Before(pObject);
+                FieldVisibility::current = !m_bReflectionPass && FieldVisibility::actors.active ? pObject : NULL;
                 pObject->Render();
+                FieldVisibility::current = NULL;
             }
         }
         SkinQueue::Flush();
@@ -2737,8 +2765,11 @@ void SWorld::FlushGlobalObjectQueue(BYTE byQueue)
 }
 
 // 0xA1E530
+#include "FieldObjects.inl"
+
 void SWorld::RenderVisibleObjects()
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupVisibility);
     DWORD dwGeneration = ++m_nTextureLodGeneration;
     if ( !m_adwOption[OPTION_MAP_OBJECTS] )
         return;
@@ -2751,6 +2782,22 @@ void SWorld::RenderVisibleObjects()
     g_GlobalObj.SetObjectLightDirection(m_vLightDirection);   // 0xBBDAA0
     CFrustum* pFrustum = m_apFrustum[FRUSTUM_FIELD];
 
+    const bool query = FieldVisibility::AllowQueries() && !m_bReflectionPass && IsOutdoorRegion() && m_bTerrainEnabled &&
+        m_adwOption[OPTION_TERRAIN] && !m_adwOption[OPTION_HIDE_MAP_OBJECTS] && !s_byDrawPass;
+    if (!m_bReflectionPass)
+    {
+        g_RStateMgr.FlushRenderStates();
+        unsigned draws = FieldVisibility::terrain.Begin(g_RStateMgr.m_pDevice, g_GlobalObj.GetOption188(),
+            ((DWORD)m_wCameraRegion << 16) | m_wFieldRegion, query);
+        FieldVisibility::totals.terrainQueries += draws;
+        g_RStateMgr.m_nDrawCallCount += draws;
+        g_RStateMgr.m_nPrimitiveCount += draws * 12;
+    }
+    const bool lod = m_adwOption[OPTION_MODEL_LOD] != 0;
+
+    // Large scenery can extend beyond its cached bounds. Let the GPU clip it
+    // in the main title/select view. Retain the reflection frustum.
+    const bool keepLarge = FieldVisibility::KeepLargeScenery(m_bReflectionPass != 0);
     // The large objects of the sorted regions.
     typedef fast_set<DWORD>::SNode RegionNode;
     for ( RegionNode* pNode = s_setSortedRegions.First(); pNode != s_setSortedRegions.End();
@@ -2764,7 +2811,9 @@ void SWorld::RenderVisibleObjects()
             if ( !pObject->pResource || pObject->fade.dwGeneration == dwGeneration )
                 continue;
             pObject->fade.dwGeneration = dwGeneration;
-            if ( pFrustum->IntersectsOrientedBox(&pObject->worldBox) && !m_adwOption[OPTION_HIDE_MAP_OBJECTS] )
+            if ( !m_adwOption[OPTION_HIDE_MAP_OBJECTS] &&
+                 (keepLarge || pFrustum->IntersectsAxisAlignedBox(pObject->worldBox.GetAabb())) &&
+                 FieldObjectVisible(pObject, m_camera2.vEye, lod, query) )
                 QueueVisibleObjectByHeight(&pObject->vWorldPosition, pObject->pResource);
         }
     }
@@ -2787,8 +2836,9 @@ void SWorld::RenderVisibleObjects()
                 if ( !pObject->pResource || pObject->fade.dwGeneration == dwGeneration )
                     continue;
                 pObject->fade.dwGeneration = dwGeneration;
-                if ( pFrustum->IntersectsOrientedBox(&pObject->worldBox) && pObject->fade.byState
-                     && !m_adwOption[OPTION_HIDE_MAP_OBJECTS] )
+                if ( pObject->fade.byState && !m_adwOption[OPTION_HIDE_MAP_OBJECTS] &&
+                     pFrustum->IntersectsAxisAlignedBox(pObject->worldBox.GetAabb()) &&
+                     FieldObjectVisible(pObject, m_camera2.vEye, lod, query) )
                     QueueVisibleObjectByHeight(&pObject->vWorldPosition, pObject->pResource);
             }
 
@@ -2849,13 +2899,11 @@ void SWorld::RenderVisibleObjects()
             if ( !pObject->pResource || (pObject->record.byNameFlags & 1)
                  || pObject->fade.dwGeneration == dwGeneration )
                 continue;
-            bool bVisible = pFrustum->IntersectsOrientedBox(&pObject->worldBox);
-            if ( pObject->dw33 && bVisible && pObject->fade.byState )
+            if ( pObject->dw33 && pObject->fade.byState && !m_adwOption[OPTION_HIDE_MAP_OBJECTS] &&
+                 pFrustum->IntersectsAxisAlignedBox(pObject->worldBox.GetAabb()) &&
+                 FieldObjectVisible(pObject, m_camera2.vEye, lod, query) )
             {
-                // (The original reads m_vecModelNames[record.dwNameIndex] through the checked subscript
-                // here and drops the value.)
-                if ( !m_adwOption[OPTION_HIDE_MAP_OBJECTS] )
-                    QueueVisibleObjectByHeight(&pObject->vWorldPosition, pObject->pResource);
+                QueueVisibleObjectByHeight(&pObject->vWorldPosition, pObject->pResource);
             }
             pObject->fade.dwGeneration = dwGeneration;
         }
@@ -2868,6 +2916,7 @@ void SWorld::RenderVisibleObjects()
 // 0xA220B0
 void SWorld::DrawPlainWaterSurfaces()
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupWater);
     g_RStateMgr.SetFVF(D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX2);
     g_RStateMgr.SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_MODULATE);
     g_RStateMgr.SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
@@ -3058,6 +3107,7 @@ namespace
 // down. The field frustum is kept in frustum 3 meanwhile; particles are off.
 bool SWorld::DrawReflectionTexture(float fWaterHeight)
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupWater);
     if (!m_pReflectionTexture || !m_pReflectionDepth)
         return false;
     const DWORD now = GetTickCount();
@@ -3195,7 +3245,10 @@ int SWorld::Draw(BYTE byPass)
     SetLinearSamplerFilters(2);
 
     ++s_worldDraw;
+    DynamicEffectLights::Current().BeginFrame();
     BeginGlowCapture();
+    WorldLabels::queue.Begin(UseShaderPost() &&
+                             m_pSavedRenderTarget && m_pScreenSurface && g_pEntityManager);
     m_atmosphere.UpdateSkyColors(&m_vSkyHorizonColor, &m_vSkyTopColor, &m_vSunPosition, &m_vSunColor,
                                  &m_vSunGlowColor, m_fSkyGradient, m_fSunGlowSize, m_dwFogColor);
     DrawWorldScene();
@@ -3208,6 +3261,7 @@ int SWorld::Draw(BYTE byPass)
     }
     if (UseShaderPost())
         ApplyGlow();
+    WorldLabels::Flush();
     g_RStateMgr.SetSamplerState(1, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
     g_RStateMgr.SetRenderState(D3DRS_FILLMODE, D3DFILL_SOLID);
     memset(m_visibleSlots.pfHorizon, 0, sizeof(float) * m_visibleSlots.nWidth);
@@ -3254,6 +3308,7 @@ namespace
 
 void SWorld::BeginGlowCapture()
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupEffects);
     if (!m_pScreenTexture || m_pSavedRenderTarget ||
         (!UseShaderPost() && (!m_adwOption[OPTION_GLOW] || !m_pGlowTexture1 || !m_pGlowTexture2)))
         return;
@@ -3285,6 +3340,7 @@ void SWorld::BeginGlowCapture()
 
 void SWorld::ApplyGlow()
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupEffects);
     if (!m_pSavedRenderTarget || !m_pScreenSurface)
         return;
     if (UseShaderPost())
@@ -4043,8 +4099,45 @@ void SWorld::RenderShadowSlotDecal(SShadowSlot* pSlot, const D3DXVECTOR3* /*pLig
 // slot 24 (0xA182F0; CGWorld with the objects near the camera by distance): OPTION_SHADOW 1: the round
 // shadow (skybox\shadowsphere.ddj, slot 22) under each of the first 10 visible characters, its size their
 // reference height + 5; OPTION_SHADOW 2: the shadow slots RenderObjectShadowTargets filled.
+namespace
+{
+    IDirect3DTexture9* s_pLightDecalTex = NULL;
+
+    IDirect3DTexture9* GetOrCreateLightDecalTexture(IDirect3DDevice9* device)
+    {
+        if (s_pLightDecalTex || !device)
+            return s_pLightDecalTex;
+        const UINT kSize = 64;
+        if (FAILED(device->CreateTexture(kSize, kSize, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED,
+                                         &s_pLightDecalTex, NULL)))
+            return NULL;
+        D3DLOCKED_RECT lr;
+        if (SUCCEEDED(s_pLightDecalTex->LockRect(0, &lr, NULL, 0)))
+        {
+            const float half = (kSize - 1) * 0.5f;
+            for (UINT y = 0; y < kSize; ++y)
+            {
+                DWORD* row = reinterpret_cast<DWORD*>(reinterpret_cast<BYTE*>(lr.pBits) + y * lr.Pitch);
+                const float dy = (y - half) / half;
+                for (UINT x = 0; x < kSize; ++x)
+                {
+                    const float dx = (x - half) / half;
+                    const float d2 = dx * dx + dy * dy;
+                    float falloff = (d2 >= 1.0f) ? 0.0f : (1.0f - d2);
+                    falloff = falloff * falloff;
+                    BYTE a = static_cast<BYTE>(falloff * 255.0f + 0.5f);
+                    row[x] = (static_cast<DWORD>(a) << 24) | 0x00FFFFFFu;
+                }
+            }
+            s_pLightDecalTex->UnlockRect(0);
+        }
+        return s_pLightDecalTex;
+    }
+}
+
 void SWorld::RenderObjectShadowDecals(const fast_multi_map<DWORD, DWORD>* pObjects)
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupShadow);
     if ( m_adwOption[OPTION_SHADOW] == 1 ||
          (m_adwOption[OPTION_SHADOW] == 2 && s_bShadowTargetFailed && m_pShadowSphereTexture) )
     {
@@ -4079,6 +4172,125 @@ void SWorld::RenderObjectShadowDecals(const fast_multi_map<DWORD, DWORD>* pObjec
             RenderShadowSlotDecal(&m_pShadowSlots[nSlot], &vLightDirection);
     }
 
+    // Dynamic additive effect light reflections projected onto terrain (imbues, flames, skills).
+    const DynamicEffectLights::State& dynLights = DynamicEffectLights::Current();
+    if (dynLights.enabled && dynLights.activeCount > 0)
+    {
+        IDirect3DTexture9* pLightTex = GetOrCreateLightDecalTexture(g_RStateMgr.m_pDevice);
+        if (pLightTex)
+        {
+            const DWORD oldFog = g_RStateMgr.m_adwRenderState[D3DRS_FOGENABLE];
+            g_RStateMgr.SetRenderState(D3DRS_FOGENABLE, FALSE);
+            g_RStateMgr.SetRenderState(D3DRS_LIGHTING, FALSE);
+            g_RStateMgr.SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+            g_RStateMgr.SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+            g_RStateMgr.SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+            g_RStateMgr.SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+            g_RStateMgr.SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
+            g_RStateMgr.SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_MODULATE);
+            g_RStateMgr.SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+            g_RStateMgr.SetTextureStageState(0, D3DTSS_COLORARG2, D3DTA_TFACTOR);
+            g_RStateMgr.SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_MODULATE);
+            g_RStateMgr.SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+            g_RStateMgr.SetTextureStageState(0, D3DTSS_ALPHAARG2, D3DTA_TFACTOR);
+            g_RStateMgr.SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+            g_RStateMgr.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+            g_RStateMgr.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+            g_RStateMgr.SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+            g_RStateMgr.SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+            g_RStateMgr.SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+            g_RStateMgr.SetFVF(SDecalVertex::FVF);
+            g_RStateMgr.SetTexture(0, pLightTex);
+            g_RStateMgr.SetTexture(1, NULL);
+
+            const bool isIndoor = !IsOutdoorRegion();
+            const float alphaGain = isIndoor ? 175.0f : 115.0f;
+            const float sizeScale = isIndoor ? 2.4f : 2.1f;
+            g_RStateMgr.SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+
+            for (int i = 0; i < dynLights.activeCount; ++i)
+            {
+                const DynamicEffectLights::ActiveLight& l = dynLights.active[i];
+                const float rawA = l.intensity * alphaGain;
+                const BYTE a = static_cast<BYTE>((rawA > 225.0f) ? 225.0f : rawA);
+                if (a < 6)
+                    continue;
+                const BYTE r = static_cast<BYTE>(l.r * 255.0f);
+                const BYTE g = static_cast<BYTE>(l.g * 255.0f);
+                const BYTE b = static_cast<BYTE>(l.b * 255.0f);
+                D3DXVECTOR3 pos(l.x, l.y, l.z);
+                const float fSize = l.radius * sizeScale;
+                g_RStateMgr.SetRenderState(D3DRS_TEXTUREFACTOR, D3DCOLOR_ARGB(a, r, g, b));
+
+                bool drewTerrain = false;
+                if (!isIndoor)
+                {
+                    D3DXMATRIX matView;
+                    D3DXMATRIX matViewProj;
+                    s_pShadowFrustum = s_apProjectedShadowFrustum[0];
+                    ++m_nTextureLodGeneration;
+                    BuildProjectedShadowView(&pos, fSize, 0.0f, &matView, &matViewProj);
+                    GatherProjectedTriangles(pos.x, pos.y, pos.z, fSize, 0.0f);
+                    if (s_shadowBatches.nCount > 0)
+                    {
+                        DrawShadowBatches(NULL);
+                        drewTerrain = true;
+                    }
+                }
+                if (!drewTerrain)
+                {
+                    // Dungeon/cave or elevated stone floor: snap horizontal additive glow to nearest actor floor Y.
+                    float floorY = pos.y - 10.0f;
+                    if (pObjects && g_pEntityManager)
+                    {
+                        float bestDistSq = 65.0f * 65.0f;
+                        int checked = 0;
+                        for (fast_multi_map<DWORD, DWORD>::SNode* pNode = pObjects->First();
+                             pNode != pObjects->End() && checked < 24;
+                             pNode = fast_multi_map<DWORD, DWORD>::Next(pNode), ++checked)
+                        {
+                            CIEntity* pEntity = g_pEntityManager->FindEntity(pNode->value);
+                            if (!pEntity || !pEntity->IsKindOf(&g_CICharactorRuntimeClass))
+                                continue;
+                            CICharactor* pChar = static_cast<CICharactor*>(pEntity);
+                            const float dx = pChar->m_vWorldPos.x - pos.x;
+                            const float dz = pChar->m_vWorldPos.z - pos.z;
+                            const float d2 = dx * dx + dz * dz;
+                            if (d2 < bestDistSq)
+                            {
+                                bestDistSq = d2;
+                                floorY = pChar->m_vWorldPos.y + 1.4f;
+                            }
+                        }
+                    }
+                    SetWorldTranslation(0.0f, 0.0f, 0.0f);
+                    const float fHalf = fSize * 0.5f;
+                    SDecalVertex aQuad[4];
+                    aQuad[0] = MakeShadowVertex(pos.x - fHalf, floorY, pos.z - fHalf);
+                    aQuad[1] = MakeShadowVertex(pos.x - fHalf, floorY, pos.z + fHalf);
+                    aQuad[2] = MakeShadowVertex(pos.x + fHalf, floorY, pos.z + fHalf);
+                    aQuad[3] = MakeShadowVertex(pos.x + fHalf, floorY, pos.z - fHalf);
+                    aQuad[0].fU = 0.0f; aQuad[0].fV = 0.0f;
+                    aQuad[1].fU = 1.0f; aQuad[1].fV = 0.0f;
+                    aQuad[2].fU = 1.0f; aQuad[2].fV = 1.0f;
+                    aQuad[3].fU = 0.0f; aQuad[3].fV = 1.0f;
+                    g_RStateMgr.SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+                    g_RStateMgr.DrawPrimitiveUP(D3DPT_TRIANGLEFAN, 2, aQuad, sizeof(SDecalVertex));
+                }
+            }
+            g_RStateMgr.SetRenderState(D3DRS_CULLMODE, D3DCULL_CCW);
+            s_pShadowFrustum = NULL;
+            g_RStateMgr.SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+            g_RStateMgr.SetRenderState(D3DRS_ZWRITEENABLE, TRUE);
+            g_RStateMgr.SetRenderState(D3DRS_FOGENABLE, oldFog);
+            g_RStateMgr.SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
+            g_RStateMgr.SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
+            g_RStateMgr.SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR);
+            g_RStateMgr.SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+            g_RStateMgr.SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+        }
+    }
+
     g_RStateMgr.SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_MODULATE);
     g_RStateMgr.SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
     g_RStateMgr.SetTextureStageState(0, D3DTSS_COLORARG2, D3DTA_CURRENT);
@@ -4091,6 +4303,7 @@ void SWorld::RenderObjectShadowDecals(const fast_multi_map<DWORD, DWORD>* pObjec
 // Render directly to the ten slot textures in one scene before the main BeginScene.
 void SWorld::RenderObjectShadowTargets(const fast_multi_map<DWORD, DWORD>* pObjects)
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupShadow);
     s_nShadowSlotsUsed = 0;
     s_bShadowTargetFailed = true;
     IDirect3DDevice9* device = g_RStateMgr.m_pDevice;
@@ -4118,8 +4331,22 @@ void SWorld::RenderObjectShadowTargets(const fast_multi_map<DWORD, DWORD>* pObje
         return;
     }
     g_RStateMgr.SetRenderState(D3DRS_LIGHTING, FALSE);
-    D3DXVECTOR3 vLight(1.0f, 1.0f, 0.0f);
-    D3DXVec3Normalize(&vLight, &vLight);                        // 0x410CD0
+    static D3DXVECTOR3 s_vLightDir;
+    static D3DXVECTOR3 s_vShadowUp;
+    static bool s_bLightMathReady = false;
+    if (!s_bLightMathReady)
+    {
+        D3DXVECTOR3 vLight(1.0f, 1.0f, 0.0f);
+        D3DXVec3Normalize(&s_vLightDir, &vLight);
+        const D3DXVECTOR3 vUnitOffset(s_vLightDir.x, s_vLightDir.y + 0.5f - (1.0f / 3.0f), s_vLightDir.z);
+        const D3DXVECTOR3 vAcross(vUnitOffset.x, 0.0f, vUnitOffset.z);
+        const float fElevation = (float)acos(D3DXVec3Length(&vAcross) / D3DXVec3Length(&vUnitOffset));
+        D3DXMATRIX matTilt;
+        D3DXMatrixRotationX(&matTilt, fElevation);
+        const D3DXVECTOR3 vBaseUp(0.0f, 1.0f, 0.0f);
+        D3DXVec3TransformCoord(&s_vShadowUp, &vBaseUp, &matTilt);
+        s_bLightMathReady = true;
+    }
     g_RStateMgr.SetRenderState(D3DRS_TEXTUREFACTOR, 0xFF000000);
     g_RStateMgr.SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG2);
     g_RStateMgr.SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
@@ -4133,8 +4360,6 @@ void SWorld::RenderObjectShadowTargets(const fast_multi_map<DWORD, DWORD>* pObje
     const UINT inner = s_shadowResolution - 2 * kShadowBorder;
     SetWorldTranslation(0.0f, 0.0f, 0.0f);
 
-    // 0x01109638 (a function static, set on first use): the up of the light's view before its tilt.
-    static const D3DXVECTOR3 s_vUp(0.0f, 1.0f, 0.0f);
     for ( fast_multi_map<DWORD, DWORD>::SNode* pNode = pObjects->First(); pNode != pObjects->End();
           pNode = fast_multi_map<DWORD, DWORD>::Next(pNode) )
     {
@@ -4171,20 +4396,12 @@ void SWorld::RenderObjectShadowTargets(const fast_multi_map<DWORD, DWORD>* pObje
         // the height; the view tilted up by the light's elevation.
         const SCompoundBounds* pBounds = static_cast<const SCompoundBounds*>(pModel->GetBounds());
         const float fHeight = (float)(pBounds->max.y - pBounds->min.y + 10.0);
-        D3DXVECTOR3 vDirection;
-        D3DXVec3Normalize(&vDirection, &vLight);                // 0x4FA840
-        D3DXVECTOR3 vEye = vDirection * fHeight;
+        D3DXVECTOR3 vEye = s_vLightDir * fHeight;
         vEye.y = 0.5f * fHeight + vEye.y;
         D3DXVECTOR3 vAt(0.0f, fHeight / 3.0f, 0.0f);
         slot.vLightOffset = vEye - vAt;
-        D3DXVECTOR3 vAcross(slot.vLightOffset.x, 0.0f, slot.vLightOffset.z);
-        float fElevation = (float)acos(D3DXVec3Length(&vAcross) / D3DXVec3Length(&slot.vLightOffset));
-        D3DXMATRIX matTilt;
-        D3DXMatrixRotationX(&matTilt, fElevation);
-        D3DXVECTOR3 vUp;
-        D3DXVec3TransformCoord(&vUp, &s_vUp, &matTilt);
-        D3DXVECTOR3 vToLight = vEye - vAt;
-        slot.fDistance = D3DXVec3Length(&vToLight);
+        const D3DXVECTOR3& vUp = s_vShadowUp;
+        slot.fDistance = D3DXVec3Length(&slot.vLightOffset);
         D3DXMatrixLookAtLH(&slot.matView, &vEye, &vAt, &vUp);
         D3DXMATRIX matProjection;
         D3DXMatrixOrthoLH(&matProjection, fHeight, fHeight, 1.0f, 10000.0f);
@@ -4785,6 +5002,7 @@ int SWorld::OnDeviceDeleted()
     m_pShadowSlots = NULL;
     s_nShadowSlotsUsed = 0;
 
+    ReleaseAndClear(s_pLightDecalTex);
     ReleaseAndClear(m_pTerrainLightingDeclaration);
     ReleaseAndClear(m_pTerrainModulationDeclaration);
     ReleaseAndClear(m_pSkyVertexDeclaration);
@@ -6299,6 +6517,7 @@ namespace
 // 0xA2B030
 void SWorld::PrepareVisibleBlocks()
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupVisibility);
     s_setSortedRegions.Clear();
     m_nTerrainBlocks = CountBlocksWithin(m_fFogEnd + 1280.0f);
     // Keep the main view intact. Reflections only need nearby object blocks.
@@ -6345,6 +6564,7 @@ void SWorld::PrepareVisibleBlocks()
 // 0xA2CE90
 void SWorld::RebuildVisibleBlockOrder()
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupVisibility);
     CFrustum* pFrustum = m_apFrustum[FRUSTUM_FIELD];
     pFrustum->UpdateFromMatrices(&m_camera2.matProj, &m_camera2.matView, m_fViewDistance);
     s_mapBlocksByDistance.Clear();
@@ -6363,6 +6583,7 @@ void SWorld::RebuildVisibleBlockOrder()
 // 0xA2B370
 void SWorld::CollectVisibleWorldBlocks(float fX, float fY, float fZ)
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupVisibility);
     CFrustum* pFrustum = m_apFrustum[FRUSTUM_FIELD];
     if ( !pFrustum )
         return;

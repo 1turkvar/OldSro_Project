@@ -1,4 +1,6 @@
 #include "CRTGeometry.h"
+#include "SkinLayoutCache.h"
+#include "ClothSkin.h"
 #include "EngineCommon/MemPool.h"   // CMemPool: the pools defined here
 #include "SMaterialTextureSource.h"
 #include "CCompoundObj.h"    // m_owner->m_lodIndex (GetIndexBufferVariant)
@@ -156,6 +158,7 @@ void CRTGeometry::ClearRuntimeMeshes()
 // 0xC405C0
 void CRTGeometry::ClearMaterialCoverage()
 {
+    SkinLayoutCache::Invalidate(this);
     for (int variant = 0; variant < 5; ++variant)
         m_materialSlots[variant].clear();
     m_materialCoverageBuilt = 0;
@@ -572,6 +575,7 @@ BOOL CRTGeometry::ConfigureGeometryEffectData(int modifierKey, const float* pScr
 // 0xC40A50
 void CRTGeometry::BuildMaterialCoverage()
 {
+    SkinLayoutCache::Invalidate(this);
     // The resource's classification (virtual slot 1, the packed type read as 16 bits) gates coverage:
     // nonzero means "skip".
     if (static_cast<unsigned short>(m_resource->GetPackedType()))
@@ -746,6 +750,7 @@ SCRTGeometryBatchElem::SCRTGeometryBatchElem()
 // 0xC647B0
 void SCRTGeometryBatchElem::ReleaseCpuBuffers()
 {
+    ClothSkin::Release(this);
     // The buffers come from operator new (malloc in this CRT); the original frees them with free.
     if (vertexBuffer)
     {

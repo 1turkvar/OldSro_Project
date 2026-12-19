@@ -136,8 +136,9 @@ namespace
 
     bool ResolvePoint(WORD region,float x,float z,NavPlace& point)
     {
-        if (!g_pLocalPlayer || !g_pRegionManager || region!=g_pLocalPlayer->m_wRegionId ||
-            !FieldPoint(region,x,z))
+        if (!g_pLocalPlayer || !g_pRegionManager || !region || region!=g_pLocalPlayer->m_wRegionId)
+            return false;
+        if (!(region&0x8000) && !FieldPoint(region,x,z))
             return false;
         point=g_pLocalPlayer->GetCurrentPlace();
         point.dw00=point.dw04=0;
@@ -152,13 +153,15 @@ namespace
     class CNIFHuntMap : public CNIFStatic
     {
     public:
-        CNIFHuntMap() : region(0), zoom(1), left(0), top(0), span(kTileSize), updated(0),
+        CNIFHuntMap() : region(0), cellX(0), cellY(0), cellOriginX(0.0f), cellOriginZ(0.0f),
+            floorKey(NULL), zoom(1), left(0), top(0), span(kTileSize), updated(0),
             centerX(0), centerZ(0), radius(0), chase(0), hasCenter(false), count(0)
         {
             m_bConsumeMouse=TRUE;
             polygon.Clear();
             validArea=false;
             ZeroMemory(tiles,sizeof(tiles));
+            ZeroMemory(tileNames,sizeof(tileNames));
             m_dwPreOverlayColor=0xFF162229;
         }
         static CNIFHuntMap* CreateObject()
@@ -173,6 +176,9 @@ namespace
         virtual void* GetClassMetadataAddress();
         virtual int GetClassMetadataValue();
         WORD region;
+        int cellX,cellY;
+        float cellOriginX,cellOriginZ;
+        const LString* floorKey;
         int zoom;
         float left,top,span;
         DWORD updated;
@@ -184,28 +190,80 @@ namespace
 
         // Tile rows run south, while region Y increases northward.
         IDirect3DTexture9* tiles[9];
-        ~CNIFHuntMap() { SetRegion(0); }
+        char tileNames[9][256];
+        ~CNIFHuntMap() { SetRegion(0,0.0f,0.0f,NULL); }
 
-        void SetRegion(WORD next)
+        void SetRegion(WORD next,float px,float pz,const LString* nextFloor)
         {
             for (int i=0;i<9;++i)
             {
-                char name[64];
-                const int col=i%3-1,row=i/3-1;
                 if (tiles[i])
                 {
-                    sprintf_s(name,sizeof(name),"minimap\\%dx%d.ddj",LOBYTE(region)+col,HIBYTE(region)-row);
-                    ReleaseCachedTextureByName(LString(name));
+                    if (tileNames[i][0])
+                        ReleaseCachedTextureByName(LString(tileNames[i]));
                     tiles[i]=NULL;
-                }
-                const int x=LOBYTE(next)+col,y=HIBYTE(next)-row;
-                if (next && !(next&0x8000) && x>=0 && x<=255 && y>=0 && y<128)
-                {
-                    sprintf_s(name,sizeof(name),"minimap\\%dx%d.ddj",x,y);
-                    tiles[i]=AcquireCachedTextureByName(LString(name));
+                    tileNames[i][0]=0;
                 }
             }
+            const bool inDungeon=(next&0x8000)!=0;
+            int nextCellX=0,nextCellY=0;
+            char prefix[256]={0};
+            if (next)
+            {
+                if (!inDungeon)
+                {
+                    nextCellX=LOBYTE(next);
+                    nextCellY=HIBYTE(next);
+                    cellOriginX=0.0f;
+                    cellOriginZ=0.0f;
+                    sprintf_s(prefix,sizeof(prefix),"minimap\\");
+                }
+                else
+                {
+                    const int cx=(int)floor(px/kTileSize);
+                    const int cy=(int)floor(pz/kTileSize);
+                    nextCellX=cx+128;
+                    nextCellY=cy+128;
+                    cellOriginX=(float)cx*kTileSize;
+                    cellOriginZ=(float)cy*kTileSize;
+                    char floorName[192]={0};
+                    if (nextFloor && !nextFloor->empty())
+                    {
+                        _snprintf_s(floorName,sizeof(floorName),_TRUNCATE,"%s",nextFloor->c_str());
+                        _strlwr_s(floorName,sizeof(floorName));
+                    }
+                    if (g_pLocalPlayer && g_pRegionManager)
+                    {
+                        const NavPlace place=g_pLocalPlayer->GetCurrentPlace();
+                        const char* infoName=g_pRegionManager->GetRegionInfoName(&place);
+                        if (infoName && infoName[0])
+                            sprintf_s(prefix,sizeof(prefix),"minimap_d\\%s\\%s_",infoName,floorName);
+                    }
+                }
+                if (prefix[0])
+                {
+                    for (int i=0;i<9;++i)
+                    {
+                        const int col=i%3-1,row=i/3-1;
+                        const int x=nextCellX+col,y=nextCellY-row;
+                        if (!inDungeon && (x<0 || x>255 || y<0 || y>=128))
+                            continue;
+                        sprintf_s(tileNames[i],sizeof(tileNames[i]),"%s%dx%d.ddj",prefix,x,y);
+                        tiles[i]=AcquireCachedTextureByName(LString(tileNames[i]));
+                        if (!tiles[i])
+                            tileNames[i][0]=0;
+                    }
+                }
+            }
+            else
+            {
+                cellOriginX=0.0f;
+                cellOriginZ=0.0f;
+            }
             region=next;
+            cellX=nextCellX;
+            cellY=nextCellY;
+            floorKey=nextFloor;
             updated=0;
         }
 
@@ -240,16 +298,18 @@ namespace
         {
             RECT r;
             GetRect(&r);
-            if (region && r.right>0 && r.bottom>0 && tiles[4])
+            if (region && r.right>0 && r.bottom>0 && (tiles[4] || (region&0x8000)))
                 static_cast<CNIFMacroWnd*>(GetParent())->MarkHuntPoint(region,
-                    left+(x-r.left)*span/r.right,kTileSize-top-(y-r.top)*span/r.bottom);
+                    left+(x-r.left)*span/r.right+cellOriginX,
+                    kTileSize-top-(y-r.top)*span/r.bottom+cellOriginZ);
             return 1;
         }
 
         // Draw in tile coordinates. Clip every marker to the visible crop.
         void Dot(const RECT& r,float x,float z,float size)
         {
-            const float px=(x-left)*r.right/span, py=(kTileSize-z-top)*r.bottom/span;
+            const float px=(x-cellOriginX-left)*r.right/span;
+            const float py=(kTileSize-(z-cellOriginZ)-top)*r.bottom/span;
             if (px<size || py<size || px>r.right-size || py>r.bottom-size)
                 return;
             SIFVertex q[4]={m_aVertices[5],m_aVertices[6],m_aVertices[7],m_aVertices[8]};
@@ -338,10 +398,14 @@ namespace
                 return 0;
             const WORD current=g_pLocalPlayer->m_wRegionId;
             const D3DXVECTOR3 p=g_pLocalPlayer->m_vLocalPos;
-            if (region!=current) SetRegion(current);
+            const LString* curFloor=(current&0x8000) ? g_pLocalPlayer->GetInteriorFloorKey() : NULL;
+            const int curCellX=(current&0x8000) ? ((int)floor(p.x/kTileSize)+128) : LOBYTE(current);
+            const int curCellY=(current&0x8000) ? ((int)floor(p.z/kTileSize)+128) : HIBYTE(current);
+            if (region!=current || cellX!=curCellX || cellY!=curCellY || floorKey!=curFloor)
+                SetRegion(current,p.x,p.z,curFloor);
             span=kTileSize/zoom;
-            left=p.x-span*0.5f;
-            top=kTileSize-p.z-span*0.5f;
+            left=(p.x-cellOriginX)-span*0.5f;
+            top=kTileSize-(p.z-cellOriginZ)-span*0.5f;
             const DWORD now=GetTickCount();
             if (!updated || now-updated>=250)
             {
@@ -349,7 +413,7 @@ namespace
                 static_cast<CNIFMacroWnd*>(GetParent())->UpdateHuntMap();
             }
             const int result=CNIFStatic::DispatchEnabledPhases();
-            if (!FieldPoint(region,p.x,p.z))
+            if (!region)
                 return result;
             RECT r;
             GetRect(&r);
@@ -3439,9 +3503,12 @@ void CNIFMacroWnd::MarkHuntPoint(WORD region,float x,float z)
         return;
     m_areaConfirm=0;
     ReleaseAreaFocus();
-    if (region!=g_pLocalPlayer->m_wRegionId || !FieldPoint(region,x,z))
+    if (region!=g_pLocalPlayer->m_wRegionId || (!m_usePolygon && !(region&0x8000) && !FieldPoint(region,x,z)) ||
+        (m_usePolygon && !FieldPoint(region,x,z)))
     {
-        SetMacroStatus(PAGE_HUNTING,L"Kom\u015fu b\u00f6lgeye nokta eklenemez. Bulundu\u011funuz b\u00f6lgeyi se\u00e7in.");
+        SetMacroStatus(PAGE_HUNTING,m_usePolygon && (region&0x8000) ?
+            L"\u00c7okgen \u00e7izimi yaln\u0131zca a\u00e7\u0131k alanda kullan\u0131labilir." :
+            L"Kom\u015fu b\u00f6lgeye nokta eklenemez. Bulundu\u011funuz b\u00f6lgeyi se\u00e7in.");
         return;
     }
     if (m_usePolygon)
@@ -3477,6 +3544,8 @@ void CNIFMacroWnd::UpdateHuntMap()
     const WORD region=g_pLocalPlayer->m_wRegionId;
     const D3DXVECTOR3 p=g_pLocalPlayer->m_vLocalPos;
     const bool field=FieldPoint(region,p.x,p.z);
+    const bool inDungeon=(region&0x8000)!=0;
+    const bool mapAvailable=field || inDungeon;
     const HuntPoint& spot=m_draftPoint;
     const WORD target=m_huntEnabled ? m_wHuntingRegion : spot.region;
     const bool polygon=m_huntEnabled ? m_activePreferences.usePolygon : m_usePolygon;
@@ -3484,14 +3553,14 @@ void CNIFMacroWnd::UpdateHuntMap()
     map->polygon.Clear();
     if (polygon && shape.region==region) map->polygon=shape;
     map->validArea=map->polygon.Valid();
-    map->hasCenter=!polygon && field && (!target || target==region);
+    map->hasCenter=!polygon && mapAvailable && (!target || target==region);
     map->centerX=m_huntEnabled ? m_huntCenterPlace.x : (target ? spot.x : p.x);
     map->centerZ=m_huntEnabled ? m_huntCenterPlace.z : (target ? spot.z : p.z);
     map->radius=m_huntEnabled ? m_fHuntingRange : (m_pRange->GetSelection()+1)*kHuntRangeUnitsPerStep;
     map->chase=(m_huntEnabled ? m_activePreferences.chase : m_chase->GetSelection())*kHuntRangeUnitsPerStep;
     map->count=0;
     typedef CClassLink<CICharactor> Link;
-    for (Link* link=Link::IterFirst(); field && link && map->count<_countof(map->mobs); link=Link::IterNext())
+    for (Link* link=Link::IterFirst(); mapAvailable && link && map->count<_countof(map->mobs); link=Link::IterNext())
     {
         CICharactor* mob=CONTAINING_RECORD(link,CICharactor,m_charLink);
         if (mob->m_wRegionId!=region || !(mob->m_wActiveStates&STATE_ALIVE) ||
@@ -3504,10 +3573,14 @@ void CNIFMacroWnd::UpdateHuntMap()
     wchar_t lines[4][128]={0};
     if (field)
         swprintf_s(lines[0],128,L"Konum     X %d    Y %d     |     B\u00f6lge %u",MapX(region,p.x),MapY(region,p.z),unsigned(region));
+    else if (inDungeon)
+        swprintf_s(lines[0],128,L"Zindan    X %d    Z %d     |     B\u00f6lge %u",int(p.x/10),int(p.z/10),unsigned(region));
     else
         wcscpy_s(lines[0],128,L"Harita ve merkez se\u00e7imi a\u00e7\u0131k alanda kullan\u0131labilir.");
     if (field && target)
         swprintf_s(lines[1],128,L"Merkez    X %d    Y %d     |     B\u00f6lge %u",MapX(target,map->centerX),MapY(target,map->centerZ),unsigned(target));
+    else if (inDungeon && target)
+        swprintf_s(lines[1],128,L"Merkez    X %d    Z %d     |     B\u00f6lge %u",int(map->centerX/10),int(map->centerZ/10),unsigned(target));
     else
         wcscpy_s(lines[1],128,L"Merkez    Av\u0131n ba\u015flad\u0131\u011f\u0131 konum");
     const float dx=p.x-map->centerX,dz=p.z-map->centerZ;
@@ -3515,7 +3588,7 @@ void CNIFMacroWnd::UpdateHuntMap()
     if (map->hasCenter)
         swprintf_s(lines[2],128,L"Mesafe    %.1f m     |     %s",distance/10,
             distance<=map->radius ? L"Av alan\u0131 i\u00e7inde" : L"Av alan\u0131 d\u0131\u015f\u0131nda");
-    else if (field)
+    else if (mapAvailable)
         wcscpy_s(lines[2],128,L"Merkez ba\u015fka b\u00f6lgede. Yeni bir nokta se\u00e7in.");
     swprintf_s(lines[3],128,L"%dx    |    %u canavar    |    %s",map->zoom,map->count,
         map->tiles[4] ? L"K\u0131rm\u0131z\u0131: canavar" : L"Harita dokusu yok");

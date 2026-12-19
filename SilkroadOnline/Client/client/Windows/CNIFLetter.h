@@ -83,6 +83,7 @@ public:
     // in compose mode 0, to the checked recipients in the guild / union modes; the send buttons stay
     // disabled until timer 25 (5 s) fires. The view closes and the list is read again.
     void OnSendClicked();
+    bool CanSendClassic() const;
     // 0x5C49A0: close the read / write view, read the letters again.
     void CloseDetail();
     // 0x5BFC40: answer the selected letter: the view in write mode addressed to its sender.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CRTMod.h"
+#include "GearDetail.h"
 
 // CRTModEnvMap (RTTI .?AVCRTModEnvMap@@, vftable 0x00E0E874) : public CRTMod.
 // Environment-map render-modifier. Beyond the base CRTMod it adds a render-pass token and two "apply
@@ -15,6 +16,21 @@
 class CRTModEnvMap : public CRTMod
 {
 public:
+    struct Instance
+    {
+        CRTModEnvMap* mod;
+        int material, texture, op;
+        DWORD factor;
+        bool alpha, baseOnly;
+        bool Matches(const Instance& other) const
+        {
+            if (!mod || !other.mod) return mod == other.mod;
+            return baseOnly == other.baseOnly && material == other.material && texture == other.texture &&
+                   op == other.op && alpha == other.alpha;
+        }
+    };
+    PerformancePanel::GearDetail DescribeInstance(Instance& out);
+
     CRTModEnvMap();                   // 0xC83A90
     virtual ~CRTModEnvMap();          // slot 0 (real dtor 0xC833A0; scalar-deleting thunk 0xC833D0)
 

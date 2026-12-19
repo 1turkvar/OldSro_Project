@@ -135,6 +135,7 @@ void CIFFrame::DrawEdgeTiles(int nEdge, bool bVertical, float fAcrossFrom, float
         else             { q[1].u = 1.0f; q[1].v = 0.0f; q[2].u = 1.0f; q[2].v = 1.0f; }
     }
     g_RStateMgr.SetTexture(0, m_apEdgeTex[nEdge]);
+    IFDraw::QuadBatch batch;
 
     int nTile = 0;
     for ( ; nTile < nTiles; ++nTile )
@@ -155,7 +156,7 @@ void CIFFrame::DrawEdgeTiles(int nEdge, bool bVertical, float fAcrossFrom, float
             q[2].x = fTo;   q[2].y = fAcrossTo;
             q[3].x = fFrom; q[3].y = fAcrossTo;
         }
-        IFDraw::DrawQuadFan(q);
+        batch.Push(q);
     }
 
     if ( nRest )
@@ -181,6 +182,7 @@ void CIFFrame::DrawEdgeTiles(int nEdge, bool bVertical, float fAcrossFrom, float
             q[2].x = fTo;   q[2].y = fAcrossTo;
             q[3].x = fFrom; q[3].y = fAcrossTo;
         }
-        IFDraw::DrawQuadFan(q);
+        batch.Push(q);
     }
+    batch.Flush();
 }

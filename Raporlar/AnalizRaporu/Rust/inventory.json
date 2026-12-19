@@ -1,0 +1,242 @@
+{
+  "Common": {
+    "files": 16,
+    "lines": 3261,
+    "layout": 24,
+    "memory": 12,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "JMX_CommonServers": {
+    "files": 410,
+    "lines": 64429,
+    "layout": 948,
+    "memory": 144,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "JMX_Library": {
+    "files": 240,
+    "lines": 46981,
+    "layout": 634,
+    "memory": 185,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "JMX_ServerFramework": {
+    "files": 55,
+    "lines": 12654,
+    "layout": 127,
+    "memory": 31,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SRO_Engine_Tools": {
+    "files": 9,
+    "lines": 1879,
+    "layout": 1,
+    "memory": 8,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/Client/ClientInstanceOptions.h": {
+    "files": 1,
+    "lines": 8,
+    "layout": 0,
+    "memory": 0,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/Client/Landscape": {
+    "files": 68,
+    "lines": 12768,
+    "layout": 409,
+    "memory": 17,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/Client/Launcher": {
+    "files": 72,
+    "lines": 11347,
+    "layout": 209,
+    "memory": 66,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/Client/client": {
+    "files": 2321,
+    "lines": 418917,
+    "layout": 2062,
+    "memory": 3965,
+    "asm": 1,
+    "unsafe": 0
+  },
+  "SilkroadOnline/ConsignmentTrade.h": {
+    "files": 1,
+    "lines": 16,
+    "layout": 0,
+    "memory": 0,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/GoriExchange.h": {
+    "files": 1,
+    "lines": 99,
+    "layout": 0,
+    "memory": 0,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/GuildDonation.h": {
+    "files": 1,
+    "lines": 42,
+    "layout": 0,
+    "memory": 0,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/ItemChestProtocol.h": {
+    "files": 1,
+    "lines": 26,
+    "layout": 0,
+    "memory": 0,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/ItemLinkCommon.h": {
+    "files": 1,
+    "lines": 77,
+    "layout": 0,
+    "memory": 0,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/LiveTooltip.h": {
+    "files": 1,
+    "lines": 11,
+    "layout": 0,
+    "memory": 0,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/OldCapeOptions.h": {
+    "files": 1,
+    "lines": 20,
+    "layout": 0,
+    "memory": 0,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/Server/ConsignmentTrade": {
+    "files": 1,
+    "lines": 118,
+    "layout": 0,
+    "memory": 0,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/Server/GuildPoint": {
+    "files": 1,
+    "lines": 85,
+    "layout": 0,
+    "memory": 2,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/Server/RateTests": {
+    "files": 1,
+    "lines": 104,
+    "layout": 0,
+    "memory": 0,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/Server/SR_GameServer": {
+    "files": 767,
+    "lines": 265503,
+    "layout": 1533,
+    "memory": 306,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/Server/SR_ShardManager": {
+    "files": 107,
+    "lines": 36188,
+    "layout": 314,
+    "memory": 42,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/Server/ServerCommon": {
+    "files": 52,
+    "lines": 27354,
+    "layout": 1317,
+    "memory": 104,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/TitleAchievementCommon.h": {
+    "files": 1,
+    "lines": 8,
+    "layout": 0,
+    "memory": 0,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/TitleData.h": {
+    "files": 1,
+    "lines": 303,
+    "layout": 0,
+    "memory": 0,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/TitleLabels.h": {
+    "files": 1,
+    "lines": 271,
+    "layout": 0,
+    "memory": 0,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/UIProfileFile.h": {
+    "files": 1,
+    "lines": 71,
+    "layout": 0,
+    "memory": 0,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/UIWindowProfile.h": {
+    "files": 1,
+    "lines": 48,
+    "layout": 0,
+    "memory": 0,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "SilkroadOnline/VipBuff.h": {
+    "files": 1,
+    "lines": 36,
+    "layout": 0,
+    "memory": 0,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "tools": {
+    "files": 20,
+    "lines": 3528,
+    "layout": 1,
+    "memory": 16,
+    "asm": 0,
+    "unsafe": 0
+  },
+  "tools/CertificationServer": {
+    "files": 16,
+    "lines": 3852,
+    "layout": 0,
+    "memory": 0,
+    "asm": 0,
+    "unsafe": 2
+  }
+}

@@ -111,7 +111,24 @@ public:
     SEFRenderData::SResource*   m_pRenderResource;      // +0x1D4 shape / textures of the stored object
     IDirect3DTexture9*          m_pTexture;             // +0x1D8 the resource's first texture
     D3DXMATRIX                  m_matWorld;             // +0x1DC the drawing transform (CEFEffect::Render)
-    DWORD                       m_adwUnused21C[3];      // +0x21C never accessed
+    // Reuse the reserved 12 bytes without changing the pool stride.
+    DWORD                       m_particleSteps;
+    DWORD                       m_particleAlpha;
+    DWORD                       m_particleLeaf;
+    void ResolveParticleMotion()
+    {
+        if (m_particleSteps)
+        {
+            m_vPosition += m_vDisplacement * (float)m_particleSteps;
+            m_particleSteps = 0;
+        }
+    }
+    DWORD ParticleColor() const
+    {
+        if (m_particleAlpha == 255)
+            return m_dwDiffuse;
+        return (m_dwDiffuse & 0xffffff) | ((((m_dwDiffuse >> 24) * m_particleAlpha) >> 8) << 24);
+    }
     DWORD                       m_dwDiffuse;            // +0x228 vertex colour
     float                       m_fTexU;                // +0x22C texture rectangle: left
     float                       m_fTexV;                // +0x230                    top

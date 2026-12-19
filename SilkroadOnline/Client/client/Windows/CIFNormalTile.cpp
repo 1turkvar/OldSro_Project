@@ -116,16 +116,24 @@ int CIFNormalTile::DispatchEnabledPhases()
     // The whole cells, full texture coordinates.
     g_RStateMgr.SetTexture(0, m_apEdgeTex[TILE_FILL]);
     ResetEdgeTextureCoordinates();
+    IFDraw::QuadBatch batch;
+    SIFVertex* qFill = m_aEdgeQuad[TILE_FILL];
     for ( int nRow = 0; nRow < nRows; ++nRow )
     {
         for ( int nCol = 0; nCol < nCols; ++nCol )
         {
-            DrawEdgeQuad(TILE_FILL,
-                         (float)((double)(nCol * fill.cx) + fLeft), (float)((double)(nRow * fill.cy) + fTop),
-                         (float)(fLeft + (double)(fill.cx * (nCol + 1))),
-                         (float)(fTop + (double)(fill.cy * (nRow + 1))));
+            const float fX0 = (float)((double)(nCol * fill.cx) + fLeft);
+            const float fY0 = (float)((double)(nRow * fill.cy) + fTop);
+            const float fX1 = (float)(fLeft + (double)(fill.cx * (nCol + 1)));
+            const float fY1 = (float)(fTop + (double)(fill.cy * (nRow + 1)));
+            qFill[0].x = fX0; qFill[0].y = fY0;
+            qFill[1].x = fX1; qFill[1].y = fY0;
+            qFill[2].x = fX1; qFill[2].y = fY1;
+            qFill[3].x = fX0; qFill[3].y = fY1;
+            batch.Push(qFill);
         }
     }
+    batch.Flush();
 
     // The right column: the strip piece cut to the remaining width. The original places it with the
     // strip piece's own size (column start nCols * strip width, rows of the strip height), not the
@@ -135,17 +143,24 @@ int CIFNormalTile::DispatchEnabledPhases()
     if ( nRestX )
     {
         const float fRestX = (float)nRestX;
+        SIFVertex* q = m_aEdgeQuad[TILE_RIGHT_STRIP];
         for ( int nRow = 0; nRow < nRows; ++nRow )
         {
-            SIFVertex* q = m_aEdgeQuad[TILE_RIGHT_STRIP];
             const float fU = (float)(fRestX / (double)strip.cx);
             q[1].u = fU; q[1].v = 0.0f;
             q[2].u = fU; q[2].v = 1.0f;
             const double dX0 = (double)(nCols * strip.cx) + fLeft;
-            DrawEdgeQuad(TILE_RIGHT_STRIP,
-                         (float)dX0, (float)((double)(nRow * strip.cy) + fTop),
-                         (float)(dX0 + fRestX), (float)(fTop + (double)(strip.cy * (nRow + 1))));
+            const float fX0 = (float)dX0;
+            const float fY0 = (float)((double)(nRow * strip.cy) + fTop);
+            const float fX1 = (float)(dX0 + fRestX);
+            const float fY1 = (float)(fTop + (double)(strip.cy * (nRow + 1)));
+            q[0].x = fX0; q[0].y = fY0;
+            q[1].x = fX1; q[1].y = fY0;
+            q[2].x = fX1; q[2].y = fY1;
+            q[3].x = fX0; q[3].y = fY1;
+            batch.Push(q);
         }
+        batch.Flush();
     }
 
     // The bottom row: the bottom piece cut to the remaining height, in columns of the right strip
@@ -155,17 +170,24 @@ int CIFNormalTile::DispatchEnabledPhases()
     if ( nRestY )
     {
         const float fRestY = (float)nRestY;
+        SIFVertex* q = m_aEdgeQuad[TILE_BOTTOM_STRIP];
         for ( int nCol = 0; nCol < nCols; ++nCol )
         {
-            SIFVertex* q = m_aEdgeQuad[TILE_BOTTOM_STRIP];
             const float fV = (float)(fRestY / (double)bottom.cy);
             q[2].u = 1.0f; q[2].v = fV;
             q[3].u = 0.0f; q[3].v = fV;
             const double dY0 = (double)(nRows * strip.cy) + fTop;
-            DrawEdgeQuad(TILE_BOTTOM_STRIP,
-                         (float)((double)(nCol * strip.cx) + fLeft), (float)dY0,
-                         (float)(fLeft + (double)(strip.cx * (nCol + 1))), (float)(dY0 + fRestY));
+            const float fX0 = (float)((double)(nCol * strip.cx) + fLeft);
+            const float fY0 = (float)dY0;
+            const float fX1 = (float)(fLeft + (double)(strip.cx * (nCol + 1)));
+            const float fY1 = (float)(dY0 + fRestY);
+            q[0].x = fX0; q[0].y = fY0;
+            q[1].x = fX1; q[1].y = fY0;
+            q[2].x = fX1; q[2].y = fY1;
+            q[3].x = fX0; q[3].y = fY1;
+            batch.Push(q);
         }
+        batch.Flush();
     }
 
     // The bottom-right cell: the corner piece cut to both remainders (u by its own width, v by the

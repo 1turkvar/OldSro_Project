@@ -50,6 +50,7 @@ public:
     void LoadOptions();
 
     // --- message-map handlers ---
+    void ToggleOptions();
     void ToggleExpanded();
     void SelectHorizontalLayout();
     void SelectVerticalLayout();

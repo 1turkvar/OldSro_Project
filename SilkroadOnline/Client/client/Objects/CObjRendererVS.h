@@ -8,6 +8,7 @@
 #include "BSLib/PoolStl.h"        // LHashMap / LVector
 #include "CObjRenderer.h"
 
+namespace BonePalette { struct Actor; }
 class CVertexShader;
 class CRTGeometry;
 class CRTSocket;
@@ -132,7 +133,7 @@ protected:
     void SelectVertexShader(int nTechnique, int nLight, int nTexCoord);
     // 0xBF0310: the bone palette of a skinned mesh (the sockets pBoneIndices selects) from register 29, 3
     // registers a bone; skipped for the set uploaded last.
-    bool UploadBoneMatrices(const LVector<CRTSocket*>::Type* pBones, const LVector<WORD>::Type* pBoneIndices);
+    bool UploadBoneMatrices(const LVector<CRTSocket*>::Type* pBones, const LVector<WORD>::Type* pBoneIndices, BonePalette::Actor* palette = NULL);
 
     // The object constants of the passes (shared by RenderObject .. RenderObjects): the point light
     // position and the light direction in object space (over the scratch inverse world), then the
@@ -163,7 +164,7 @@ protected:
     // textures and colours, else untextured (the depth pass). pWorld is unused.
     void RenderSkinnedPass(const D3DXMATRIX* pWorld, BOOL bSingleObject);
     // 0xBF29A0: the skinned meshes (TECHNIQUE_SKINNED) with the bone palette of each range.
-    void RenderSkinnedMeshes(unsigned completed = 0);
+    void RenderSkinnedMeshes(unsigned completed, BonePalette::Actor* palette);
     // 0xBF3B70: the dynamic batches unlit; bSingleObject: the batches' textures and materials too.
     void RenderDynamicMeshPass(BOOL bSingleObject);
     // 0xBF3E00: RenderLightmappedMeshes with the fixed-function pipeline (software skinning).
@@ -171,9 +172,9 @@ protected:
     // 0xBF46B0 (RenderScaledObject): the current object untextured, depth-tested without depth writes.
     void RenderObjectDepthPass();
     // 0xBF5700 (RenderObjects): the passes of the geometry's resource. (__usercall, as RenderDynamicMeshes.)
-    void RenderMesh();
+    void RenderMesh(BonePalette::Actor* palette);
     // 0xBF5780 (RenderObjects): RenderMesh's passes twice, culling clockwise then counter-clockwise.
-    void RenderMeshTwoSided();
+    void RenderMeshTwoSided(BonePalette::Actor* palette);
 
     // The helpers of the mesh passes (inlined in the binary).
     // The shader constants of a material colour: c11 = colour * light 0 diffuse, c14 (with the point

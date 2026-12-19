@@ -1,12 +1,16 @@
+#include "CpuGroups.h"
 #include "CICharactor.h"
+#include "WorldLabels.h"
+#include "RenderSnapshot.h"
 #include "CIFTitleWnd.h"
 #include "CAniMixer.h"
 #include "CCompoundObj.h"
 #include "CrowdRender.h"
 #include "SkinQueue.h"
+#include "FieldVisibility.h"
+#include "ModelEquipment.h"
 #include "InstanceStream.h"
-#include "CRTModDriver.h"
-#include "CRTModSet.h"
+
 #include "CIFQuickStateHalfWnd.h"
 #include "CIFQuickStateWnd.h"
 #include "CIFMainPopup.h"
@@ -359,6 +363,7 @@ void CICharactor::OnDestroy()
 // 0x9D1D60 (slot 9)
 void CICharactor::Update()
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupCharacter);
     if (this != g_pLocalPlayer)
         UpdateStealthVisibility();
 
@@ -515,12 +520,33 @@ void CICharactor::Update()
 namespace SkinQueue
 {
     static CICharactor* candidate;
+    static CIEntity* inspected;
+    static PerformancePanel::GearStage rejection;
     static CICharactor* pending[Capacity];
     static unsigned count;
     static bool drawing;
     static bool submitting;
 
     bool Drawing() { return submitting; }
+
+    static bool IsFarCrowdActor(CICharactor* actor, float thresholdSq)
+    {
+        if (!actor || !g_GlobalObj.m_bManyCharacters || !CrowdRender::DetailBudget() ||
+            g_bCaptureMode || FieldVisibility::IntroActive())
+            return false;
+        if (actor == g_pLocalPlayer || actor->GetRideObject() || actor->GetRiderObject())
+            return false;
+        if (g_pCGInterface && g_pCGInterface->m_dwSelectedObjectId == actor->m_dwGID)
+            return false;
+        if (actor->IsExactKindOf(&g_CICUserRuntimeClass) &&
+            static_cast<CICUser*>(actor)->m_pStallModel)
+            return false;
+        const D3DXVECTOR3& eye = g_World.m_camera2.vEye;
+        const float dx = actor->m_vWorldPos.x - eye.x;
+        const float dy = actor->m_vWorldPos.y - eye.y;
+        const float dz = actor->m_vWorldPos.z - eye.z;
+        return dx * dx + dy * dy + dz * dz > thresholdSq;
+    }
 
     void Flush()
     {
@@ -531,17 +557,28 @@ namespace SkinQueue
         const unsigned total = count;
         count = 0;
         drawing = true;
+        const void* protectedModel = NULL;
+        const DWORD selectedId = g_pCGInterface ? g_pCGInterface->m_dwSelectedObjectId : 0;
         for (unsigned i = 0; i < total; ++i)
+        {
+            if (selectedId && pending[i]->m_dwGID == selectedId)
+                protectedModel = pending[i]->GetCompoundObj();
             renderer->QueueRenderItem(pending[i]->GetCompoundObj(), NULL);
+        }
+        const D3DXVECTOR3& eye = g_World.m_camera2.vEye;
+        const bool farActive = g_GlobalObj.m_bManyCharacters && !g_bCaptureMode && !FieldVisibility::IntroActive();
+        CrowdRender::BeginFarPass(farActive, eye.x, eye.y, eye.z, protectedModel);
         renderer->ResetAlphaTestState();
         submitting = true;
         renderer->RenderQueue();
         submitting = false;
+        CrowdRender::EndFarPass();
         renderer->ResetQueue();
         // Labels remain in entity order and follow the opaque depth writes.
         for (unsigned j = 0; j < total; ++j)
         {
-            pending[j]->DrawNameLabels();
+            if (!IsFarCrowdActor(pending[j], (float)CrowdRender::NameDetailDistSq))
+                pending[j]->DrawNameLabels();
             pending[j] = NULL;
         }
         drawing = false;
@@ -549,20 +586,30 @@ namespace SkinQueue
 
     void Before(CIEntity* entity)
     {
+        using namespace PerformancePanel;
+        inspected = entity;
+        rejection = GearContext;
         candidate = NULL;
         if (drawing)
             return;
-        if (count == Capacity)
+        if (count >= Capacity || (count >= ReflectionCapacity && g_World.m_bReflectionPass) ||
+            (count >= 16 && GetCurrentDisplayConfig()->byPreset != SDisplayConfig::PRESET_ULTRA))
             Flush();
-        if (g_GlobalObj.m_bManyCharacters && g_instanceStream.Active() && g_instanceStream.skinVS &&
-            !g_bCaptureMode && !g_GlobalObj.IsSoftwareSkinning() &&
+        if (!g_instanceStream.Active())
+            rejection = GearOff;
+        else if (!g_GlobalObj.m_bManyCharacters)
+            rejection = GearCrowd;
+        else if (g_instanceStream.skinVS && !g_bCaptureMode && !g_GlobalObj.IsSoftwareSkinning() &&
             (entity->IsExactKindOf(&g_CICUserRuntimeClass) || entity->IsExactKindOf(&g_CICMonsterRuntimeClass)))
         {
             CICharactor* actor = static_cast<CICharactor*>(entity);
             CICUser* user = entity->IsExactKindOf(&g_CICUserRuntimeClass) ? static_cast<CICUser*>(actor) : NULL;
-            if (!actor->m_bPointLightActive && !actor->GetRideObject() && !actor->GetRiderObject() &&
-                actor->m_decoList.empty() && (!user || (!user->m_pStallModel && !user->m_byEquipCooldownSeconds)) &&
-                !GetModelRenderer()->GetQueuedObjectCount())
+            if (actor->m_bPointLightActive) rejection = GearLight;
+            else if (actor->GetRideObject() || actor->GetRiderObject()) rejection = GearRide;
+            else if (!actor->m_decoList.empty()) rejection = GearDeco;
+            else if (user && (user->m_pStallModel || user->m_byEquipCooldownSeconds)) rejection = GearStall;
+            else if (GetModelRenderer()->GetQueuedObjectCount()) rejection = GearBusy;
+            else
             {
                 candidate = actor;
                 return;
@@ -573,22 +620,24 @@ namespace SkinQueue
 
     bool Collect(CIObject* object)
     {
+        using namespace PerformancePanel;
         if (!candidate || object != candidate)
-            return false;
-        CCompoundObj* obj = static_cast<CCompoundObj*>(object->GetCompoundObj());
-        CRTModDriver* driver = obj->m_pModDriver;
-        bool plain = obj->m_pSkeleton && obj->m_pTransform && !obj->m_emptyType && obj->GetBehaviorByte() &&
-                     !obj->m_movementEnabled && !obj->m_auxiliaryValue && !(obj->m_flags & 6) &&
-                     obj->m_packedColor == 0xFF000000 && !obj->HasAnyTrailSource() &&
-                     obj->m_callbacks.empty() && obj->m_paletteModifiers.empty();
-        if (plain && driver)
         {
-            for (LList<CRTModSet*>::Type::iterator it = driver->m_activeSets.begin();
-                 plain && it != driver->m_activeSets.end(); ++it)
-                plain = *it && (*it)->m_modifiers.empty();
-            for (size_t i = 0; plain && i < driver->m_aniSets.size(); ++i)
-                plain = driver->m_aniSets[i] && driver->m_aniSets[i]->m_modifiers.empty();
+            if (cpuGroups.active)
+                Equipment().ReachOwner(object->GetCompoundObj(), inspected == object ? rejection : GearContext);
+            return false;
         }
+        CCompoundObj* obj = static_cast<CCompoundObj*>(object->GetCompoundObj());
+        // Resource-bound effects are filtered by geometry key in DrawSkinGroups.
+        bool plain = obj->m_pSkeleton && obj->m_pTransform && !obj->m_emptyType && obj->GetBehaviorByte() &&
+                     !obj->m_movementEnabled;
+        GearStage reason = GearModel;
+        if (plain && (obj->m_auxiliaryValue || (obj->m_flags & 6))) { plain = false; reason = GearFlags; }
+        if (plain && obj->m_packedColor != 0xFF000000) { plain = false; reason = GearColor; }
+        if (plain && obj->HasAnyTrailSource()) { plain = false; reason = GearTrail; }
+        // Detached particle callbacks run after the object's geometry, once per owner.
+        if (cpuGroups.active)
+            Equipment().ReachOwner(obj, plain ? GearQueue : reason);
         if (!plain)
         {
             Flush();
@@ -600,14 +649,22 @@ namespace SkinQueue
     }
 }
 
+#include "ActorVisibility.inl"
+
 // 0x9D20D0 (slot 10)
 void CICharactor::Render()
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupCharacter);
     // Displayed (or the local character / its rider), not a rider drawn on its own, not render-hidden.
     bool bShown = (m_byVisibilityMode != 4 && !IsHidden())
                || this == g_pLocalPlayer || GetRiderObject() == g_pLocalPlayer;
     if (!bShown || (GetRiderObject() && !m_bDrawnByRide) || (m_dwRenderFlags & RENDER_HIDDEN))
+    {
+        if (PerformancePanel::cpuGroups.active && m_pAnimation)
+            PerformancePanel::Equipment().MarkOmission(m_pAnimation->m_pAnim,
+                !bShown || (m_dwRenderFlags & RENDER_HIDDEN) ? PerformancePanel::HiddenGear : PerformancePanel::SpecialGear);
         return;
+    }
 
     // The ride draws first, flagged as drawn by its rider.
     CICharactor* pRide = GetRideObject();
@@ -619,7 +676,11 @@ void CICharactor::Render()
     }
 
     if (g_bCaptureMode && !ShouldRenderInCapture())
+    {
+        if (PerformancePanel::cpuGroups.active && m_pAnimation)
+            PerformancePanel::Equipment().MarkOmission(m_pAnimation->m_pAnim, PerformancePanel::SpecialGear);
         return;
+    }
 
     if (pRide && g_pLocalPlayer == this)
         m_bSkipCullOnce = 1;
@@ -629,9 +690,11 @@ void CICharactor::Render()
 
     if (m_bVisible || (g_pLocalPlayer == this && pRide))
     {
-        for (LList<CIEntity*>::Type::iterator it = m_decoList.begin(); it != m_decoList.end(); ++it)
-            static_cast<CIDeco*>(*it)->Draw();
-        DrawNameLabels();
+        if (!SkinQueue::IsFarCrowdActor(this, (float)CrowdRender::NearDetailDistSq))
+            for (LList<CIEntity*>::Type::iterator it = m_decoList.begin(); it != m_decoList.end(); ++it)
+                static_cast<CIDeco*>(*it)->Draw();
+        if (!SkinQueue::IsFarCrowdActor(this, (float)CrowdRender::NameDetailDistSq))
+            DrawNameLabels();
     }
 }
 
@@ -1829,9 +1892,67 @@ void CICharactor::SetLabelText(const LWString* pText, DWORD dwColor)
     KillTimer(TIMER_LABEL_FADE);
 }
 
+namespace WorldLabels
+{
+    Queue queue = {0};
+
+    void Flush()
+    {
+        unsigned count = queue.End();
+        if (!count || !g_pEntityManager) return;
+        LabelStates<CRStateMgr> states(g_RStateMgr);
+        BeginBatch();
+        const bool canBatch = g_pCGInterface && g_instanceStream.Active();
+        // Pass 1: draw all shareable player names contiguously so icons/NPCs/monsters
+        // do not split the multi-atlas glyph batch (600+ draws -> ~10 draws in crowds).
+        // Pass 2: draw remaining non-shareable labels in original order.
+        CICharactor* deferred[Queue::Capacity];
+        unsigned deferredCount = 0;
+        ShareGlyphs(canBatch);
+        RenderSnapshot::Frame& snapFrame = RenderSnapshot::Current().WriteFrame();
+        for (unsigned i = 0; i < count; ++i)
+        {
+            const Queue::Item& item = queue.items[i];
+            CIEntity* entity = g_pEntityManager->FindEntity(item.id);
+            if (!entity || entity != item.identity)
+                continue;
+            CICharactor* actor = static_cast<CICharactor*>(entity);
+            const bool shareable = canBatch && entity->IsExactKindOf(&g_CICUserRuntimeClass) &&
+                static_cast<CICUser*>(entity)->CanShareNameRun();
+            {
+                RenderSnapshot::DrawCmd cmd;
+                cmd.kind = RenderSnapshot::CMD_WORLD_LABEL;
+                cmd.sortKey = item.id;
+                cmd.branchKey = shareable ? 1u : 0u;
+                cmd.flags = 0;
+                cmd.owner = actor;
+                cmd.resource = NULL;
+                memset(cmd.world, 0, sizeof(cmd.world));
+                snapFrame.PushCommand(cmd);
+            }
+            if (shareable)
+            {
+                actor->DrawNameLabels();
+            }
+            else if (deferredCount < Queue::Capacity)
+            {
+                deferred[deferredCount++] = actor;
+            }
+        }
+        ShareGlyphs(false);
+        for (unsigned i = 0; i < deferredCount; ++i)
+            deferred[i]->DrawNameLabels();
+        EndBatch();
+    }
+}
+
 // 0x9D0A80
 void CICharactor::DrawNameLabels()
 {
+    if (WorldLabels::queue.Add(m_dwEntityId, static_cast<CIEntity*>(this), g_World.m_bReflectionPass != 0))
+        return;
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupNames);
+    PerformancePanel::SectionScope prepare(PerformancePanel::NamePrepare);
     if (g_World.IsOptionEnabled(kWorldOptionHideLabels))
         return;
     if ((m_dwRenderFlags & RENDER_HIDDEN) || (m_dwUnknown464 & 2))
@@ -1842,7 +1963,11 @@ void CICharactor::DrawNameLabels()
     // The name is highlighted (mask slot 5) while the character is the selected object.
     DWORD dwSelected = g_pCGInterface->m_dwSelectedObjectId;
     if (dwSelected && dwSelected == m_dwGID)
-        m_nameFont.AddMaskSlot(CGFontTexture::SLOT_ALL, CGFontTexture::STYLE_BOLD);
+    {
+        if (!m_nameFont.HasMaskInSlot(CGFontTexture::SLOT_CURRENT, CGFontTexture::STYLE_BOLD) ||
+            !m_nameFont.HasMaskInSlot(CGFontTexture::SLOT_ALL, CGFontTexture::STYLE_BOLD))
+            m_nameFont.AddMaskSlot(CGFontTexture::SLOT_ALL, CGFontTexture::STYLE_BOLD);
+    }
     else if (m_nameFont.HasMaskInSlot(CGFontTexture::SLOT_CURRENT, CGFontTexture::STYLE_BOLD))
         m_nameFont.ClearMaskSlot(CGFontTexture::SLOT_ALL, CGFontTexture::STYLE_BOLD);
     m_nameFont.SetUnderline(m_dwDisplayFlags);

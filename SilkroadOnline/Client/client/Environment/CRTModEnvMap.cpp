@@ -1,4 +1,5 @@
 #include "CRTModEnvMap.h"
+#include "ModDataEnvMap.h"
 #include "CGlobalObj.h"   // g_GlobalObj (0x01112FB0): the render context
 #include "CRStateMgr.h"   // g_RStateMgr (0x01112428): the render-state cache and the D3D9 device
 
@@ -54,6 +55,72 @@ CRTModEnvMap::CRTModEnvMap()
 // 0xC833A0 (real dtor; scalar-deleting thunk 0xC833D0 is compiler-generated).
 CRTModEnvMap::~CRTModEnvMap() {}
 
+static DWORD EnvFactor(const EnvMapContextView* ctx)
+{
+    const EnvMapColorSourceView* color = ctx->pColorSource;
+    if (!color) return g_GlobalObj.GetObjectLightColor();
+    DWORD low = (BYTE)(int)(color->f18 * 255.0);
+    DWORD red = (BYTE)(int)(255.0 * color->f14);
+    return 0xff000000u | (red << 16) | (low << 8) | low;
+}
+
+// Snapshot only the common draw state. The colour source stays per actor.
+PerformancePanel::GearDetail CRTModEnvMap::DescribeInstance(Instance& out)
+{
+    using namespace PerformancePanel;
+    if (!m_context08) return GdContext;
+    if (!m_field04) return GdData;
+    const bool active = MeetsContextThreshold() != 0;
+    const EnvMapContextView* ctx = reinterpret_cast<const EnvMapContextView*>(m_context08);
+    const ModDataEnvMap* data = reinterpret_cast<const ModDataEnvMap*>(m_field04);
+    if (active && !g_GlobalObj.GetDetailLevel()) return GdDetail;
+    if (active && (DWORD)ctx->signature4C != 0xff000000u) return GdSignature;
+    if (data->m_header != 0x40000u) return GdHeader;
+    if (data->m_word1 != 1 && data->m_word1 != 2) return GdKind;
+    if (data->m_word1 == 1 ? data->m_word3 != 0xffffffffu : (int)data->m_word3 < 0)
+        return GdTarget;
+    const EnvMapMeshView* mesh = reinterpret_cast<const EnvMapMeshView*>(m_field04);
+    // Reserved04 applies alpha even when the threshold disables reflection.
+    // No environment texture or selector is consumed in that branch.
+    out.baseOnly = !active;
+    if (!active)
+    {
+        out.material = mesh->id;
+        out.texture = -1;
+        out.alpha = (mesh->flags1C & 2) != 0;
+        out.op = 0;
+        out.factor = 0xffffffffu;
+        out.mod = this;
+        return GdNone;
+    }
+    if (mesh->textureHandle < 0) return GdHandle;
+    if (!g_GlobalObj.GetRenderer()) return GdRenderer;
+    if (!g_GlobalObj.GetRenderer()->GetEnvironmentTexture(mesh->textureHandle)) return GdTexture;
+    out.material = mesh->id;
+    out.texture = mesh->textureHandle;
+    out.alpha = (mesh->flags1C & 2) != 0;
+    if (mesh->flags1C & 1)
+    {
+        out.op = 1;
+        out.factor = EnvFactor(ctx);
+    }
+    else if (mesh->applySelector == 0)
+    {
+        out.op = 0;
+        out.factor = mesh->colorFactor;
+    }
+    else if (mesh->applySelector == 1)
+    {
+        out.op = mesh->colorFactor;
+        if ((out.op < D3DTOP_SELECTARG1 || out.op > D3DTOP_ADDSMOOTH) &&
+            out.op != D3DTOP_MODULATEALPHA_ADDCOLOR) return GdOperation;
+        out.factor = 0xffffffffu;
+    }
+    else return GdSelector;
+    out.mod = this;
+    return GdNone;
+}
+
 // 0xC83690 (vslot 4)
 int CRTModEnvMap::Reserved04(int id, int /*param2*/, int* pStateFlags)
 {
@@ -97,21 +164,7 @@ int CRTModEnvMap::Reserved04(int id, int /*param2*/, int* pStateFlags)
     else
     {
         *pStateFlags |= 0x80000000;
-        const EnvMapColorSourceView* pColor = pCtx->pColorSource;
-        if (pColor)
-        {
-            // Pack the float color source into the 0xFFrrggbb texture factor exactly as the original x87
-            // code does (alpha forced to 0xFF via the | 0xFFFFFF00 term).
-            int alpha = static_cast<int>(pColor->f18 * 255.0);
-            int packed = static_cast<unsigned char>(alpha)
-                       | (((static_cast<unsigned char>(alpha)
-                          | ((static_cast<int>(255.0 * pColor->f14) | 0xFFFFFF00) << 8)) << 8));
-            g_RStateMgr.SetRenderState(D3DRS_TEXTUREFACTOR, packed);
-        }
-        else
-        {
-            g_RStateMgr.SetRenderState(D3DRS_TEXTUREFACTOR, g_GlobalObj.GetObjectLightColor());
-        }
+        g_RStateMgr.SetRenderState(D3DRS_TEXTUREFACTOR, EnvFactor(pCtx));
         g_RStateMgr.SetTextureStageState(0, D3DTSS_COLOROP, 4);
         g_RStateMgr.SetTextureStageState(0, D3DTSS_COLORARG1, 2);
         g_RStateMgr.SetTextureStageState(0, D3DTSS_COLORARG2, 3);

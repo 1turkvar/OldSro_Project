@@ -5,6 +5,7 @@
 #include "Data/LevelData.h"
 #include "InstanceStream.h"
 #include "PerformancePanel.h"
+#include "ClothSkin.h"
 #include "NumberFormat.h"   // FormatUnsignedNumber (0xBAA2A0)
 #include "AsyncTextureList.h"                    // ShutdownAsyncObjects
 #include "CTextStringManager.h"                 // g_TextStringManager (0x00EEDE90): the UI text table
@@ -610,7 +611,7 @@ char CGame::OnGraphicsMessage(SGFXMessage* pMsg)
     {
         IResourceMgr* pResourceManager = g_GlobalObj.m_pResourceMgr;
         g_pFontDynVB_EECD74 = static_cast<ISNGDynVB*>(pResourceManager->CreateDynamicVertexBuffer(   // slot 15
-                                  D3DFVF_XYZRHW | D3DFVF_TEX1, 24, 1000));
+                                  D3DFVF_XYZRHW | D3DFVF_TEX1, 24, 4096));
         int nWidth = pMsg->wParam;
         int nHeight = pMsg->lParam;
         g_nBackBufferWidth = nWidth;
@@ -630,6 +631,7 @@ char CGame::OnGraphicsMessage(SGFXMessage* pMsg)
     }
     case 0x803:   // device deleted
         PerformancePanel::Interrupt();
+        ClothSkin::Reset();
         g_World.OnDeviceDeleted();
         if ( g_GlobalObj.m_pEffectManager )
             ShutdownEasyFx();

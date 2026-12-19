@@ -1,5 +1,5 @@
 // Included by CIFCommunity.cpp. All page windows belong to the classic frame.
-// The hidden NIF controls remain the sole owners of network state and dialogs.
+// The NIF controllers still own network state and send actions.
 namespace
 {
     CIFWnd* OldControl(CIFWnd* p,int id){return p->m_resource.FindValueByKey(id,true);}
@@ -165,6 +165,8 @@ namespace
         if(box)box->AddToTopLevelList();
     }
 }
+
+#include "OldGuildDialogs.inl"
 
 bool ClassicPages::Build(CIFWnd* p,int tab)
 {
@@ -599,7 +601,7 @@ void ClassicPages::Action(int id,CNIFGuildWnd* owner)
             offset=0;mailSelected=false;
             return;
         }
-        if(id==41){l->OnWriteClicked();return;}
+        if(id==41){OpenClassicMail(*this,l,NULL,false);return;}
         if(mode)
         {
             if(hit && key)
@@ -639,7 +641,7 @@ void ClassicPages::Action(int id,CNIFGuildWnd* owner)
             if(slot && slot->m_byRowNumber!=0xFF && slot->m_pLetter==l->m_vecSortedLetters[found])
             {
                 l->SelectLetterSlot(slot);
-                if(id==42)l->OpenSelectedLetter();else l->OnDeleteClicked();
+                if(id==42)OpenClassicMail(*this,l,slot,false);else l->OnDeleteClicked();
                 return;
             }
         }

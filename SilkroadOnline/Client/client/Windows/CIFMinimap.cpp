@@ -26,6 +26,7 @@
 #include "CTextureCache.h"                      // AcquireCachedTextureByName / ReleaseCachedTextureByName
 #include "CTextStringManager.h"                 // g_TextStringManager
 #include "CRStateMgr.h"                         // g_RStateMgr
+#include "IFDrawHelpers.h"                      // IFDraw::QuadBatch
 #include "CGFontTexture.h"
 #include "LinearAlgebraAX.h"                    // CLinearAlgebraAX
 #include "StringConvert.h"                      // MultiToLWString
@@ -672,49 +673,69 @@ int CIFMinimap::DispatchEnabledPhases()
     g_RStateMgr.SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
 
     // --- the characters inside the view: monsters (uniques), animals, NPCs, other players ---
+    // Batch all markers by texture (at most 5 draw calls instead of 1 DrawPrimitiveUP per actor)
+    // and compare squared distance to avoid per-actor sqrt().
     SMapQuad quad;
     quad.SetDepth(1.0f, 0.1f);
     SetTransposedTexCoords(&quad);
+    enum { MK_MONSTER = 0, MK_UNIQUE, MK_ANIMAL, MK_NPC, MK_PLAYER, MK_COUNT };
+    IDirect3DTexture9* aMarkerTex[MK_COUNT] = { m_pMonsterTex, m_pUniqueTex, m_pAnimalTex, m_pNpcTex, m_pOtherPlayerTex };
+    IFDraw::QuadBatch aMarkerBatch[MK_COUNT];
+    const float fMaxDist = fHalfWidth - 8.0f;
+    const float fMaxDistSq = (fMaxDist > 0.0f) ? (fMaxDist * fMaxDist) : 0.0f;
+    const float fZoomOverRegion = m_fZoom / kRegionSize;
+    const float fPlayerX = g_pLocalPlayer->m_vLocalPos.x;
+    const float fPlayerZ = g_pLocalPlayer->m_vLocalPos.z;
+    const float fOriginX = fViewX + fHalfWidth;
+    const float fOriginY = fViewY + fHalfHeight;
     typedef CClassLink<CICharactor> CharLink;
     for ( CharLink* pLink = CharLink::IterFirst(); pLink; pLink = CharLink::IterNext() )
     {
         CICharactor* pChar = CONTAINING_RECORD(pLink, CICharactor, m_charLink);
         if ( !pChar->CanDisplay() )
             continue;
-        const float fDeltaX = pChar->m_vWorldPos.x - g_pLocalPlayer->m_vLocalPos.x;
-        const float fDeltaZ = pChar->m_vWorldPos.z - g_pLocalPlayer->m_vLocalPos.z;
-        const float fRelX = fDeltaX / kRegionSize;
-        const float fRelZ = fDeltaZ / kRegionSize;
-        const float fDistance = (float)sqrt(fRelX * m_fZoom * (fRelX * m_fZoom) + fRelZ * m_fZoom * (fRelZ * m_fZoom));
-        if ( fHalfWidth - 8.0f <= fDistance )
+        const float fScaledX = (pChar->m_vWorldPos.x - fPlayerX) * fZoomOverRegion;
+        const float fScaledZ = (pChar->m_vWorldPos.z - fPlayerZ) * fZoomOverRegion;
+        if ( fScaledX * fScaledX + fScaledZ * fScaledZ >= fMaxDistSq )
             continue;
+        int nBucket;
         if ( pChar->IsKindOf(&g_CICMonsterRuntimeClass) )
         {
             const BYTE byRarity = static_cast<CICMonster*>(pChar)->m_byRarity;
             const bool bUnique = byRarity == CICMonster::RARITY_UNIQUE || byRarity == CICMonster::RARITY_UNIQUE_EVENT;
-            g_RStateMgr.SetTexture(0, bUnique ? m_pUniqueTex : m_pMonsterTex);
+            nBucket = bUnique ? MK_UNIQUE : MK_MONSTER;
         }
         else if ( pChar->IsKindOf(&g_CICCosRuntimeClass) )
         {
-            g_RStateMgr.SetTexture(0, m_pAnimalTex);
+            nBucket = MK_ANIMAL;
         }
         else if ( pChar->IsKindOf(&g_CICNPCRuntimeClass) )
         {
-            g_RStateMgr.SetTexture(0, m_pNpcTex);
+            nBucket = MK_NPC;
         }
         else if ( pChar->IsKindOf(&g_CICUserRuntimeClass) )
         {
-            g_RStateMgr.SetTexture(0, m_pOtherPlayerTex);
+            nBucket = MK_PLAYER;
         }
         else
         {
             continue;
         }
-        const float fX = fViewX + fHalfWidth + m_fZoom * fRelX;
-        const float fY = fViewY + fHalfHeight - m_fZoom * fRelZ;
+        const float fX = fOriginX + fScaledX;
+        const float fY = fOriginY - fScaledZ;
         quad.SetRect(fX - 4.0f, fY - 4.0f, fX + 4.0f, fY + 4.0f);
         quad.Offset(-kTexelOffset, -kTexelOffset);
-        DrawMarkerQuad(quad);
+        if ( aMarkerBatch[nBucket].m_count == IFDraw::QuadBatch::kMaxQuads - 1 )
+            g_RStateMgr.SetTexture(0, aMarkerTex[nBucket]);
+        aMarkerBatch[nBucket].Push(quad.aVertices);
+    }
+    for ( int nBucket = 0; nBucket < MK_COUNT; ++nBucket )
+    {
+        if ( aMarkerBatch[nBucket].m_count > 0 )
+        {
+            g_RStateMgr.SetTexture(0, aMarkerTex[nBucket]);
+            aMarkerBatch[nBucket].Flush();
+        }
     }
 
     const int nResult = CIFWnd::DispatchEnabledPhases();

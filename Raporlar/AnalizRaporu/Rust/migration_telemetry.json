@@ -1,0 +1,110 @@
+{
+  "project_name": "OldSro_Project",
+  "legacy_language": "C++03",
+  "user": "developer",
+  "model": null,
+  "source_url": "",
+  "scope_summary": "Planning only. SilkroadOnline scanner and separate tracked source census. VC8 synthetic baseline only. No Rust port or production benchmark.",
+  "started_at_epoch": 1797658607.1574447,
+  "completed_at": null,
+  "_active_bucket": null,
+  "_bucket_seconds": {
+    "discovery": 47.64758539199829,
+    "blueprint": 248.67243123054504,
+    "rewrite": 0.0,
+    "test_heal": 0.0,
+    "parity": 0.0,
+    "pgo_bench": 0.0
+  },
+  "story": {
+    "headline": "",
+    "intro": "",
+    "ch1_narrative": "",
+    "ch2_narrative": "",
+    "ch3_narrative": "",
+    "ch4_narrative": "",
+    "ch5_narrative": ""
+  },
+  "census": {
+    "before": {
+      "scanned": true,
+      "files": 3388,
+      "code_loc": 572078,
+      "comment_loc": 164198,
+      "comment_pct": 28.7,
+      "max_file_loc": 11383,
+      "avg_file_loc": 217,
+      "files_under_400_pct": 88.2,
+      "doc_tests": 0,
+      "max_nesting_depth": 10,
+      "avg_fn_loc": 320,
+      "hazards_count": 125440,
+      "latent_bugs_found": 2
+    },
+    "after": {
+      "scanned": false,
+      "files": 0,
+      "code_loc": 0,
+      "comment_loc": 0,
+      "comment_pct": null,
+      "max_file_loc": 0,
+      "avg_file_loc": 0,
+      "files_under_400_pct": null,
+      "doc_tests": 0,
+      "max_nesting_depth": null,
+      "avg_fn_loc": null,
+      "unsafe_blocks": null,
+      "forbid_unsafe": false,
+      "branch_coverage_pct": null,
+      "clippy_warnings": null
+    }
+  },
+  "opportunities": [
+    {
+      "category": "latent_bug",
+      "title": "SM-021",
+      "file": "SilkroadOnline/Server/ServerCommon/RefDataShop.cpp:903",
+      "description": "Price row allocated without release on skipped or validated path. Static finding only."
+    },
+    {
+      "category": "latent_bug",
+      "title": "GS-202",
+      "file": "SilkroadOnline/Server/SR_GameServer/AsyncQuery.cpp:631",
+      "description": "COS_OP_2 reaches assign without initializing szSql. Reachability not established."
+    },
+    {
+      "category": "architecture",
+      "title": "Read-only profile checker",
+      "file": "SilkroadOnline/Server/ServerCommon/LevelProfileFile.h",
+      "description": "Keep SMC as the single writer; compare both profile images offline."
+    },
+    {
+      "category": "safety",
+      "title": "GlobalItemLink",
+      "file": "SilkroadOnline/Server/SR_GameServer/GlobalItemLink.h",
+      "description": "Compare bounded codec results offline before any service integration."
+    }
+  ],
+  "test_iterations": [],
+  "parity_iterations": [],
+  "benchmarks": [
+    {
+      "stage": "legacy_baseline",
+      "label": "VC8 x86 O2, profile + ItemLink",
+      "wall_time_ms": 60.49,
+      "peak_rss_mb": 5.15,
+      "speedup": 1.0,
+      "notes": "Median of ten timed batches after one warmup. PeakWorkingSetSize MiB. Synthetic CPU only, not full game."
+    }
+  ],
+  "time_buckets": [],
+  "scorecard": [],
+  "roi": {},
+  "spotlight": {
+    "explanation": "",
+    "legacy_file": "",
+    "legacy_code": "",
+    "rust_file": "",
+    "rust_code": ""
+  }
+}

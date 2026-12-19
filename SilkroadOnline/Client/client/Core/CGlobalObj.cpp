@@ -107,9 +107,10 @@ void CGlobalObj::InitDeviceCaps(IDirect3D9* pD3D, IDirect3DDevice9* pDevice, int
         bSoftwareSkinning = m_caps.VertexShaderVersion < kVertexShader11 || m_nMaxSkinBones < MAX_SKIN_BONES_LOW
                             || m_caps.DeviceType == D3DDEVTYPE_SW;
     }
+    // A recreated device can have different capabilities from its predecessor.
+    m_bSoftwareSkinning = bSoftwareSkinning;
     if ( bSoftwareSkinning )
     {
-        m_bSoftwareSkinning = TRUE;
         m_nMaxSkinBones = MAX_SKIN_BONES_LOW;
         m_nDetailLevel = 0;
     }

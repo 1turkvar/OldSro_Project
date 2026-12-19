@@ -218,9 +218,12 @@ unsigned CObjRendererVS::DrawStaticRun(const SRenderItem* items, unsigned count)
     }
 
     const float mode[4] = { GetRenderOption() ? 1.0f : 0.0f, GetRenderMode() ? 1.0f : 0.0f, 0, 0 };
-    SetMaterialColorConstants(material->m_data.material.Diffuse);
-    SetMaterialTexture(flags, g->GetMaterialTexture(0));
-    g_RStateMgr.FlushRenderStates();
+    {
+        PerformancePanel::ModelScope materialTime(PerformancePanel::ModelMaterial);
+        SetMaterialColorConstants(material->m_data.material.Diffuse);
+        SetMaterialTexture(flags, g->GetMaterialTexture(0));
+        g_RStateMgr.FlushRenderStates();
+    }
     const DWORD fogEnable = g_RStateMgr.m_adwRenderState[D3DRS_FOGENABLE];
     const DWORD fogColor = g_RStateMgr.m_adwRenderState[D3DRS_FOGCOLOR];
     const DWORD colorOp = g_RStateMgr.GetCachedTextureStageState(0, D3DTSS_COLOROP);

@@ -1,3 +1,4 @@
+#include "CpuGroups.h"
 #include "CEFRenderSystem.h"
 
 #include <string.h>              // memcpy
@@ -90,6 +91,7 @@ void CEFRenderSystem::ApplyRenderStates()
 // ---- Flush (0xCAFA70) ----------------------------------------------------------------------------
 void CEFRenderSystem::Flush()
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupEffects);
     if (m_nQueuedVertices && m_nQueuedIndices)
     {
         // Upload the staged vertices and indices into the dynamic buffers (the checked-iterator

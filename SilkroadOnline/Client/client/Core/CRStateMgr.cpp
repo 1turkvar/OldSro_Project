@@ -13,6 +13,20 @@ int CRStateMgr::s_nRef = 0;
 // 0x01112428 (static initialiser 0xD79060, atexit 0xD7E5A0)
 CRStateMgr g_RStateMgr;
 
+namespace
+{
+    // O(1) pending render-state tracker for the singleton g_RStateMgr.
+    // Avoids std::map red-black tree find/insert/erase/clear heap churn on every draw call.
+    BYTE  s_pendingFlag[CRStateMgr::kMaxRenderState];
+    DWORD s_pendingVal[CRStateMgr::kMaxRenderState];
+    DWORD s_pendingStates[CRStateMgr::kMaxRenderState];
+    unsigned s_pendingCount = 0;
+
+    enum { kMaxCachedVSConst = 29 };
+    float s_vsConst[kMaxCachedVSConst * 4];
+    BYTE  s_vsConstValid[kMaxCachedVSConst];
+}
+
 // 0xBBEDB0
 CRStateMgr::CRStateMgr()
 {
@@ -54,16 +68,73 @@ void CRStateMgr::ResetCachedStates()
     for ( int nLight = 0; nLight < kMaxLight; ++nLight )
         m_adwLightEnable[nLight] = kInvalidState;
 
+    memset(s_pendingFlag, 0, sizeof(s_pendingFlag));
+    s_pendingCount = 0;
+    memset(s_vsConstValid, 0, sizeof(s_vsConstValid));
     m_mapPendingRenderState.clear();
+}
+
+HRESULT CRStateMgr::SetVertexShaderConstantF(UINT StartRegister, const float* pConstantData, UINT Vector4fCount)
+{
+    if ( !pConstantData || !Vector4fCount || StartRegister + Vector4fCount > kMaxCachedVSConst )
+        return m_pDevice->SetVertexShaderConstantF(StartRegister, pConstantData, Vector4fCount);
+
+    UINT first = 0;
+    while ( first < Vector4fCount && s_vsConstValid[StartRegister + first] &&
+            memcmp(&s_vsConst[(StartRegister + first) * 4], pConstantData + first * 4, 16) == 0 )
+        ++first;
+    if ( first == Vector4fCount )
+        return D3D_OK;
+
+    UINT end = Vector4fCount;
+    while ( end > first && s_vsConstValid[StartRegister + end - 1] &&
+            memcmp(&s_vsConst[(StartRegister + end - 1) * 4], pConstantData + (end - 1) * 4, 16) == 0 )
+        --end;
+
+    const HRESULT hr = m_pDevice->SetVertexShaderConstantF(StartRegister + first, pConstantData + first * 4, end - first);
+    if ( SUCCEEDED(hr) )
+    {
+        memcpy(&s_vsConst[(StartRegister + first) * 4], pConstantData + first * 4, (end - first) * 16);
+        memset(&s_vsConstValid[StartRegister + first], 1, end - first);
+    }
+    else
+    {
+        memset(&s_vsConstValid[StartRegister + first], 0, end - first);
+    }
+    return hr;
+}
+
+void CRStateMgr::ClearPendingRenderState(D3DRENDERSTATETYPE state)
+{
+    if ( (unsigned)state < kMaxRenderState )
+    {
+        if ( s_pendingFlag[state] == 1 )
+            s_pendingFlag[state] = 2;
+    }
+    else
+        m_mapPendingRenderState.erase(state);
 }
 
 // 0x471360
 void CRStateMgr::SetRenderState(D3DRENDERSTATETYPE state, DWORD dwValue)
 {
+    if ( (unsigned)state < kMaxRenderState )
+    {
+        if ( m_adwRenderState[state] == dwValue )
+        {
+            if ( s_pendingFlag[state] == 1 )
+                s_pendingFlag[state] = 2;
+            return;
+        }
+        if ( s_pendingFlag[state] == 0 )
+            s_pendingStates[s_pendingCount++] = state;
+        s_pendingFlag[state] = 1;
+        s_pendingVal[state] = dwValue;
+        return;
+    }
     LMap<DWORD, DWORD>::Type::iterator it = m_mapPendingRenderState.find(state);
     if ( m_adwRenderState[state] == dwValue )
     {
-        // Back to the value the device has: the pending change is cancelled.
         if ( it != m_mapPendingRenderState.end() )
             m_mapPendingRenderState.erase(it);
     }
@@ -80,6 +151,15 @@ void CRStateMgr::SetRenderState(D3DRENDERSTATETYPE state, DWORD dwValue)
 // 0x478500
 HRESULT CRStateMgr::GetRenderState(D3DRENDERSTATETYPE state, DWORD* pdwValue)
 {
+    if ( (unsigned)state < kMaxRenderState )
+    {
+        if ( s_pendingFlag[state] == 1 )
+        {
+            *pdwValue = s_pendingVal[state];
+            return D3D_OK;
+        }
+        return m_pDevice->GetRenderState(state, pdwValue);
+    }
     LMap<DWORD, DWORD>::Type::iterator it = m_mapPendingRenderState.find(state);
     if ( it == m_mapPendingRenderState.end() )
         return m_pDevice->GetRenderState(state, pdwValue);
@@ -90,11 +170,32 @@ HRESULT CRStateMgr::GetRenderState(D3DRENDERSTATETYPE state, DWORD* pdwValue)
 // 0x4700A0
 void CRStateMgr::FlushRenderStates()
 {
-    for ( LMap<DWORD, DWORD>::Type::iterator it = m_mapPendingRenderState.begin();
-          it != m_mapPendingRenderState.end(); ++it )
+    if ( s_pendingCount )
     {
-        m_adwRenderState[it->first] = it->second;
-        m_pDevice->SetRenderState(static_cast<D3DRENDERSTATETYPE>(it->first), it->second);
+        for ( unsigned i = 0; i < s_pendingCount; ++i )
+        {
+            const DWORD st = s_pendingStates[i];
+            const BYTE flag = s_pendingFlag[st];
+            s_pendingFlag[st] = 0;
+            if ( flag != 1 )
+                continue;
+            const DWORD val = s_pendingVal[st];
+            if ( m_adwRenderState[st] != val )
+            {
+                m_adwRenderState[st] = val;
+                m_pDevice->SetRenderState(static_cast<D3DRENDERSTATETYPE>(st), val);
+            }
+        }
+        s_pendingCount = 0;
     }
-    m_mapPendingRenderState.clear();
+    if ( !m_mapPendingRenderState.empty() )
+    {
+        for ( LMap<DWORD, DWORD>::Type::iterator it = m_mapPendingRenderState.begin();
+              it != m_mapPendingRenderState.end(); ++it )
+        {
+            m_adwRenderState[it->first] = it->second;
+            m_pDevice->SetRenderState(static_cast<D3DRENDERSTATETYPE>(it->first), it->second);
+        }
+        m_mapPendingRenderState.clear();
+    }
 }

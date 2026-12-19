@@ -8405,6 +8405,36 @@ int CGInterface::OnKeyDown(int nChar, int nRepCnt, DWORD dwFlags)
         return 1;
     if ( m_nTargetingMode )
         return IsTargetingModeActive();   // 0x779180 (the key arguments unused)
+    if ( nChar == VK_F7 && (GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000) )
+    {
+        if ( !(HIWORD(dwFlags) & KF_REPEAT) )
+            PerformancePanel::ToggleCrowdBudget();
+        return 1;
+    }
+    if ( nChar == VK_F8 && (GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000) )
+    {
+        if ( !(HIWORD(dwFlags) & KF_REPEAT) )
+            PerformancePanel::TogglePoseTexture();
+        return 1;
+    }
+    if ( nChar == VK_F10 && (GetKeyState(VK_CONTROL) & 0x8000) )
+    {
+        if ( !(HIWORD(dwFlags) & KF_REPEAT) )
+            PerformancePanel::ToggleDetails((GetKeyState(VK_SHIFT) & 0x8000) != 0);
+        return 1;
+    }
+    if ( nChar == VK_F9 && (GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000) )
+    {
+        if ( !(HIWORD(dwFlags) & KF_REPEAT) )
+            PerformancePanel::Toggle(true, true);
+        return 1;
+    }
+    if ( nChar == VK_F12 && (GetKeyState(VK_CONTROL) & 0x8000) )
+    {
+        if ( !(HIWORD(dwFlags) & KF_REPEAT) )
+            PerformancePanel::CaptureAll();
+        return 1;
+    }
     if ( nChar == VK_F11 && (GetKeyState(VK_CONTROL) & 0x8000) )
     {
         if ( !(HIWORD(dwFlags) & KF_REPEAT) )

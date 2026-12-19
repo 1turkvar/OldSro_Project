@@ -1,5 +1,6 @@
 #include "CGFontTexture.h"
 #include "InstanceStream.h"
+#include "WorldLabels.h"
 #include "CD3DApplication.h"
 #include <math.h>
 #include "CGFontCharManager.h"     // g_GFontCharManager, SGFontChar, g_aGFontQuad_EEDDA8
@@ -549,7 +550,41 @@ CGFontTexture::SExtent16* CGFontTexture::UpdateTextExtent(SExtent16* pOut)
     return pOut;
 }
 
+static void DrawFontBox(const float* bounds, DWORD tint)
+{
+    PerformancePanel::SectionScope submitTime(PerformancePanel::NameSubmit);
+    g_RStateMgr.SetFVF(kFontFVF);
+    const float fBoxLeft = bounds[0], fBoxTop = bounds[1];
+    const float fRight = bounds[2], fBottom = bounds[3];
+    g_aGFontQuad_EEDDA8[0].x = fBoxLeft;
+    g_aGFontQuad_EEDDA8[0].y = fBoxTop;
+    g_aGFontQuad_EEDDA8[1].x = fRight;
+    g_aGFontQuad_EEDDA8[1].y = fBoxTop;
+    g_aGFontQuad_EEDDA8[2].x = fRight;
+    g_aGFontQuad_EEDDA8[2].y = fBottom;
+    g_aGFontQuad_EEDDA8[3].x = fBoxLeft;
+    g_aGFontQuad_EEDDA8[3].y = fBottom;
+    g_RStateMgr.SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG2);
+    g_RStateMgr.SetTextureStageState(0, D3DTSS_COLORARG2, D3DTA_TFACTOR);
+    g_RStateMgr.SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    g_RStateMgr.SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TFACTOR);
+    g_RStateMgr.SetRenderState(D3DRS_TEXTUREFACTOR, tint);
+    int nBaseVertex;
+    if ( g_pFontDynVB_EECD74->vtbl->AppendVertices(g_pFontDynVB_EECD74, g_aGFontQuad_EEDDA8,
+                                                   sizeof(g_aGFontQuad_EEDDA8), &nBaseVertex) )
+    {
+        IDirect3DVertexBuffer9* pBuffer = g_pFontDynVB_EECD74->vtbl->GetVertexBuffer(g_pFontDynVB_EECD74);
+        g_RStateMgr.m_pDevice->SetStreamSource(0, pBuffer, 0, sizeof(SNGFontVertex));
+        g_RStateMgr.DrawPrimitive(D3DPT_TRIANGLEFAN, nBaseVertex, 2);
+    }
+}
+
 #include "GlyphRun.inl"
+
+bool WorldLabels::SharingGlyphs()
+{
+    return sharingLabels;
+}
 
 // 0x8B48B0
 void CGFontTexture::DrawTextAt(int x, int y, BYTE byAlpha)
@@ -563,47 +598,39 @@ void CGFontTexture::DrawTextRun(int x, int y, BYTE byAlpha, bool label)
     float fX = fLeft;
     float fY = (float)y - 0.5f;
 
-    DWORD dwFog;
-    g_RStateMgr.GetRenderState(D3DRS_FOGENABLE, &dwFog);
-    if ( dwFog )
-        g_RStateMgr.SetRenderState(D3DRS_FOGENABLE, FALSE);
-
     const DWORD dwColor = ((DWORD)byAlpha << 24) | (m_dwDefaultColor & 0x00FFFFFF);
 
-    // The background box, one pixel around the text.
-    if ( m_dwBackColor && m_nTextWidth > 0 )
+    // UI runs flush locally before the caller can change clipping or draw icons.
+    // Keep the original box and underline paths for non-label text.
+    // Boxed text (>=4 glyphs) is also batched: SGlyphRun::AddQuad(NULL, ...) emits
+    // the solid background quad ahead of the glyphs in exact painter order.
+    const bool batch = !m_dwUnderline && (label || m_listGlyphs.size() >= 4) &&
+                       g_instanceStream.Active();
+    const bool share = label && sharingLabels && batch;
+    if (sharedLabels.count && (!share || sharedLabels.scale != m_fScale))
+        sharedLabels.Flush();
+    DWORD dwFog = 0;
+    if (!share)
     {
-        g_RStateMgr.SetFVF(kFontFVF);
-        const float fRight = fLeft + m_nTextWidth + 1.0f;
-        const float fBottom = m_nTextHeight + fY + 1.0f;
-        const float fBoxLeft = fLeft - 1.0f;
-        const float fBoxTop = fY - 1.0f;
-        g_aGFontQuad_EEDDA8[0].x = fBoxLeft;
-        g_aGFontQuad_EEDDA8[0].y = fBoxTop;
-        g_aGFontQuad_EEDDA8[1].x = fRight;
-        g_aGFontQuad_EEDDA8[1].y = fBoxTop;
-        g_aGFontQuad_EEDDA8[2].x = fRight;
-        g_aGFontQuad_EEDDA8[2].y = fBottom;
-        g_aGFontQuad_EEDDA8[3].x = fBoxLeft;
-        g_aGFontQuad_EEDDA8[3].y = fBottom;
-        g_RStateMgr.SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG2);
-        g_RStateMgr.SetTextureStageState(0, D3DTSS_COLORARG2, D3DTA_TFACTOR);
-        g_RStateMgr.SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
-        g_RStateMgr.SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TFACTOR);
-        g_RStateMgr.SetRenderState(D3DRS_TEXTUREFACTOR, m_dwBackColor);
-        int nBaseVertex;
-        if ( g_pFontDynVB_EECD74->vtbl->AppendVertices(g_pFontDynVB_EECD74, g_aGFontQuad_EEDDA8,
-                                                       sizeof(g_aGFontQuad_EEDDA8), &nBaseVertex) )
-        {
-            IDirect3DVertexBuffer9* pBuffer = g_pFontDynVB_EECD74->vtbl->GetVertexBuffer(g_pFontDynVB_EECD74);
-            g_RStateMgr.m_pDevice->SetStreamSource(0, pBuffer, 0, sizeof(SNGFontVertex));
-            g_RStateMgr.DrawPrimitive(D3DPT_TRIANGLEFAN, nBaseVertex, 2);
-        }
+        if (s_hasWorldFog)
+            dwFog = s_worldFog;
+        else
+            g_RStateMgr.GetRenderState(D3DRS_FOGENABLE, &dwFog);
+        if (dwFog) g_RStateMgr.SetRenderState(D3DRS_FOGENABLE, FALSE);
     }
-
-    // The glyphs, wrapped as laid out.
-    const bool batch = label && !m_dwUnderline && g_instanceStream.Active();
-    SGlyphRun run((m_nStyle & STYLE_SHADOW) != 0, m_fScale, dwColor);
+    SGlyphRun local((m_nStyle & STYLE_SHADOW) != 0, m_fScale, dwColor);
+    SGlyphRun& run = share ? sharedLabels : local;
+    run.color = dwColor;
+    run.shadow = local.shadow;
+    run.scale = m_fScale;
+    if (m_dwBackColor && m_nTextWidth > 0)
+    {
+        const float bounds[] = { fLeft - 1, fY - 1, fLeft + m_nTextWidth + 1, fY + m_nTextHeight + 1 };
+        if (batch)
+            run.AddQuad(NULL, bounds[0], bounds[1], bounds[2], bounds[3], m_dwBackColor);
+        else
+            DrawFontBox(bounds, m_dwBackColor);
+    }
     const int nLineHeight = GetFontHeight();
     unsigned int nLineWidth = 0;
     for ( LList<SGFontChar*>::Type::iterator it = m_listGlyphs.begin(); it != m_listGlyphs.end(); ++it )
@@ -632,11 +659,15 @@ void CGFontTexture::DrawTextRun(int x, int y, BYTE byAlpha, bool label)
             if (batch)
                 run.Append(pGlyph, fGlyphX, fY);
             else
+            {
+                PerformancePanel::SectionScope submitTime(PerformancePanel::NameSubmit);
                 pGlyph->Draw(fGlyphX, fY, dwColor, m_nStyle & STYLE_SHADOW, m_fScale);
+            }
             if ( m_dwUnderline )
             {
                 const int nLineY = (int)(((float)(unsigned int)nLineHeight + fY + (float)(unsigned int)m_nLineSpacing)
                                          * m_fScale);
+                PerformancePanel::SectionScope underlineTime(PerformancePanel::NameSubmit);
                 DrawScreenLine((int)(fGlyphX * m_fScale), nLineY, (int)((fWidth + fGlyphX) * m_fScale), nLineY,
                                dwColor, g_aGFontQuad_EEDDA8[0].z);
                 g_RStateMgr.SetFVF(kFontFVF);
@@ -644,6 +675,7 @@ void CGFontTexture::DrawTextRun(int x, int y, BYTE byAlpha, bool label)
             fX = fWidth + fGlyphX;
         }
     }
+    if (share) return;
     run.Flush();
 
     if ( dwFog )
@@ -717,6 +749,14 @@ void CGFontTexture::RenderBackground(const D3DXVECTOR3* pScreen, BYTE byAlpha)
     if ( m_listGlyphs.empty() )
         return;
 
+    if (sharingLabels && !m_dwUnderline && g_instanceStream.Active())
+    {
+        for (int j = 0; j < 4; ++j) g_aGFontQuad_EEDDA8[j].z = pScreen->z;
+        DrawTextRun((int)(pScreen->x - (float)(m_nTextWidth / 2)), (int)(pScreen->y - (float)(m_nTextHeight / 2)),
+                    byAlpha, true);
+        return;
+    }
+    sharedLabels.Flush();
     g_RStateMgr.SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
     g_RStateMgr.SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
     g_RStateMgr.SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);

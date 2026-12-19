@@ -1,4 +1,5 @@
 #include "CEFElement.h"
+#include "InstanceStream.h"
 
 #include <math.h>            // fabs
 #include <string.h>          // memcpy
@@ -49,6 +50,8 @@ CEFElement::CEFElement()
     D3DXMatrixIdentity(&m_matShapeRotation);
     D3DXMatrixIdentity(&m_matShapeRotVelocity);
     D3DXMatrixIdentity(&m_matWorld);
+    m_particleSteps = m_particleLeaf = 0;
+    m_particleAlpha = 255;
 }
 
 // 0xC86B90
@@ -124,6 +127,11 @@ void CEFElement::CacheRenderResource()
 void CEFElement::Init()
 {
     CacheRenderResource();
+    CEFStoredObject* node = m_pGroup->m_pUpdater->m_pStoredObject;
+    m_particleSteps = 0;
+    m_particleAlpha = 255;
+    m_particleLeaf = node->m_renderCommand.m_pCommand->m_nCommandId == EF_RENDER_QUAD &&
+                     !node->m_children.GetHead() && !node->m_bSavePosition;
 
     // The orientation of the source element; a group that detaches the rotation keeps only the
     // translation rows.
@@ -150,6 +158,7 @@ void CEFElement::Init()
 
     // The position of the source, made relative to the group's position anchor.
     pSource = m_pGroup->m_pSourceElement;
+    pSource->ResolveParticleMotion();
     m_vSavedPosition = pSource->m_vPosition;
     m_vPosition = m_vSavedPosition;
     m_vDisplacement = pSource->m_vDisplacement;
@@ -182,6 +191,13 @@ void CEFElement::Init()
 // 0xC8C210
 void CEFElement::RenderQuad()
 {
+    ++g_instanceStream.particleFallback;
+    if (m_particleSteps)
+    {
+        ResolveParticleMotion();
+        memcpy(&m_matWorld._41, &m_vPosition, sizeof(m_vPosition));
+    }
+    const DWORD tint = ParticleColor();
     if (g_EFScratchVertices.size() < 4)
         g_EFScratchVertices.resize(4);
     SEFVertex* pVertices = &g_EFScratchVertices[0];
@@ -189,7 +205,7 @@ void CEFElement::RenderQuad()
     for (int i = 0; i < 4; ++i)
     {
         PlaceVertex(pVertices[i], this);
-        pVertices[i].color = m_dwDiffuse;
+        pVertices[i].color = tint;
     }
 
     // The texture rectangle, clockwise from the top left.
@@ -615,6 +631,18 @@ void CEFElement::ApplyKeyCommands(LList<IEECommand*>::Type& commands)
         CEFElement* pSource = m_pGroup->m_pSourceElement;
         CEFElement* pPrev = m_pPrevInGroup;
 
+        // Position and velocity commands end the linear segment. Commands that
+        // read a sibling must see its current position even before it renders.
+        const int id = pCommand->m_nCommandId;
+        if (id >= 0x13 && id <= 0x4B)
+        {
+            ResolveParticleMotion();
+            if (id <= 0x39 || id >= 0x4A)
+            {
+                if (pPrev) pPrev->ResolveParticleMotion();
+                if (pSource) pSource->ResolveParticleMotion();
+            }
+        }
         switch (pCommand->m_nCommandId)
         {
         // ---- orientation: the matrix parameter ------------------------------------------------------
@@ -866,10 +894,12 @@ void CEFElement::ApplyKeyCommands(LList<IEECommand*>::Type& commands)
         case 0x4F:
             m_bNoZWrite = 1;
             m_dwDiffuse = FrameParam<DWORD>(pCommand);
-            if (g_byEFAlpha != 0xFF)
+            // Capture the multiplier now. Other effects overwrite g_byEFAlpha before rendering.
+            m_particleAlpha = g_byEFAlpha;
+            if (!m_particleLeaf)
             {
-                DWORD dwAlpha = ((m_dwDiffuse >> 24) * g_byEFAlpha) >> 8;
-                m_dwDiffuse = (m_dwDiffuse & 0x00FFFFFF) | (dwAlpha << 24);
+                m_dwDiffuse = ParticleColor();
+                m_particleAlpha = 255;
             }
             break;
         case 0x50:

@@ -253,9 +253,7 @@ void CIFBubbleFrame::Draw(BYTE byAlpha)
         g_RStateMgr.SetTextureStageState(0, D3DTSS_ALPHAARG2, D3DTA_TFACTOR);
         g_RStateMgr.SetRenderState(D3DRS_TEXTUREFACTOR, (DWORD)byAlpha << 24);
     }
-    // The fog state is read (and not used afterwards) and fog switched off.
-    DWORD dwFog;
-    g_RStateMgr.GetRenderState(D3DRS_FOGENABLE, &dwFog);
+    // Fog is switched off without an unused GetRenderState driver query.
     g_RStateMgr.SetRenderState(D3DRS_FOGENABLE, FALSE);
     g_RStateMgr.SetFVF(IFDraw::IF_FVF);
     g_RStateMgr.SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);

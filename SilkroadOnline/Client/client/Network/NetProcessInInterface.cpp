@@ -2851,6 +2851,8 @@ void CNetProcessIn::OnLetterText(CMsgStreamBuffer* pMsg)
         *pMsg >> byIndex;
         *pMsg >> strTextNarrow;
         LWString strText = MultiToLWString(strTextNarrow);
+        if(CIFCommunity::ReceiveClassicLetter(byIndex,strText))return;
+        if(!g_charDependentData.GetStoredEntry(byIndex))return;
         g_charDependentData.SetStoredEntryText(byIndex, strText);
         static_cast<CNIFLetter*>(g_pCGInterface->FindWnd177Child700())->OpenLetterByIndex(byIndex);
     }

@@ -134,7 +134,7 @@ int CRTModProgEquipPow::Reserved04(int /*id*/, int /*param2*/, int* pStateFlags)
 
     D3DXMATRIX matScrollT;
     D3DXMatrixTranspose(&matScrollT, &m_matScroll);   // import thunk 0xAA3AFE
-    g_RStateMgr.m_pDevice->SetVertexShaderConstantF(17, matScrollT, 4);
+    g_RStateMgr.SetVertexShaderConstantF(17, matScrollT, 4);
     return g_RStateMgr.m_pDevice->SetTransform(D3DTS_TEXTURE0, &m_matTexture0);
 }
 
@@ -159,6 +159,6 @@ int CRTModProgEquipPow::Reserved05(int /*id*/, int* pStateFlags)
 
     // The renderer's default texture matrix (IObjRenderer slot 12) for both paths.
     const D3DXMATRIX* pDefault = g_GlobalObj.GetRenderer()->GetMatrixE4();   // 0xBC1030
-    g_RStateMgr.m_pDevice->SetVertexShaderConstantF(17, *pDefault, 4);
+    g_RStateMgr.SetVertexShaderConstantF(17, *pDefault, 4);
     return g_RStateMgr.m_pDevice->SetTransform(D3DTS_TEXTURE0, pDefault);
 }

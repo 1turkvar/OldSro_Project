@@ -1,5 +1,6 @@
 #include "CD3DApplication.h"
 #include "PresentPolicy.h"
+#include "VertexPath.h"
 #include "GraphicsBackend.h"
 #include "CD3DSettingsDialog.h"
 #include "CMsgHandler.h"
@@ -860,8 +861,7 @@ HRESULT CD3DApplication::Initialize3DEnvironment(bool requireOn12)
         DisplayErrorMsg(D3DAPPERR_NULLREFDEVICE, MSG_NONE);
     }
 
-    // The client creates every hardware device with mixed vertex processing (the SDK maps HARDWARE_VP /
-    // PURE_HARDWARE_VP to hardware processing), and always multithreaded.
+    // Preserve the legacy flags for low-capability and fallback devices.
     DWORD behaviorFlags;
     VERTEXPROCESSING_TYPE vertexProcessingType = m_d3dSettings.GetVertexProcessingType();
     if (vertexProcessingType == SOFTWARE_VP)
@@ -873,15 +873,24 @@ HRESULT CD3DApplication::Initialize3DEnvironment(bool requireOn12)
         behaviorFlags = 0;   // TODO: throw exception (SDK comment)
     behaviorFlags |= D3DCREATE_MULTITHREADED;
 
-    // Create the device
-    D3DPRESENT_PARAMETERS requested = m_d3dpp;
-    hr = m_pD3D->CreateDevice(m_d3dSettings.AdapterOrdinal(), pDeviceInfo->DeviceType, m_hWndFocus,
-                              behaviorFlags, &m_d3dpp, &m_pd3dDevice);
-    if (PresentPolicy::RetrySingle(hr, requested))
+    const DWORD legacy = behaviorFlags;
+    behaviorFlags = VertexPath::Preferred(legacy, pDeviceInfo->DeviceType, pDeviceInfo->Caps);
+    const D3DPRESENT_PARAMETERS original = m_d3dpp;
+    for (;;)
     {
+        D3DPRESENT_PARAMETERS requested = original;
         m_d3dpp = requested;
         hr = m_pD3D->CreateDevice(m_d3dSettings.AdapterOrdinal(), pDeviceInfo->DeviceType, m_hWndFocus,
                                   behaviorFlags, &m_d3dpp, &m_pd3dDevice);
+        if (PresentPolicy::RetrySingle(hr, requested))
+        {
+            m_d3dpp = requested;
+            hr = m_pD3D->CreateDevice(m_d3dSettings.AdapterOrdinal(), pDeviceInfo->DeviceType, m_hWndFocus,
+                                      behaviorFlags, &m_d3dpp, &m_pd3dDevice);
+        }
+        if (SUCCEEDED(hr) || behaviorFlags == legacy || hr == D3DERR_DEVICELOST) break;
+        ClientLog_Write(CLOG_RENDER, "VP", "HW create failed hr=0x%08X retry=MIX", (unsigned)hr);
+        behaviorFlags = legacy;
     }
     if (requireOn12 && SUCCEEDED(hr) && !GraphicsBackend::IsOn12(m_pd3dDevice))
     {
@@ -910,6 +919,10 @@ HRESULT CD3DApplication::Initialize3DEnvironment(bool requireOn12)
         // Store device Caps
         m_pd3dDevice->GetDeviceCaps(&m_d3dCaps);
         m_dwCreateFlags = behaviorFlags;
+        VertexPath::Current().Init(m_pd3dDevice, behaviorFlags);
+        ClientLog_Write(CLOG_RENDER, "VP", "mode=%s sw_active=%u vs=0x%X constants=%u",
+            VertexPath::Current().Mode(), (unsigned)VertexPath::Current().software,
+            (unsigned)m_d3dCaps.VertexShaderVersion, (unsigned)m_d3dCaps.MaxVertexShaderConst);
 
         // Store device description
         if (pDeviceInfo->DeviceType == D3DDEVTYPE_REF)

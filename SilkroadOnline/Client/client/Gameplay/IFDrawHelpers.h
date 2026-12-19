@@ -47,4 +47,43 @@ namespace IFDraw
             g_RStateMgr.DrawPrimitive(D3DPT_TRIANGLEFAN, nBaseVertex, 2);
         }
     }
+
+    // Batch consecutive same-state quads into a single TRIANGLELIST upload and DrawPrimitive call.
+    struct QuadBatch
+    {
+        enum { kMaxQuads = 64 };
+        SIFVertex m_vertices[kMaxQuads * 6];
+        int       m_count;
+
+        QuadBatch() : m_count(0) {}
+
+        void Push(const SIFVertex* q)
+        {
+            SIFVertex* out = m_vertices + m_count * 6;
+            out[0] = q[0];
+            out[1] = q[1];
+            out[2] = q[2];
+            out[3] = q[0];
+            out[4] = q[2];
+            out[5] = q[3];
+            ++m_count;
+            if ( m_count == kMaxQuads )
+                Flush();
+        }
+
+        void Flush()
+        {
+            if ( m_count <= 0 )
+                return;
+            int nBaseVertex;
+            if ( g_pFontDynVB_EECD74->vtbl->AppendVertices(g_pFontDynVB_EECD74, m_vertices,
+                                                         (unsigned)(m_count * 6 * sizeof(SIFVertex)), &nBaseVertex) )
+            {
+                IDirect3DVertexBuffer9* pBuffer = g_pFontDynVB_EECD74->vtbl->GetVertexBuffer(g_pFontDynVB_EECD74);
+                g_RStateMgr.m_pDevice->SetStreamSource(0, pBuffer, 0, sizeof(SIFVertex));
+                g_RStateMgr.DrawPrimitive(D3DPT_TRIANGLELIST, nBaseVertex, (UINT)(m_count * 2));
+            }
+            m_count = 0;
+        }
+    };
 }

@@ -38,6 +38,12 @@ public:
     static bool ShowingClassicPage(int tab);
     static void HideClassic();
     static void InvalidateGuild();
+    static void BeginNativeLetterRead();
+    static bool ReceiveClassicLetter(BYTE index,const LWString& text);
+    static bool ConfirmClassicDelete(DWORD box,BYTE index);
+    static void TrackClassicDelete(DWORD box,BYTE index);
+    virtual int SetVisible(unsigned char visible);
+    virtual char CloseWindow();
     void OnGuildClick();
     virtual void UpdateChildrenAndOrder();
     virtual int OnMouseWheel(int keys,int delta,int x,int y);

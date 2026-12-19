@@ -10,6 +10,7 @@
 #include "CGFXMainFrame.h"                      // the main frame (0x0110F7D0): its camera, the next process
 #include "CRStateMgr.h"   // g_RStateMgr (0x01112428): the render-state cache and the D3D9 device
 #include "ClientNet.h"                 // g_pClientNet: the gateway requests
+#include "FieldVisibility.h"
 #include "Landscape/MapEngine/SWorld.h"                         // g_World
 #include "CIntro.h"                             // g_Intro: the intro camera path and script
 #include "CIFScrollBar.h"                       // the unity-server scroll bar (control 71)
@@ -248,6 +249,7 @@ int CPSTitle::DispatchEnabledPhases()
 {
     CPSOuterInterface::DispatchEnabledPhases();
     g_RStateMgr.SetRenderState(D3DRS_ZENABLE, 1);
+    FieldVisibility::IntroScope introVisibility;
     return g_World.Draw(0);
 }
 

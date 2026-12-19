@@ -1,4 +1,5 @@
 #include "CResObject.h"
+#include "SkinLayoutCache.h"
 #include "PrimGroup.h"
 #include "PrimAniGroup.h"                  // PrimAniGroup / g_poolPrimAniGroup
 #include "CVBStatic.h"
@@ -120,6 +121,7 @@ CResObject::CResObject()
 // 0xBE5D70. Clear, return the palette to its pool; the members destroy themselves.
 CResObject::~CResObject()
 {
+    SkinLayoutCache::Invalidate(this);
     CResObject::Clear();
     g_poolModPalette.Delete(m_pPalette);
     m_pPalette = 0;
@@ -832,6 +834,7 @@ BOOL CResObject::ClearAnimations()
 // 0xBD2900
 void CResObject::ReleaseRenderBuffers(unsigned int nWhich)
 {
+    SkinLayoutCache::Invalidate(this);
     if (nWhich <= 1 && m_pVertexBuffer)
     {
         g_poolVBStatic.Delete(m_pVertexBuffer);
@@ -1148,6 +1151,7 @@ namespace
 // 0xBE6710
 BOOL CResObject::BuildRenderIndexBuffers(MeshBatchVector& vecMeshBatches, MeshBatchVector& vecLightmapBatches, BOOL bLod)
 {
+    SkinLayoutCache::Invalidate(this);
     if (m_nCurMaterialSet > 4
         && !BSAssertDialog(495, kResObjectH, "(iMtrlID >= 0) && (iMtrlID < MATERIALSET_MAXCOUNTMAX)"))
         __debugbreak();

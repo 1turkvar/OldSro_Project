@@ -10,6 +10,58 @@ namespace CrowdRender
 
     enum { CharacterThreshold = 100 };
     inline bool IsCrowded(int characters) { return characters >= CharacterThreshold; }
+    // Distance-squared thresholds (world units^2) for crowded detail budget (v3 Step 4).
+    enum { NearDetailDistSq = 260 * 260, NameDetailDistSq = 300 * 300 };
+    inline bool& DetailBudget()
+    {
+        static bool enabled = true;
+        return enabled;
+    }
+    inline bool ShouldSkipFarDetails(float distSq, bool crowded)
+    {
+        return crowded && DetailBudget() && distSq > (float)NearDetailDistSq;
+    }
+    inline bool ShouldSkipFarNames(float distSq, bool crowded)
+    {
+        return crowded && DetailBudget() && distSq > (float)NameDetailDistSq;
+    }
+    inline bool AllowClothPhysics(int lodIndex, bool crowded)
+    {
+        return !(crowded && DetailBudget() && lodIndex >= 1);
+    }
+    struct PassContext
+    {
+        bool active;
+        float eyeX, eyeY, eyeZ;
+        const void* protectedModel;
+    };
+    inline PassContext& CurrentPass()
+    {
+        static PassContext ctx = {false, 0.0f, 0.0f, 0.0f, NULL};
+        return ctx;
+    }
+    inline void BeginFarPass(bool active, float x, float y, float z, const void* protectedModel)
+    {
+        PassContext& ctx = CurrentPass();
+        ctx.active = active && DetailBudget();
+        ctx.eyeX = x; ctx.eyeY = y; ctx.eyeZ = z;
+        ctx.protectedModel = protectedModel;
+    }
+    inline void EndFarPass()
+    {
+        CurrentPass().active = false;
+        CurrentPass().protectedModel = NULL;
+    }
+    inline bool SkipFarEffects(const void* model, float x, float y, float z)
+    {
+        const PassContext& ctx = CurrentPass();
+        if (!ctx.active || model == ctx.protectedModel)
+            return false;
+        const float dx = x - ctx.eyeX;
+        const float dy = y - ctx.eyeY;
+        const float dz = z - ctx.eyeZ;
+        return dx * dx + dy * dy + dz * dz > (float)NearDetailDistSq;
+    }
     struct ReflectionStats { unsigned size, rendered, reused; };
     inline ReflectionStats& WaterStats()
     {
@@ -28,13 +80,16 @@ namespace CrowdRender
     // Existing LOD levels 0..4. A level transition always starts with a fresh pose.
     inline int SkipLimit(int level)
     {
-        return level >= 4 ? 2 : level >= 2 ? 1 : 0;
+        if (DetailBudget())
+            return level >= 4 ? 4 : level >= 3 ? 3 : level >= 2 ? 2 : level >= 1 ? 1 : 0;
+        return level >= 4 ? 3 : level >= 3 ? 2 : level >= 2 ? 1 : 0;
     }
 
     // Negative values encode a one-time phase, never a skipped transition frame.
+    // Stagger crowd actors evenly across frames on both D3D9 and D3D9On12 to avoid lockstep CPU spikes.
     inline int InitialSkip(int limit, unsigned id)
     {
-        return limit && On12Active() ? -1 - (int)(id % (limit + 1)) : limit;
+        return limit ? -1 - (int)(id % (limit + 1)) : 0;
     }
 
     inline bool SkipPose(int& skipped, int limit, unsigned elapsed)
@@ -44,7 +99,9 @@ namespace CrowdRender
             skipped = -1 - skipped;
             return false;
         }
-        if (elapsed && elapsed <= 25 && skipped < limit && (skipped + 2) * elapsed <= 60)
+        const unsigned maxElapsed = DetailBudget() ? 50u : 33u;
+        const unsigned maxSpan = DetailBudget() ? 140u : 100u;
+        if (elapsed && elapsed <= maxElapsed && skipped < limit && (skipped + 2) * elapsed <= maxSpan)
         {
             ++skipped;
             return true;

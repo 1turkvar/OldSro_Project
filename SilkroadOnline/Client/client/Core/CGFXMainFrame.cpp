@@ -1,5 +1,7 @@
 #include "CGFXMainFrame.h"
 #include "PerformancePanel.h"
+#include "RenderSnapshot.h"
+#include "RenderThread.h"
 #include "BSLib/BSDebug.h"   // BSAssertDialog (0x49E490)
 #include "CProcess.h"
 #include "CGWnd.h"
@@ -291,6 +293,12 @@ char CGFXMainFrame::RenderProcess()
 
     if ( !g_pCamera )
         return 0;
+    static bool s_ownerBound = false;
+    if ( !s_ownerBound )
+    {
+        RenderThread::Current().SetDeviceOwnerThread(GetCurrentThreadId());
+        s_ownerBound = true;
+    }
     if ( !g_bAppActive )
     {
         PerformancePanel::CancelFrame();
@@ -303,16 +311,35 @@ char CGFXMainFrame::RenderProcess()
     if ( !g_pCamera->BeginScene() )                   // video slot 25
     {
         PerformancePanel::CancelFrame();
+        RenderSnapshot::Current().DrainAllReleases();
         return 1;
     }
+    RenderSnapshot::Current().BeginWrite();
     SendGraphicsMessage(GFXMSG_RENDER_3D, 0, 0);
     m_pProcess->DispatchEnabledPhases();              // process slot 13: the 3D pass
-    SendGraphicsMessage(GFXMSG_RENDER_2D, 0, 0);
-    m_pProcess->OnPhaseMiddle();                      // process slot 14: the 2D pass
-    for ( LList<CGWnd*>::Type::iterator it = CGWnd::s_rootWindows.begin(); it != CGWnd::s_rootWindows.end(); ++it )
-        (*it)->CGWnd::DispatchEnabledPhasesAlias();   // draw each root window
-    SendGraphicsMessage(GFXMSG_POST_RENDER, 0, 0);
+    {
+        PerformancePanel::CpuScope uiTime(PerformancePanel::GroupUI);
+        SendGraphicsMessage(GFXMSG_RENDER_2D, 0, 0);
+        m_pProcess->OnPhaseMiddle();                      // process slot 14: the 2D pass
+        RenderSnapshot::Frame& snapFrame = RenderSnapshot::Current().WriteFrame();
+        for ( LList<CGWnd*>::Type::iterator it = CGWnd::s_rootWindows.begin(); it != CGWnd::s_rootWindows.end(); ++it )
+        {
+            RenderSnapshot::DrawCmd cmd;
+            cmd.kind = RenderSnapshot::CMD_UI_QUAD;
+            cmd.sortKey = 0;
+            cmd.branchKey = 0;
+            cmd.flags = 0;
+            cmd.owner = *it;
+            cmd.resource = NULL;
+            memset(cmd.world, 0, sizeof(cmd.world));
+            snapFrame.PushCommand(cmd);
+            (*it)->CGWnd::DispatchEnabledPhasesAlias();   // draw each root window
+        }
+        SendGraphicsMessage(GFXMSG_POST_RENDER, 0, 0);
+    }
     g_pCamera->EndScene();                            // video slot 26
+    RenderSnapshot::Current().Swap();
+    RenderSnapshot::Current().ReadFrameMutable().DrainReleases();
     PerformancePanel::BeforePresent();
     bool presented = g_pCamera->Present(NULL, NULL, NULL, NULL);       // video slot 27
     PerformancePanel::AfterPresent(presented);

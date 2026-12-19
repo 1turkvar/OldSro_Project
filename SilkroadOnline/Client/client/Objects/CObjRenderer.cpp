@@ -1,5 +1,10 @@
 #include "CObjRenderer.h"
 #include "InstanceStream.h"
+#include "FieldVisibility.h"
+FieldVisibility::Pool FieldVisibility::terrain = {0};
+FieldVisibility::ActorPool FieldVisibility::actors = {0};
+FieldVisibility::Counters FieldVisibility::totals = {0};
+const void* FieldVisibility::current = NULL;
 #include "CVBDynamic.h"
 #include "CPrimTexture.h"
 #include "CEffectParticle.h"
@@ -95,6 +100,9 @@ void CObjRenderer::Release()
     InvalidateDeviceObjects();
     ReleaseEnvironmentTextures();
     m_visibilityQueue.clear();
+    FieldVisibility::current = NULL;
+    FieldVisibility::actors.Release();
+    FieldVisibility::terrain.Release();
     m_visibleChecker.Release();
     if (m_pEnvTextureMatrix)
     {
@@ -128,6 +136,9 @@ void CObjRenderer::InvalidateDeviceObjects()
     if (pEffectManager)
         pEffectManager->InvalidateDeviceObjects();
     m_visibilityQueue.clear();
+    FieldVisibility::current = NULL;
+    FieldVisibility::actors.Release();
+    FieldVisibility::terrain.Release();
     m_visibleChecker.ReleaseQuery();
 }
 
@@ -235,9 +246,8 @@ void CObjRenderer::ReleaseEnvironmentTextures()
 // slot 9 (0xC41090): NULL until the textures are loaded.
 IDirect3DTexture9* CObjRenderer::GetEnvironmentTexture(int nIndex)
 {
-    if (!m_bEnvTexturesLoaded)
+    if (!m_bEnvTexturesLoaded || (unsigned)nIndex >= ENV_TEXTURE_COUNT || !m_apEnvTexture[nIndex])
         return NULL;
-    // quirk: a texture that failed to load is NULL here and is dereferenced.
     return m_apEnvTexture[nIndex]->m_runtime.GetTexture();
 }
 
@@ -500,7 +510,7 @@ void CObjRenderer::UpdateVisibilityChecks(DWORD dwElapsed)
                 if (it == m_visibilityQueue.end())
                     it = m_visibilityQueue.begin();
                 CEffectParticle* p = *it++;
-                if (!IsParticleTestable(p) || !p->m_field54)
+                if (p->m_visibilityTicket || !IsParticleTestable(p) || !p->m_field54)
                     continue;
                 D3DXVECTOR3 position(p->m_worldPosition);
                 D3DXVECTOR3 direction = eye - position;

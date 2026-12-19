@@ -69,6 +69,47 @@ namespace OldGuild
             return member.Confirm(guild,self,command,target,exists);
         }
     };
+    enum { GrantRows=5, RightsPerMember=5 };
+    inline unsigned int GrantIndex(unsigned int row,unsigned int count,bool descending)
+    {
+        return row>=count?count:descending?count-1-row:row;
+    }
+    inline bool GrantCell(int control,int& row,int& bit)
+    {
+        if(control<2111 || control>2195)return false;
+        row=(control-2111)/20;
+        bit=(control-2111)%20;
+        return row<GrantRows && bit<RightsPerMember;
+    }
+    inline bool EditGrant(unsigned long& flags,int bit,bool checked,bool master,int limited)
+    {
+        if(!master || bit<0 || bit>=RightsPerMember)return false;
+        unsigned long mask=1UL<<bit;
+        if(mask==4 && checked && !(flags&mask) && limited>12)return false;
+        if(checked)flags|=mask;else flags&=~mask;
+        return true;
+    }
+    struct LetterKey
+    {
+        unsigned long player,id,time;
+        int index;
+        LetterKey():player(0),id(0),time(0),index(-1){}
+        bool Matches(unsigned long who,int slot,unsigned long value,unsigned long stamp,bool sameSender) const
+        {
+            return player && player==who && index>=0 && index<255 && index==slot &&
+                   id==value && time==stamp && sameSender;
+        }
+    };
+    inline bool DeliverRead(unsigned long reader,unsigned long window,bool readView)
+    {
+        return reader && reader==window && readView;
+    }
+    inline bool CanCompose(unsigned long player,unsigned long current,int mode,int liveMode,
+                           bool enabled,bool sameRecipients)
+    {
+        return player && player==current && mode>=0 && mode<=2 && mode==liveMode &&
+               enabled && (mode==0 || sameRecipients);
+    }
     inline int Page(int first,int count)
     {
         if(first<=0 || count<=Rows) return 0;

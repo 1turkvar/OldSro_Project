@@ -1,4 +1,5 @@
 #include "VipIcons.h"
+#include "ModelEquipment.h"
 #include "CICUser.h"
 #include "CIFTitleWnd.h"
 #include "SilkroadOnline/TitleAchievementCommon.h"
@@ -37,6 +38,7 @@ static DWORD s_spawnTitle=0;
 #include "SEquipCooldownWndView.h"
 #include "CNInterfaceResource.h"                // g_NInterfaceResource: the interface windows by id
 #include "CGInterface.h"
+#include "WorldLabels.h"
 #include "TypeID.h"                             // STypeID: the shield / job-suit predicates
 #include "WStringFromQuotedLine.h"              // the siege title text
 #include "GlobalEffectManager.h"   // g_ppCommonIconTextures (0..2 job icons, 4 name flag, 5 monster marker, 6..11 siege marks), g_fortressIconTextures
@@ -359,6 +361,16 @@ void CICUser::Render()
 {
     if (!ShouldDisplay())
         return;
+    if (PerformancePanel::cpuGroups.active && m_pAnimation && m_pAnimation->m_pAnim)
+    {
+        const CCObjCharacter* character = static_cast<const CCObjCharacter*>(m_pAnimation);
+        const CCObjCharacter::EquipVisualMap& visuals = character->m_mapEquipVisuals;
+        for (CCObjCharacter::EquipVisualMap::const_iterator it = visuals.begin(); it != visuals.end(); ++it)
+        {
+            PerformancePanel::Equipment().Add(character->m_pAnim, it->second.nResource);
+            PerformancePanel::Equipment().Add(character->m_pAnim, it->second.nResource2);
+        }
+    }
     CICharactor::Render();
     if (!m_bVisible)
         return;
@@ -424,6 +436,12 @@ void CICUser::Render()
 // 0x9DEA30 (slot 15)
 void CICUser::OnTransformChanged(int nKind, int nParam)
 {
+    // WorldLabels already checked this exact user has no icons, guild or bars.
+    if (nKind == TRANSFORM_STATUS && WorldLabels::SharingGlyphs())
+    {
+        CICharactor::OnTransformChanged(nKind, nParam);
+        return;
+    }
     if (nKind == TRANSFORM_STATUS)
     {
         // nParam is the screen position of the labels (CICharactor::DrawNameLabels). The icons are
@@ -462,6 +480,13 @@ void CICUser::OnTransformChanged(int nKind, int nParam)
 
 // Part of 0x9DEA30: the job icon right of the name, the name-flag icon left of it.
 BYTE ClientVipTier(CIGIDObject* obj);
+bool CICUser::CanShareNameRun()
+{
+    if (m_pGuild || ShouldDrawStatusBars()) return false;
+    return !g_Game.m_gameOptions.bShowOwnName ||
+        (GetObjectKind() == KIND_DEFAULT && !HasNameFlag() && !VipIcons::Visible(ClientVipTier(this)));
+}
+
 void CICUser::DrawNameIcons(SNGFontVertex* quad)
 {
     float fRight = quad[1].x;   // right edge of the name background

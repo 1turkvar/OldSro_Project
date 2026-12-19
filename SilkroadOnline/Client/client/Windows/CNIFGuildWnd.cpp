@@ -164,9 +164,10 @@ namespace
     }
 
     // A message-box framed dialog of class pClass (control nControlId under pParent).
-    CIFFrame* CreateFramedDialog(CNIFWnd* pParent, SGWndRuntimeClass* pClass, RECT* pRect, int nControlId)
+    CIFFrame* CreateFramedDialog(CGWnd* pParent, SGWndRuntimeClass* pClass, RECT* pRect, int nControlId)
     {
         CIFFrame* pDialog = static_cast<CIFFrame*>(CGWnd::CreateWnd(pParent, pClass, pRect, nControlId, 0));
+        if(!pDialog)return NULL;
         pDialog->LoadFrameTextures(LString(kFrameTexturePath));
         return pDialog;
     }
@@ -174,6 +175,7 @@ namespace
     // Centre pDialog on the screen, bring it to the front and show it.
     void ShowCentred(CIFFrame* pDialog)
     {
+        if(!pDialog)return;
         const int nCenterX = GetCurrentDisplayConfig()->nScreenWidth / 2;
         const int nCenterY = GetCurrentDisplayConfig()->nScreenHeight / 2;
         SIZE size;
@@ -306,6 +308,15 @@ int CNIFGuildWnd::OnKeyDown(int nKey, int /*nArg2*/, int /*nArg3*/)
 }
 
 // 0x5B3D30
+void CNIFGuildWnd::CancelClassicBox()
+{
+    if(m_pMsgBox && m_pMsgBox->GetParam("ClassicGuild")!=MAXDWORD)
+    {
+        m_pMsgBox->SetVisible(0);
+        DestroyMsgBox();
+    }
+}
+
 void CNIFGuildWnd::DestroyMsgBox()
 {
     if ( m_pMsgBox )
@@ -690,9 +701,16 @@ void CNIFGuildWnd::OnMemberButtonClicked()
     RunMemberAction(nButton);
 }
 
+CNIFGuildGrantPow* CNIFGuildWnd::GrantEditor()
+{
+    CNIFWnd* page=static_cast<CNIFWnd*>(FindChildById(CONTROL_GUILD_PAGE));
+    return page?static_cast<CNIFGuildGrantPow*>(page->FindChildById(CONTROL_GRANT_POW)):NULL;
+}
+
 void CNIFGuildWnd::RunMemberAction(int nButton)
 {
     if(nButton<0 || nButton>=MEMBER_BUTTON_COUNT) return;
+    CIFCommunity* frame=CIFCommunity::ShowingClassicPage(0)?CIFCommunity::Current():NULL;
     switch ( nButton )
     {
     case BUTTON_INVITE:
@@ -730,6 +748,12 @@ void CNIFGuildWnd::RunMemberAction(int nButton)
                                                CIFMessageBox::LISTBUTTONS_YES_NO, 280, 144);
                 m_pMsgBox->SetVisible(1);
                 m_pMsgBox->SetNotifyTarget(this);
+                if(frame)
+                {
+                    // LAYOUT_SIMPLE sends m_dwPayloadWndId, OnExpelBoxResult expects this box.
+                    m_pMsgBox->m_dwPayloadWndId=(DWORD)m_pMsgBox;
+                    m_pMsgBox->AddToTopLevelList();
+                }
                 g_pCGInterface->CenterWndOnScreen(m_pMsgBox, 0);
             }
             else DestroyMsgBox();
@@ -760,10 +784,13 @@ void CNIFGuildWnd::RunMemberAction(int nButton)
         {
             RECT rcDialog = { 0, 0, 286, 310 };
             CNIFWnd* pGuildPage = static_cast<CNIFWnd*>(FindChildById(CONTROL_GUILD_PAGE));
-            if ( !pGuildPage->FindChildById(CONTROL_POSITION_GRANT) )
+            CGWnd* parent=frame?static_cast<CGWnd*>(frame):static_cast<CGWnd*>(pGuildPage);
+            if ( parent && !(frame?frame->GetChildById(CONTROL_POSITION_GRANT):pGuildPage->FindChildById(CONTROL_POSITION_GRANT)) )
             {
-                CIFFrame* pDialog = CreateFramedDialog(pGuildPage, &g_CIFGuildPositionGrantRuntimeClass,
+                CIFFrame* pDialog = CreateFramedDialog(parent, &g_CIFGuildPositionGrantRuntimeClass,
                                                       &rcDialog, CONTROL_POSITION_GRANT);
+                if(!pDialog)return;
+                if(frame)pDialog->AddToTopLevelList();
                 pDialog->SetText(Text(L"UIIT_CTL_GUILD_POSITION_GRANT"));
                 static_cast<CIFGuildPositionGrant*>(pDialog)->SetMemberId(m_dwSelectedMemberId);
                 ShowCentred(pDialog);
@@ -780,10 +807,12 @@ void CNIFGuildWnd::OpenGuildPointUpWnd()
         return;
     RECT rcDialog = { 0, 0, 360, 240 };
     CNIFWnd* pGuildPage = static_cast<CNIFWnd*>(FindChildById(CONTROL_GUILD_PAGE));
-    if ( pGuildPage->FindChildById(CONTROL_GUILD_POINT_UP) )
-        return;
-    CIFFrame* pDialog = CreateFramedDialog(pGuildPage, &g_CIFGuildPointUpRuntimeClass, &rcDialog,
+    CIFCommunity* frame=CIFCommunity::ShowingClassicPage(0)?CIFCommunity::Current():NULL;
+    CGWnd* parent=frame?static_cast<CGWnd*>(frame):static_cast<CGWnd*>(pGuildPage);
+    if(!parent || (frame?frame->GetChildById(CONTROL_GUILD_POINT_UP):pGuildPage->FindChildById(CONTROL_GUILD_POINT_UP)))return;
+    CIFFrame* pDialog = CreateFramedDialog(parent, &g_CIFGuildPointUpRuntimeClass, &rcDialog,
                                           CONTROL_GUILD_POINT_UP);
+    if(frame && pDialog)pDialog->AddToTopLevelList();
     ShowCentred(pDialog);
 }
 

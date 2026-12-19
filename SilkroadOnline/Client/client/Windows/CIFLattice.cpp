@@ -101,23 +101,63 @@ int CIFLattice::DispatchEnabledPhases()
     // The inner cells: every cell but the last column and row. The last column / row index is what
     // the loops stop at (0 when there is at most one column / row).
     g_RStateMgr.SetTexture(0, m_apCornerTex[CORNER_TOP_LEFT]);
+    IFDraw::QuadBatch batch;
     int nLastCol = 0;
     int nLastRow = 0;
     for ( ; nLastRow < nRows - 1; ++nLastRow )
     {
         for ( nLastCol = 0; nLastCol < nCols - 1; ++nLastCol )
-            DrawLatticeCell(CORNER_TOP_LEFT, nLastCol, nLastRow, fLeft, fTop);
+        {
+            const SIZE& size = m_aCornerSize[CORNER_TOP_LEFT];
+            SIFVertex* q = m_aCornerQuad[CORNER_TOP_LEFT];
+            float fX0 = (float)((double)(nLastCol * size.cx) + fLeft);
+            float fY0 = (float)((double)(nLastRow * size.cy) + fTop);
+            float fX1 = (float)(fLeft + (double)(size.cx * (nLastCol + 1)));
+            float fY1 = (float)(fTop + (double)(size.cy * (nLastRow + 1)));
+            q[0].x = fX0; q[0].y = fY0;
+            q[1].x = fX1; q[1].y = fY0;
+            q[2].x = fX1; q[2].y = fY1;
+            q[3].x = fX0; q[3].y = fY1;
+            batch.Push(q);
+        }
     }
+    batch.Flush();
 
     // The last column (top-right piece), down every row but the last.
     g_RStateMgr.SetTexture(0, m_apCornerTex[CORNER_TOP_RIGHT]);
     for ( int nRow = 0; nRow < nRows - 1; ++nRow )
-        DrawLatticeCell(CORNER_TOP_RIGHT, nLastCol, nRow, fLeft, fTop);
+    {
+        const SIZE& size = m_aCornerSize[CORNER_TOP_RIGHT];
+        SIFVertex* q = m_aCornerQuad[CORNER_TOP_RIGHT];
+        float fX0 = (float)((double)(nLastCol * size.cx) + fLeft);
+        float fY0 = (float)((double)(nRow * size.cy) + fTop);
+        float fX1 = (float)(fLeft + (double)(size.cx * (nLastCol + 1)));
+        float fY1 = (float)(fTop + (double)(size.cy * (nRow + 1)));
+        q[0].x = fX0; q[0].y = fY0;
+        q[1].x = fX1; q[1].y = fY0;
+        q[2].x = fX1; q[2].y = fY1;
+        q[3].x = fX0; q[3].y = fY1;
+        batch.Push(q);
+    }
+    batch.Flush();
 
     // The last row (bottom-left piece), along every column but the last.
     g_RStateMgr.SetTexture(0, m_apCornerTex[CORNER_BOTTOM_LEFT]);
     for ( int nCol = 0; nCol < nCols - 1; ++nCol )
-        DrawLatticeCell(CORNER_BOTTOM_LEFT, nCol, nLastRow, fLeft, fTop);
+    {
+        const SIZE& size = m_aCornerSize[CORNER_BOTTOM_LEFT];
+        SIFVertex* q = m_aCornerQuad[CORNER_BOTTOM_LEFT];
+        float fX0 = (float)((double)(nCol * size.cx) + fLeft);
+        float fY0 = (float)((double)(nLastRow * size.cy) + fTop);
+        float fX1 = (float)(fLeft + (double)(size.cx * (nCol + 1)));
+        float fY1 = (float)(fTop + (double)(size.cy * (nLastRow + 1)));
+        q[0].x = fX0; q[0].y = fY0;
+        q[1].x = fX1; q[1].y = fY0;
+        q[2].x = fX1; q[2].y = fY1;
+        q[3].x = fX0; q[3].y = fY1;
+        batch.Push(q);
+    }
+    batch.Flush();
 
     // The last cell (bottom-right piece).
     g_RStateMgr.SetTexture(0, m_apCornerTex[CORNER_BOTTOM_RIGHT]);

@@ -1,3 +1,5 @@
+#include "CpuGroups.h"
+#include "DynamicEffectLights.h"
 #include "CEFEffect.h"
 
 #include <string.h>          // memcmp
@@ -203,6 +205,7 @@ void CEFEffect::InitializeFromStoredEffect(CEFStoredEffect* pStored)
 // 0xCAF550
 char CEFEffect::Update(DWORD dwTime)
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupEffects);
     g_byEFAlpha = m_byAlpha;
     if (!m_bStarted)
     {
@@ -398,9 +401,12 @@ static void PrepareEffectTransforms(CEFEffect* pEffect)
     pEffect->ComposeElementWorldMatrices();
 }
 
+#include "EffectParticles.inl"
+
 // 0xCAC6A0
 void CEFEffect::Render()
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupEffects);
     // A hidden effect is not drawn by either path (the original tests it only in the batched path,
     // after the effect's states were set).
     if (!m_bStarted || m_bHidden)
@@ -418,6 +424,8 @@ void CEFEffect::Render()
     g_EFRenderSystem.BeginRender();
     g_EFRenderSystem.SetTexture(NULL);
     g_EFRenderSystem.SetRenderStates(NULL);
+    D3DXMATRIX particleWvp;
+    bool haveParticleMatrix = false;
     for (LVector<SEFRenderPass>::Type::iterator itPass = m_renderPasses.begin(); itPass != m_renderPasses.end(); ++itPass)
     {
         if (itPass->bZWrite)
@@ -426,7 +434,33 @@ void CEFEffect::Render()
         for (LVector<SEFRenderBatch>::Type::iterator itBatch = itPass->batches.begin(); itBatch != itPass->batches.end(); ++itBatch)
         {
             g_EFRenderSystem.SetRenderStates(&itBatch->states);
-            for (LVector<CEFElement*>::Type::iterator it = itBatch->elements.begin(); it != itBatch->elements.end(); ++it)
+            const bool isAdditive = (itBatch->states.dwDestBlend == D3DBLEND_ONE ||
+                                     itBatch->states.dwColorOp == D3DTOP_ADD);
+            const UINT total = itBatch->elements.size();
+            if (isAdditive && total > 0)
+            {
+                const UINT step = (total > 8) ? (total / 8) : 1;
+                for (UINT li = 0; li < total; li += step)
+                {
+                    CEFElement* le = itBatch->elements[li];
+                    if (le)
+                        DynamicEffectLights::Current().Record(
+                            le->m_matWorld._41, le->m_matWorld._42, le->m_matWorld._43,
+                            le->ParticleColor(), le->m_vScale.x, true);
+                }
+            }
+            UINT submitted = 0;
+            while (itPass->pTexture && submitted < total)
+            {
+                const UINT remaining = total - submitted;
+                UINT count = remaining > SInstanceStream::MAX_ITEMS ? SInstanceStream::MAX_ITEMS : remaining;
+                if (!DrawEffectParticles(*itBatch, submitted, count, particleWvp, haveParticleMatrix))
+                    break;
+                submitted += count;
+            }
+            if (submitted == total)
+                continue;
+            for (LVector<CEFElement*>::Type::iterator it = itBatch->elements.begin() + submitted; it != itBatch->elements.end(); ++it)
                 RenderElement(*it, StoredObjectOf(*it)->m_renderCommand.m_pCommand);
             g_EFRenderSystem.Flush();
         }
@@ -441,6 +475,7 @@ void CEFEffect::Render()
 // 0xCABDA0
 void CEFEffect::RenderUnbatched()
 {
+    PerformancePanel::CpuScope groupTime(PerformancePanel::GroupEffects);
     g_EFRenderSystem.SetRenderMode(0);
     BeginEffectStates();
     PrepareEffectTransforms(this);
@@ -448,6 +483,10 @@ void CEFEffect::RenderUnbatched()
     g_EFRenderSystem.BeginRender();
     CEFStoredObject* pLastStored = NULL;
     IDirect3DTexture9* pTexture = NULL;
+    D3DXMATRIX particleWvp;
+    bool haveParticleMatrix = false;
+    CEFElement* runElements[SInstanceStream::MAX_ITEMS];
+    UINT runCount = 0;
     for (CEFElement* pElement = m_elements.GetTail(); pElement; pElement = m_elements.GetPrev(pElement))
     {
         CEFStoredObject* pStored = StoredObjectOf(pElement);
@@ -455,6 +494,13 @@ void CEFEffect::RenderUnbatched()
         {
             if (pTexture != pElement->m_pTexture)
             {
+                if (runCount)
+                {
+                    if (!DrawUnbatchedParticleRun(runElements, runCount, pLastStored->m_renderData.states, particleWvp, haveParticleMatrix))
+                        for (UINT k = 0; k < runCount; ++k)
+                            RenderElement(runElements[k], pLastStored->m_renderCommand.m_pCommand);
+                    runCount = 0;
+                }
                 g_EFRenderSystem.Flush();
                 pTexture = pElement->m_pTexture;
                 g_RStateMgr.SetTexture(0, pTexture);
@@ -462,6 +508,13 @@ void CEFEffect::RenderUnbatched()
         }
         else
         {
+            if (runCount)
+            {
+                if (!DrawUnbatchedParticleRun(runElements, runCount, pLastStored->m_renderData.states, particleWvp, haveParticleMatrix))
+                    for (UINT k = 0; k < runCount; ++k)
+                        RenderElement(runElements[k], pLastStored->m_renderCommand.m_pCommand);
+                runCount = 0;
+            }
             // A new stored object: its texture and render states.
             g_EFRenderSystem.Flush();
             pTexture = pElement->m_pTexture;
@@ -479,7 +532,43 @@ void CEFEffect::RenderUnbatched()
             g_RStateMgr.SetTextureStageState(0, D3DTSS_ALPHAARG1, states.dwAlphaArg1);
             g_RStateMgr.SetTextureStageState(0, D3DTSS_ALPHAARG2, states.dwAlphaArg2);
         }
-        RenderElement(pElement, pStored->m_renderCommand.m_pCommand);
+        if (pLastStored && (pLastStored->m_renderData.states.dwDestBlend == D3DBLEND_ONE ||
+                            pLastStored->m_renderData.states.dwColorOp == D3DTOP_ADD))
+        {
+            DynamicEffectLights::Current().Record(
+                pElement->m_matWorld._41, pElement->m_matWorld._42, pElement->m_matWorld._43,
+                pElement->ParticleColor(), pElement->m_vScale.x, true);
+        }
+        IEECommand* cmd = pStored->m_renderCommand.m_pCommand;
+        if (pTexture && cmd && cmd->m_nCommandId == CEFElement::EF_RENDER_QUAD && g_instanceStream.ParticlesReady())
+        {
+            runElements[runCount++] = pElement;
+            if (runCount == SInstanceStream::MAX_ITEMS)
+            {
+                if (!DrawUnbatchedParticleRun(runElements, runCount, pLastStored->m_renderData.states, particleWvp, haveParticleMatrix))
+                    for (UINT k = 0; k < runCount; ++k)
+                        RenderElement(runElements[k], cmd);
+                runCount = 0;
+            }
+        }
+        else
+        {
+            if (runCount)
+            {
+                if (!DrawUnbatchedParticleRun(runElements, runCount, pLastStored->m_renderData.states, particleWvp, haveParticleMatrix))
+                    for (UINT k = 0; k < runCount; ++k)
+                        RenderElement(runElements[k], pLastStored->m_renderCommand.m_pCommand);
+                runCount = 0;
+            }
+            RenderElement(pElement, cmd);
+        }
+    }
+    if (runCount)
+    {
+        if (!DrawUnbatchedParticleRun(runElements, runCount, pLastStored->m_renderData.states, particleWvp, haveParticleMatrix))
+            for (UINT k = 0; k < runCount; ++k)
+                RenderElement(runElements[k], pLastStored->m_renderCommand.m_pCommand);
+        runCount = 0;
     }
     g_EFRenderSystem.EndRender();
     EndEffectStates();

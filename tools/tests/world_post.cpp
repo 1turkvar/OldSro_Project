@@ -6,6 +6,7 @@
 #include <d3d9.h>
 #include "../../SilkroadOnline/Client/client/Renderer/GraphicsBackend.h"
 #include <d3dx9math.h>
+#include "../../SilkroadOnline/Client/client/Renderer/WorldLabels.h"
 
 // Only the two matrices participate in the cache key. No game window is needed.
 struct SGFXCamera
@@ -87,6 +88,47 @@ static void CheckWaterHistory()
     CHECK(!history.Reuse(8, 120, 4, 12, false, camera));
 }
 
+static void CheckLabelQueue()
+{
+    WorldLabels::Queue q = {0};
+    CHECK(!q.Add(1,&q,false));
+    q.Begin(true);
+    CHECK(!q.Add(0,&q,false) && !q.Add(1,&q,true));
+    for (unsigned i=1;i<=q.Capacity;++i) CHECK(q.Add(i,&q,false));
+    CHECK(!q.Add(1,&q,false));
+    CHECK(q.End()==q.Capacity && !q.Add(1,&q,false));
+    CHECK(q.items[0].identity==&q && q.items[1].id==2 && !q.End());
+}
+
+static void DrawLabelProbe(IDirect3DDevice9* d)
+{
+    IDirect3DStateBlock9* saved=NULL;
+    OK(d->CreateStateBlock(D3DSBT_ALL,&saved));
+    OK(d->SetFVF(D3DFVF_XYZRHW|D3DFVF_DIFFUSE));
+    OK(d->SetTextureStageState(0,D3DTSS_COLOROP,D3DTOP_SELECTARG1));
+    OK(d->SetTextureStageState(0,D3DTSS_COLORARG1,D3DTA_DIFFUSE));
+    OK(d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE));
+    OK(d->SetRenderState(D3DRS_ZWRITEENABLE,TRUE));
+    OK(d->SetRenderState(D3DRS_ZENABLE,FALSE));
+    OK(d->SetRenderState(D3DRS_ZFUNC,D3DCMP_NEVER));
+    OK(d->SetRenderState(D3DRS_ALPHATESTENABLE,TRUE));
+    OK(d->SetRenderState(D3DRS_ALPHAFUNC,D3DCMP_NEVER));
+    struct Vertex { float x,y,z,w; DWORD color; };
+    Vertex line[]={{249.5f,89.5f,.5f,1,0xffffffff},{269.5f,89.5f,.5f,1,0xffffffff},
+                   {269.5f,90.5f,.5f,1,0xffffffff},{249.5f,90.5f,.5f,1,0xffffffff}};
+    {
+        WorldLabels::LabelStates<IDirect3DDevice9> labels(*d);
+        OK(d->DrawPrimitiveUP(D3DPT_TRIANGLEFAN,2,line,sizeof(Vertex)));
+    }
+    DWORD value;
+    OK(d->GetRenderState(D3DRS_ZWRITEENABLE,&value)); CHECK(value);
+    OK(d->GetRenderState(D3DRS_ZENABLE,&value)); CHECK(!value);
+    OK(d->GetRenderState(D3DRS_ZFUNC,&value)); CHECK(value==D3DCMP_NEVER);
+    OK(d->GetRenderState(D3DRS_ALPHATESTENABLE,&value)); CHECK(value);
+    OK(saved->Apply());
+    saved->Release();
+}
+
 static void CheckPixels(IDirect3DSurface9* read, int mode)
 {
     D3DLOCKED_RECT lock;
@@ -102,6 +144,8 @@ static void CheckPixels(IDirect3DSurface9* read, int mode)
         }
     }
     DWORD* row = (DWORD*)((BYTE*)lock.pBits + 90 * lock.Pitch);
+    for (int x=250;x<270;++x) CHECK((row[x]&255)==(x<260?255:0));
+    CHECK(!(((DWORD*)((BYTE*)lock.pBits + 89 * lock.Pitch))[255]&255));
     int halo = row[182] & 255;
     printf("mode=%d mixed=%d halo=%d\n", mode, mixed, halo);
     CHECK((row[135] & 255) == 255 && (row[302] & 255) == 0);
@@ -163,10 +207,18 @@ static void CheckPasses(IDirect3DDevice9* d, bool ultra = false)
             D3DRECT r = {30 + y/2, y, 180, y + 1};
             OK(d->Clear(1, &r, D3DCLEAR_TARGET, 0xffffffff, 1, 0));
         }
+        OK(d->Clear(0,NULL,D3DCLEAR_ZBUFFER,0,1,0));
+        D3DRECT occluder={260,80,280,100};
+        OK(d->Clear(1,&occluder,D3DCLEAR_ZBUFFER,0,.25f,0));
         s_post.fxaa = (mode & 1) != 0;
+        s_post.cas = 0;
+        s_post.vibrance = 0;
+        s_post.tonemap = 0;
+        s_post.deband = false;
         s_post.drawCalls = 0;
         s_post.Finish(d, out, scene, a, b, (mode & 2) != 0, 40, 198);
         CHECK(s_post.drawCalls == ((mode & 2) ? 4u : 1u));
+        DrawLabelProbe(d);
         OK(d->EndScene());
         IDirect3DSurface9* restored = NULL;
         OK(d->GetDepthStencilSurface(&restored));
@@ -204,6 +256,7 @@ int main(int argc, char** argv)
     CHECK(profile.byPreset == 5 && !memcmp(&profile.current,&high,sizeof(high)));
     profile.ApplyPreset(SDisplayConfig::PRESET_CUSTOM);
     CHECK(profile.byPreset == 4 && profile.current.abEntry[5] == 1);
+    CheckLabelQueue();
     CheckWaterHistory();
     const bool on12 = argc == 2 && !strcmp(argv[1], "--on12");
     CHECK(argc == 1 || on12);
@@ -237,7 +290,7 @@ int main(int argc, char** argv)
     UINT size = 128;
     for (int pass=0;pass<3;++pass) {
         size=ConfigureShadows(d, slots, 10, size, pass==1);
-        CHECK(size==(pass==1 ? 256u : 128u));
+        CHECK(size==(pass==1 ? 512u : 128u));
         for (int i=0;i<10;++i) {
             D3DSURFACE_DESC desc;
             CHECK(slots[i].pTexture);

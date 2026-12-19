@@ -1,4 +1,5 @@
 #pragma once
+class CNIFGuildGrantPow;
 
 #include <stddef.h>           // offsetof
 #include "BSLib/PoolStl.h"    // LList, LVector, LWString
@@ -108,6 +109,8 @@ public:
     // 0x5B4980 (CGInterface): toggle the window, opened in the guild view.
     void ToggleGuildWindow();
     static CNIFGuildWnd* Controller();
+    CNIFGuildGrantPow* GrantEditor();
+    void CancelClassicBox();
     void OpenFromClassic(int tab);
     void RunMemberAction(int button);
     static bool CanConfirmClassic(CIFMessageBox* box,int command,DWORD target);

@@ -21,6 +21,12 @@
 #include "CInterfaceNetSender.h"
 #include "CGInterface.h"
 #include "CNIFGuildWnd.h"
+#include "CNIFGuildGrantPow.h"
+#include "CIFCheckBox.h"
+#include "CIFEdit.h"
+#include "CNIFEdit.h"
+#include "CIFGuildPointUp.h"
+#include "CIFGuildPositionGrant.h"
 #include "CNIFStatic.h"
 #include "CNIFGauge.h"
 #include "CIFGuildNotifyContents.h"
@@ -127,9 +133,12 @@ class ClassicPages
     void Update(CNIFGuildWnd* owner);
     void Action(int id,CNIFGuildWnd* owner);
 public:
+    OldGuild::LetterKey pending,removing;
+    LWString pendingSender,removingSender;
+    DWORD reader,deleteBox;
     int active;
     ClassicPages():body(NULL),sub(0),offset(0),contribution(0),mode(0),refreshAt(0),
-        selectedMail(0),mailTime(0),mailSelected(false),active(0)
+        selectedMail(0),mailTime(0),mailSelected(false),reader(0),deleteBox(0),active(0)
     {ZeroMemory(pages,sizeof(pages));ZeroMemory(relations,sizeof(relations));}
     bool Show(CIFWnd* guild,int tab,CNIFGuildWnd* owner);
     void Click(int id,CNIFGuildWnd* owner);
@@ -356,7 +365,7 @@ void CIFGuild::Refresh(CNIFGuildWnd* owner)
 
 void CIFGuild::Click(int id,CNIFGuildWnd* owner)
 {
-    if(!ready || !owner || !g_pLocalPlayer) return;
+    if(!ready || !owner || owner->m_pMsgBox || !g_pLocalPlayer || ClassicChild(CIFCommunity::Current())) return;
     if(id>=800 && id<=805)
     {
         notice->SetVisible(0);
@@ -400,7 +409,8 @@ void CIFGuild::Click(int id,CNIFGuildWnd* owner)
     const DWORD target=owner->m_dwSelectedMemberId;
     if(!me.Allows(id,target,OldGuild::Exists(target))) return;
     if(id==OldGuild::Notice){owner->OpenNoticeWriteWnd();return;}
-    if(id==OldGuild::Points){owner->OpenFromClassic(0);owner->OpenGuildPointUpWnd();return;}
+    if(id==OldGuild::Points){owner->OpenGuildPointUpWnd();return;}
+    if(id==OldGuild::Grant){OpenClassicRights(owner);return;}
     if(id==OldGuild::Leave)
     {
         CIF_NPCWindow* npc=static_cast<CIF_NPCWindow*>(g_pCGInterface->GetNpcWindow());
@@ -415,8 +425,6 @@ void CIFGuild::Click(int id,CNIFGuildWnd* owner)
         if(box){box->SetParam("ClassicGuild",guild);box->SetParam("ClassicSelf",me.self);}
         return;
     }
-    // Native confirm dialogs and the rights editor depend on the NIF page being visible.
-    if(id!=OldGuild::Invite) owner->OpenFromClassic(0);
     owner->RunMemberAction(id<=103?id-101:id-102);
 }
 
@@ -451,6 +459,7 @@ bool CIFCommunity::ToggleClassic(int tab,bool forceOpen)
     CIFCommunity* frame=Current();
     CNIFGuildWnd* owner=CNIFGuildWnd::Controller();
     if(!frame || !owner || !g_pLocalPlayer) return false;
+    if(frame->IsVisible() && (ClassicChild(frame) || owner->m_pMsgBox))return true;
     if(frame->IsVisible() && !forceOpen){frame->SetVisible(0);return true;}
     if(owner->IsVisible()) owner->SetVisible(0);
     if(owner->m_pMsgBox) return false;

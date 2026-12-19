@@ -1,4 +1,5 @@
 #include "CFrustum.h"
+#include "FieldVisibility.h"
 #include "CGlobalObj.h"                    // g_GlobalObj.m_pBlock192 (the scratch matrix)
 #include "EngineCommon/AllocPoolAlign16.h"   // CAllocPoolAlign16 (the pooled view-projection matrix)
 #include <d3d9.h>        // D3DMATERIAL9 (debug material written by the ctor)
@@ -149,40 +150,33 @@ bool CFrustum::ContainsPoint(const D3DXVECTOR3* pt)
 // slot 3: 0xBBF7E0 — cube centered at `center`, half-extent on every axis.
 bool CFrustum::IntersectsCube(const D3DXVECTOR3* center, float halfExtent)
 {
-    D3DXVECTOR3 corners[8];
-    for (int i = 0; i < 8; ++i)
+    float box[6];
+    for (int i=0; i<3; ++i)
     {
-        corners[i].x = center->x + ((i & 1) ? halfExtent : -halfExtent);
-        corners[i].y = center->y + ((i & 2) ? halfExtent : -halfExtent);
-        corners[i].z = center->z + ((i & 4) ? halfExtent : -halfExtent);
+        float extent = fabsf(halfExtent);
+        box[i] = (*center)[i] - extent;
+        box[i+3] = (*center)[i] + extent;
     }
-    return !AnyPlaneCullsCorners(m_planes, corners, 8);
+    return FieldVisibility::Intersects(m_planes, box);
 }
 
 // slot 4: 0xBBFAB0 — box centered at `center`, per-axis half-extents.
 bool CFrustum::IntersectsCenteredBox(const D3DXVECTOR3* center, const D3DXVECTOR3* halfExtents)
 {
-    D3DXVECTOR3 corners[8];
-    for (int i = 0; i < 8; ++i)
+    float box[6];
+    for (int i=0; i<3; ++i)
     {
-        corners[i].x = center->x + ((i & 1) ? halfExtents->x : -halfExtents->x);
-        corners[i].y = center->y + ((i & 2) ? halfExtents->y : -halfExtents->y);
-        corners[i].z = center->z + ((i & 4) ? halfExtents->z : -halfExtents->z);
+        float extent = fabsf((*halfExtents)[i]);
+        box[i] = (*center)[i] - extent;
+        box[i+3] = (*center)[i] + extent;
     }
-    return !AnyPlaneCullsCorners(m_planes, corners, 8);
+    return FieldVisibility::Intersects(m_planes, box);
 }
 
 // slot 5: 0xBBFDD0 — conservative AABB {min.xyz, max.xyz}.
 bool CFrustum::IntersectsAxisAlignedBox(const float aabb[6])
 {
-    D3DXVECTOR3 corners[8];
-    for (int i = 0; i < 8; ++i)
-    {
-        corners[i].x = (i & 1) ? aabb[3] : aabb[0];
-        corners[i].y = (i & 2) ? aabb[4] : aabb[1];
-        corners[i].z = (i & 4) ? aabb[5] : aabb[2];
-    }
-    return !AnyPlaneCullsCorners(m_planes, corners, 8);
+    return FieldVisibility::Intersects(m_planes, aabb);
 }
 
 // slot 7: 0xBBFD70 — sphere test (planes normalized).

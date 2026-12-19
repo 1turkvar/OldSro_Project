@@ -24,7 +24,10 @@ void DrawSegmentedHorizontalLine(int x1, int y, int x2, int nSegment, DWORD dwCo
     g_RStateMgr.SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
     g_RStateMgr.SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TFACTOR);
 
-    // One line list per piece: (end - nSegment + 1, y) .. (end, y), the last piece clipped to x2.
+    // Batch line-list segments (up to 64 per DrawPrimitiveUP) to avoid per-segment draw calls.
+    enum { kMaxBatchSegments = 64 };
+    SScreenVertex aVertices[kMaxBatchSegments * 2];
+    int nBatchSegments = 0;
     BOOL bLast = FALSE;
     for ( int nEnd = x1 + nSegment; !bLast; nEnd += nSegment )
     {
@@ -34,12 +37,21 @@ void DrawSegmentedHorizontalLine(int x1, int y, int x2, int nSegment, DWORD dwCo
             nRight = x2;
             bLast  = TRUE;
         }
-        const SScreenVertex aVertex[2] =
+        const int nBase = nBatchSegments * 2;
+        aVertices[nBase].x = (float)(nEnd + 1 - nSegment);
+        aVertices[nBase].y = (float)y;
+        aVertices[nBase].z = 1.0f;
+        aVertices[nBase].rhw = 0.1f;
+        aVertices[nBase + 1].x = (float)nRight;
+        aVertices[nBase + 1].y = (float)y;
+        aVertices[nBase + 1].z = 1.0f;
+        aVertices[nBase + 1].rhw = 0.1f;
+        ++nBatchSegments;
+        if ( nBatchSegments == kMaxBatchSegments || bLast )
         {
-            { (float)(nEnd + 1 - nSegment), (float)y, 1.0f, 0.1f },
-            { (float)nRight,                (float)y, 1.0f, 0.1f },
-        };
-        g_RStateMgr.DrawPrimitiveUP(D3DPT_LINELIST, 1, aVertex, sizeof(SScreenVertex));
+            g_RStateMgr.DrawPrimitiveUP(D3DPT_LINELIST, (UINT)nBatchSegments, aVertices, sizeof(SScreenVertex));
+            nBatchSegments = 0;
+        }
     }
     g_RStateMgr.SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
 }

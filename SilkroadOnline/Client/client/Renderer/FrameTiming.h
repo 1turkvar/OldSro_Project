@@ -10,18 +10,29 @@ namespace PerformancePanel
     {
         LARGE_INTEGER start;
         LONGLONG ticks;
-        void Reset() { start.QuadPart = ticks = 0; }
-        void Begin() { QueryPerformanceCounter(&start); }
+        void Reset() { start.QuadPart = ticks = 0; cpuGroups.Reset(); }
+        void Begin(CpuGroup group = GroupOther)
+        {
+            if (QueryPerformanceCounter(&start)) cpuGroups.Begin(group, start.QuadPart);
+            else Reset();
+        }
         void Stop()
         {
             LARGE_INTEGER now;
             if (start.QuadPart && QueryPerformanceCounter(&now) && now.QuadPart >= start.QuadPart)
+            {
                 ticks += now.QuadPart - start.QuadPart;
+                cpuGroups.Stop(now.QuadPart);
+            }
+            else { cpuGroups.active = false; cpuGroups.failed = true; }
             start.QuadPart = 0;
         }
-        double Finish(LONGLONG hz)
+        double Finish(LONGLONG hz, double* parts = NULL)
         {
             double ms = hz > 0 && ticks > 0 ? ticks * 1000.0 / hz : -1;
+            if (parts && ms >= 0 && !cpuGroups.failed)
+                for (int i = 0; i < SampleCount; ++i) parts[i] = i < TimedCount ?
+                    cpuGroups.ticks[i] * 1000.0 / hz : (double)cpuGroups.ticks[i];
             Reset();
             return ms;
         }

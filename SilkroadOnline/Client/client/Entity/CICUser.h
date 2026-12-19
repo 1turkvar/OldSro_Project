@@ -131,6 +131,7 @@ public:
     // 0x9DB0F0: the guild record (NULL without a guild).
     SGuildRecord* GetGuild() { return m_pGuild; }
     // 0x9DAD40 / 0x9DAD30: the name-flag / hostile bits of m_byNameEffects.
+    bool CanShareNameRun();
     BYTE HasNameFlag() { return m_byNameEffects & NAME_FLAG; }
     bool HasHostileFlag() { return (m_byNameEffects & NAME_HOSTILE) != 0; }
     // 0x9DB080: m_byNameEffects.

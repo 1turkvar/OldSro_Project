@@ -38,7 +38,7 @@ public:
     // slot 5 (0xC84B00): undo slot 4 (the renderer's default texture matrix restored).
     virtual int Reserved05(int id, int* pStateFlags);
 
-private:
+public:
     // Whether the passes apply (the base context threshold and the render signature).
     bool IsActive();
 

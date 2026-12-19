@@ -1,6 +1,7 @@
 #pragma once
 
 #include <windows.h>
+#include "../Renderer/CpuGroups.h"
 #include <stddef.h>                     // offsetof
 #include <d3d9.h>                       // IDirect3DDevice9, D3DRS_* / D3DTSS_* / D3DSAMP_*, D3DCOLORVALUE
 #include "BSLib/PoolStl.h"              // LMap<K,V>::Type
@@ -58,6 +59,8 @@ public:
     HRESULT GetRenderState(D3DRENDERSTATETYPE state, DWORD* pdwValue);
     // 0x4700A0: set every pending render state on the device (and in the cache), then drop them.
     void FlushRenderStates();
+    // Drop a single pending render-state override without flushing it to the device.
+    void ClearPendingRenderState(D3DRENDERSTATETYPE state);
 
     // 0x470010: SetTextureStageState through the cache (D3D_OK without a device call when cached).
     // The caches are indexed with type - 1 (the original uses type: the last type of a row lands on the
@@ -101,6 +104,8 @@ public:
         dwCached = bEnable;
         return m_pDevice->LightEnable(dwIndex, bEnable);
     }
+    // Cache registers 0..28 (non-bone constants) to skip duplicate uploads on D3D9/D3D9On12.
+    HRESULT SetVertexShaderConstantF(UINT StartRegister, const float* pConstantData, UINT Vector4fCount);
     // 0x470310: SetFVF through the cache; while a vertex shader is bound only the cache is updated.
     HRESULT SetFVF(DWORD dwFVF)
     {
@@ -139,6 +144,7 @@ public:
         FlushRenderStates();
         m_nPrimitiveCount += nPrimitiveCount;
         ++m_nDrawCallCount;
+        PerformancePanel::ModelScope drawTime(PerformancePanel::ModelDraw);
         return m_pDevice->DrawIndexedPrimitive(type, nBaseVertex, nMinIndex, nNumVertices, nStartIndex,
                                                nPrimitiveCount);
     }

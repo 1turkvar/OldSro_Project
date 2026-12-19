@@ -1,4 +1,5 @@
 #include "CEFUpdater.h"
+#include "InstanceStream.h"
 
 #include "CEFEffect.h"
 #include "CEFElement.h"
@@ -90,6 +91,13 @@ void CEFUpdater::Update()
     {
         CEFGroup* pGroup = pElement->m_pGroup;
         pElement->m_bNoZWrite = 0;
+        // One displacement per Update, independent of the script's frame step.
+        // Rebase before a parent rotates either the origin or the direction.
+        const bool defer = pElement->m_particleLeaf && g_instanceStream.ParticlesReady();
+        if (pElement->m_particleSteps && (!defer || pElement->m_particleSteps >= 4096 ||
+            (pGroup->m_pPositionSource && pGroup->m_pPositionSource->m_bMatrixChanged) ||
+            (pGroup->m_pDisplacementSource && pGroup->m_pDisplacementSource->m_bMatrixChanged)))
+            pElement->ResolveParticleMotion();
 
         if (pStored->m_bResolveMatrix)
             pElement->m_matResolved = pElement->m_matLocal;
@@ -136,7 +144,11 @@ void CEFUpdater::Update()
             pElement->m_vPosition += pAnchor->m_vPosition;
         }
 
-        pElement->m_vPosition += pElement->m_vDisplacement;
+        if (!defer)
+            pElement->m_vPosition += pElement->m_vDisplacement;
+        else if (pElement->m_vDisplacement.x != 0 || pElement->m_vDisplacement.y != 0 ||
+                 pElement->m_vDisplacement.z != 0)
+            ++pElement->m_particleSteps;
 
         if (pStored->m_bComposeMatrix130)
             pElement->m_matShapeRotation = pElement->m_matShapeRotVelocity * pElement->m_matShapeRotation;
@@ -170,6 +182,8 @@ void CEFUpdater::UpdateElementTransforms()
     for (CEFElement* pElement = m_transformElements.GetHead(); pElement; pElement = m_transformElements.GetNext(pElement))
     {
         CEFGroup* pGroup = pElement->m_pGroup;
+        if (pElement->m_particleSteps && (pGroup->m_pPositionSource || pGroup->m_pDisplacementSource))
+            pElement->ResolveParticleMotion();
         if (pStored->m_bResolveMatrix)
             pElement->m_matResolved = pElement->m_matLocal;
         if (pStored->m_bSavePosition)
