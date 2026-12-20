@@ -37,6 +37,7 @@ namespace DynamicEffectLights
     {
         bool initialized;
         bool enabled;
+        bool ultraMode;
         float strength;
         int rawCount;
         int activeCount;
@@ -51,6 +52,7 @@ namespace DynamicEffectLights
                 return;
             initialized = true;
             enabled = true;
+            ultraMode = false;
             strength = 1.0f;
             rawCount = 0;
             activeCount = 0;
@@ -75,12 +77,49 @@ namespace DynamicEffectLights
             }
         }
 
+        bool IsActive() const
+        {
+            return enabled && ultraMode;
+        }
+
+        bool IsEnabled()
+        {
+            InitIfNeeded();
+            return enabled;
+        }
+
+        void SetEnabled(bool value)
+        {
+            InitIfNeeded();
+            enabled = value;
+            if (!enabled)
+            {
+                rawCount = 0;
+                activeCount = 0;
+                prevCount = 0;
+            }
+            char path[MAX_PATH];
+            DWORD length = GetModuleFileNameA(NULL, path, MAX_PATH);
+            if (length && length < MAX_PATH)
+            {
+                char* slash = strrchr(path, '\\');
+                const char suffix[] = "\\Setting\\Graphics.ini";
+                if (slash && (slash - path) + sizeof(suffix) <= sizeof(path))
+                {
+                    *slash = 0;
+                    CreateDirectoryA(path, NULL);
+                    memcpy(slash, suffix, sizeof(suffix));
+                    WritePrivateProfileStringA("Graphics", "DynamicLights", value ? "1" : "0", path);
+                }
+            }
+        }
+
         void Record(float x, float y, float z, DWORD color, float scale, bool additive)
         {
             if (!additive)
                 return;
             InitIfNeeded();
-            if (!enabled)
+            if (!IsActive())
                 return;
             const float a = ((color >> 24) & 0xFF) / 255.0f;
             if (a < 0.08f)
@@ -135,10 +174,11 @@ namespace DynamicEffectLights
             }
         }
 
-        void BeginFrame()
+        void BeginFrame(bool isUltra)
         {
             InitIfNeeded();
-            if (!enabled)
+            ultraMode = isUltra;
+            if (!IsActive())
             {
                 rawCount = 0;
                 activeCount = 0;
@@ -222,7 +262,7 @@ namespace DynamicEffectLights
 
         bool FindNearest(float x, float y, float z, D3DLIGHT9& outLight, float colorScale) const
         {
-            if (!enabled || activeCount <= 0)
+            if (!IsActive() || activeCount <= 0)
                 return false;
             int best = -1;
             float bestScore = 0.0f;
@@ -272,7 +312,7 @@ namespace DynamicEffectLights
 
     inline State& Current()
     {
-        static State s_state = { false, false, 1.0f, 0, 0, 0 };
+        static State s_state = { false, false, false, 1.0f, 0, 0, 0 };
         return s_state;
     }
 }

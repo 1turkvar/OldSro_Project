@@ -96,6 +96,7 @@ namespace PerformancePanel
     };
     extern __declspec(thread) CpuGroups cpuGroups;
 
+    inline bool MeasuringAny() { return cpuGroups.active; }
     inline bool MeasuringModel() { return cpuGroups.active && cpuGroups.current == GroupModel; }
 
     // Exclusive subintervals. Model counters partition only the existing rest bucket.

@@ -1095,6 +1095,10 @@ void CGame::RenderOverlay()
         }
     }
 
+    if ( g_pCGInterface && g_pLocalPlayer )
+        CrowdRender::UpdateAdaptiveCull(CClassLink<CICharactor>::ms_nCount,
+                                        (float)m_RenderTimer.m_nFps, GetTickCount());
+
     if ( PerformancePanel::meter.visible && g_pCGInterface && g_pLocalPlayer && m_pProcess )
         PerformancePanel::Draw(GetFontHandle(0));
     else if ( g_pCGInterface && m_pFontTexture && m_pProcess )

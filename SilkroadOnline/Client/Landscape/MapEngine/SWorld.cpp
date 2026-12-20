@@ -2481,6 +2481,8 @@ void SWorld::DrawWorldScene()
         g_pCamera->ApplyCameraTransforms(&m_camera2);
         ApplyWorldLight();
         DrawDungeonWorld();
+        g_RStateMgr.SetSamplerState(0, D3DSAMP_MIPMAPLODBIAS, FloatBits(0.0f));
+        g_RStateMgr.SetSamplerState(1, D3DSAMP_MIPMAPLODBIAS, FloatBits(0.0f));
     }
 
     if ( !m_bReflectionPass && s_pfnRenderPhaseCallback )
@@ -2628,6 +2630,18 @@ void SWorld::DrawDungeonWorld()
 {
     g_pCamera->ApplyCameraTransforms(&m_camera);
     g_GlobalObj.SetViewProjectionMatrices(&m_camera.matView, &m_camera.matProj);
+    const DWORD dwDungeonLodBias = FloatBits(-0.5f);
+    g_RStateMgr.SetSamplerState(0, D3DSAMP_MIPMAPLODBIAS, dwDungeonLodBias);
+    g_RStateMgr.SetSamplerState(1, D3DSAMP_MIPMAPLODBIAS, dwDungeonLodBias);
+    DWORD dwStage0AF = 1;
+    if (g_RStateMgr.m_pDevice)
+        g_RStateMgr.m_pDevice->GetSamplerState(0, D3DSAMP_MAXANISOTROPY, &dwStage0AF);
+    if (dwStage0AF > 1 &&
+        (g_d3dCaps.TextureFilterCaps & D3DPTFILTERCAPS_MINFANISOTROPIC) != 0)
+    {
+        g_RStateMgr.SetSamplerState(1, D3DSAMP_MAXANISOTROPY, dwStage0AF);
+        g_RStateMgr.SetSamplerState(1, D3DSAMP_MINFILTER, D3DTEXF_ANISOTROPIC);
+    }
 
     // The current block: its fog colour clears the screen, its ambient colour lights the models.
     CRTDunBlock* pBlock = m_pDungeon->GetBlock(m_nCurrentInterior);
@@ -3243,9 +3257,15 @@ int SWorld::Draw(BYTE byPass)
     m_bDrawing = 1;
     s_byDrawPass = byPass;
     SetLinearSamplerFilters(2);
+    if (s_post.anisotropy > 1 &&
+        (g_d3dCaps.TextureFilterCaps & D3DPTFILTERCAPS_MINFANISOTROPIC) != 0)
+    {
+        g_RStateMgr.SetSamplerState(0, D3DSAMP_MAXANISOTROPY, s_post.anisotropy);
+        g_RStateMgr.SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_ANISOTROPIC);
+    }
 
     ++s_worldDraw;
-    DynamicEffectLights::Current().BeginFrame();
+    DynamicEffectLights::Current().BeginFrame(UltraQuality());
     BeginGlowCapture();
     WorldLabels::queue.Begin(UseShaderPost() &&
                              m_pSavedRenderTarget && m_pScreenSurface && g_pEntityManager);
@@ -4124,7 +4144,7 @@ namespace
                     const float dx = (x - half) / half;
                     const float d2 = dx * dx + dy * dy;
                     float falloff = (d2 >= 1.0f) ? 0.0f : (1.0f - d2);
-                    falloff = falloff * falloff;
+                    falloff = falloff * falloff * falloff;
                     BYTE a = static_cast<BYTE>(falloff * 255.0f + 0.5f);
                     row[x] = (static_cast<DWORD>(a) << 24) | 0x00FFFFFFu;
                 }
@@ -4174,7 +4194,7 @@ void SWorld::RenderObjectShadowDecals(const fast_multi_map<DWORD, DWORD>* pObjec
 
     // Dynamic additive effect light reflections projected onto terrain (imbues, flames, skills).
     const DynamicEffectLights::State& dynLights = DynamicEffectLights::Current();
-    if (dynLights.enabled && dynLights.activeCount > 0)
+    if (dynLights.IsActive() && dynLights.activeCount > 0)
     {
         IDirect3DTexture9* pLightTex = GetOrCreateLightDecalTexture(g_RStateMgr.m_pDevice);
         if (pLightTex)
@@ -4204,22 +4224,24 @@ void SWorld::RenderObjectShadowDecals(const fast_multi_map<DWORD, DWORD>* pObjec
             g_RStateMgr.SetTexture(1, NULL);
 
             const bool isIndoor = !IsOutdoorRegion();
-            const float alphaGain = isIndoor ? 175.0f : 115.0f;
-            const float sizeScale = isIndoor ? 2.4f : 2.1f;
+            const float alphaGain = isIndoor ? 120.0f : 115.0f;
+            const float sizeScale = isIndoor ? 1.55f : 2.1f;
+            g_RStateMgr.SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0);
+            g_RStateMgr.SetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
             g_RStateMgr.SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
 
             for (int i = 0; i < dynLights.activeCount; ++i)
             {
                 const DynamicEffectLights::ActiveLight& l = dynLights.active[i];
                 const float rawA = l.intensity * alphaGain;
-                const BYTE a = static_cast<BYTE>((rawA > 225.0f) ? 225.0f : rawA);
+                const BYTE a = static_cast<BYTE>((rawA > 185.0f) ? 185.0f : rawA);
                 if (a < 6)
                     continue;
                 const BYTE r = static_cast<BYTE>(l.r * 255.0f);
                 const BYTE g = static_cast<BYTE>(l.g * 255.0f);
                 const BYTE b = static_cast<BYTE>(l.b * 255.0f);
                 D3DXVECTOR3 pos(l.x, l.y, l.z);
-                const float fSize = l.radius * sizeScale;
+                float fSize = l.radius * sizeScale;
                 g_RStateMgr.SetRenderState(D3DRS_TEXTUREFACTOR, D3DCOLOR_ARGB(a, r, g, b));
 
                 bool drewTerrain = false;
@@ -4239,11 +4261,13 @@ void SWorld::RenderObjectShadowDecals(const fast_multi_map<DWORD, DWORD>* pObjec
                 }
                 if (!drewTerrain)
                 {
-                    // Dungeon/cave or elevated stone floor: snap horizontal additive glow to nearest actor floor Y.
-                    float floorY = pos.y - 10.0f;
+                    // Only draw a floor quad when a character is directly under the light.
+                    // Never emit floating horizontal planes for wall torches (they slice cave walls).
+                    bool foundFloor = false;
+                    float floorY = 0.0f;
                     if (pObjects && g_pEntityManager)
                     {
-                        float bestDistSq = 65.0f * 65.0f;
+                        float bestDistSq = 42.0f * 42.0f;
                         int checked = 0;
                         for (fast_multi_map<DWORD, DWORD>::SNode* pNode = pObjects->First();
                              pNode != pObjects->End() && checked < 24;
@@ -4253,16 +4277,24 @@ void SWorld::RenderObjectShadowDecals(const fast_multi_map<DWORD, DWORD>* pObjec
                             if (!pEntity || !pEntity->IsKindOf(&g_CICharactorRuntimeClass))
                                 continue;
                             CICharactor* pChar = static_cast<CICharactor*>(pEntity);
+                            const float dy = pos.y - pChar->m_vWorldPos.y;
+                            if (dy < -2.0f || dy > 32.0f)
+                                continue;
                             const float dx = pChar->m_vWorldPos.x - pos.x;
                             const float dz = pChar->m_vWorldPos.z - pos.z;
                             const float d2 = dx * dx + dz * dz;
                             if (d2 < bestDistSq)
                             {
                                 bestDistSq = d2;
-                                floorY = pChar->m_vWorldPos.y + 1.4f;
+                                floorY = pChar->m_vWorldPos.y + 0.5f;
+                                foundFloor = true;
                             }
                         }
                     }
+                    if (!foundFloor)
+                        continue;
+                    if (fSize > 95.0f)
+                        fSize = 95.0f;
                     SetWorldTranslation(0.0f, 0.0f, 0.0f);
                     const float fHalf = fSize * 0.5f;
                     SDecalVertex aQuad[4];

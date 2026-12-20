@@ -198,27 +198,25 @@ void CEFElement::RenderQuad()
         memcpy(&m_matWorld._41, &m_vPosition, sizeof(m_vPosition));
     }
     const DWORD tint = ParticleColor();
-    if (g_EFScratchVertices.size() < 4)
-        g_EFScratchVertices.resize(4);
-    SEFVertex* pVertices = &g_EFScratchVertices[0];
-    memcpy(pVertices, s_quadVertices, sizeof(s_quadVertices));
+    SEFVertex vertices[4];
+    memcpy(vertices, s_quadVertices, sizeof(s_quadVertices));
     for (int i = 0; i < 4; ++i)
     {
-        PlaceVertex(pVertices[i], this);
-        pVertices[i].color = tint;
+        PlaceVertex(vertices[i], this);
+        vertices[i].color = tint;
     }
 
     // The texture rectangle, clockwise from the top left.
-    pVertices[0].u = m_fTexU;
-    pVertices[0].v = m_fTexV;
-    pVertices[1].u = m_fTexU + m_fTexWidth;
-    pVertices[1].v = m_fTexV;
-    pVertices[2].u = m_fTexU + m_fTexWidth;
-    pVertices[2].v = m_fTexV + m_fTexHeight;
-    pVertices[3].u = m_fTexU;
-    pVertices[3].v = m_fTexV + m_fTexHeight;
+    vertices[0].u = m_fTexU;
+    vertices[0].v = m_fTexV;
+    vertices[1].u = m_fTexU + m_fTexWidth;
+    vertices[1].v = m_fTexV;
+    vertices[2].u = m_fTexU + m_fTexWidth;
+    vertices[2].v = m_fTexV + m_fTexHeight;
+    vertices[3].u = m_fTexU;
+    vertices[3].v = m_fTexV + m_fTexHeight;
 
-    g_EFRenderSystem.AppendGeometry(D3DPT_TRIANGLELIST, &g_EFScratchVertices[0], 4, s_quadIndices, 6);
+    g_EFRenderSystem.AppendGeometry(D3DPT_TRIANGLELIST, vertices, 4, s_quadIndices, 6);
 }
 
 // 0xC8BF50

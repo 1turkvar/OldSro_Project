@@ -5,7 +5,7 @@ float4 stepUV : register(c0);  // source texel or blur axis
 float4 settings : register(c1);   // threshold, intensity, FXAA, unused
 float4 postParams : register(c2);  // CAS sharpness [0..1], Vibrance [0..1], Deband [0/1], Tonemap [0..1]
 float4 gradeParams : register(c3); // Clarity [0..1], Contrast [0.5..1.5], Gamma [0.5..1.5], Vignette [0..1]
-float4 cineParams : register(c4);  // SplitTone [0..1], unused, unused, unused
+float4 cineParams : register(c4);  // SplitTone [0..1], MacroClarity [0..1], unused, unused
 
 float luma(float3 c)
 {
@@ -112,6 +112,20 @@ float3 ApplyClarity(float2 uv, float3 c, float strength)
     return saturate(c + detail * (strength * 0.85));
 }
 
+float3 ApplyMacroClarity(float2 uv, float3 c, float strength)
+{
+    // Wide-radius ambient contrast: deepens terrain undulations, grass roots, and tree canopies.
+    float2 d = stepUV.xy * 7.5;
+    float3 blur = (tex2Dlod(source, float4(uv + float2( d.x,  0.0), 0.0, 0.0)).rgb +
+                   tex2Dlod(source, float4(uv + float2(-d.x,  0.0), 0.0, 0.0)).rgb +
+                   tex2Dlod(source, float4(uv + float2( 0.0,  d.y), 0.0, 0.0)).rgb +
+                   tex2Dlod(source, float4(uv + float2( 0.0, -d.y), 0.0, 0.0)).rgb) * 0.25;
+    float diff = luma(c) - luma(blur);
+    // Slightly favor crevice darkening over peak brightening for natural ambient-occlusion feel.
+    float gain = (diff < 0.0) ? (strength * 1.10) : (strength * 0.55);
+    return saturate(c + diff * gain);
+}
+
 float3 ApplyGrade(float3 c, float contrast, float gammaVal)
 {
     float3 outC = saturate((c - 0.5) * contrast + 0.5);
@@ -143,6 +157,8 @@ float4 Composite(float2 uv : TEXCOORD0) : COLOR0
         pixel.rgb = FilterEdge(uv, pixel.rgb);
     [branch] if (gradeParams.x > 0.001)
         pixel.rgb = ApplyClarity(uv, pixel.rgb, gradeParams.x);
+    [branch] if (cineParams.y > 0.001)
+        pixel.rgb = ApplyMacroClarity(uv, pixel.rgb, cineParams.y);
     [branch] if (postParams.x > 0.001)
         pixel.rgb = ApplyCAS(uv, pixel.rgb, postParams.x);
     if (settings.y > 0)

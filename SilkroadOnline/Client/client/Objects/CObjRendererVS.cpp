@@ -1706,6 +1706,7 @@ void CObjRendererVS::RenderSkinnedMeshes(unsigned completed, BonePalette::Actor*
 
     const MaterialSlotVector& slots = GetMaterialSlots(m_pCurrentGeometry);
     const bool mbSk = PerformancePanel::MeasuringModel();
+    const LVector<WORD>::Type* lastRangeBones = NULL;
     for (int nMaterial = 0; nMaterial < nMaterialCount; ++nMaterial)
     {
         const SCRTGeometryMaterialSlotElem& slot = slots[nMaterial];
@@ -1774,9 +1775,15 @@ void CObjRendererVS::RenderSkinnedMeshes(unsigned completed, BonePalette::Actor*
                 continue;
             if (coverage.Has(ordinal++))
                 continue;
-            LONGLONG tBone0 = mbSk ? g_modelBreak.Now() : 0;
-            const bool uploaded = UploadBoneMatrices(pBones, GetRangeBones(*it), palette);
-            if (mbSk) g_modelBreak.skBoneTicks += g_modelBreak.Now() - tBone0;
+            const LVector<WORD>::Type* rangeBones = GetRangeBones(*it);
+            bool uploaded = (rangeBones && rangeBones == lastRangeBones);
+            if (!uploaded)
+            {
+                LONGLONG tBone0 = mbSk ? g_modelBreak.Now() : 0;
+                uploaded = UploadBoneMatrices(pBones, rangeBones, palette);
+                if (mbSk) g_modelBreak.skBoneTicks += g_modelBreak.Now() - tBone0;
+                lastRangeBones = uploaded ? rangeBones : NULL;
+            }
             if (!uploaded)
                 continue;
             LONGLONG tDraw0 = mbSk ? g_modelBreak.Now() : 0;

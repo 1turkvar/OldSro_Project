@@ -101,7 +101,8 @@ namespace
         IDirect3DVertexBuffer9* quadVB;
         UINT width, height, smallWidth, smallHeight;
         bool fxaa;
-        float cas, vibrance, tonemap, clarity, contrast, gammaVal, vignette, splitTone;
+        float cas, vibrance, tonemap, clarity, contrast, gammaVal, vignette, splitTone, macroClarity;
+        DWORD anisotropy;
         bool deband;
         D3DVIEWPORT9 viewport;
 
@@ -118,14 +119,16 @@ namespace
             Release();
             width = (UINT)g_fBackBufferWidth;
             height = (UINT)g_fBackBufferHeight;
-            const int defCas = ultra ? 45 : 35;
+            const int defCas = ultra ? 28 : 25;
             const int defVib = ultra ? 22 : 15;
             const int defTm  = ultra ? 28 : 20;
-            const int defClr = ultra ? 32 : 20;
-            const int defCon = ultra ? 108 : 105;
+            const int defClr = ultra ? 18 : 15;
+            const int defCon = ultra ? 104 : 103;
             const int defGam = ultra ? 96 : 98;
             const int defVig = ultra ? 12 : 0;
             const int defSpl = ultra ? 15 : 0;
+            const int defMac = ultra ? 14 : 8;
+            const int defAf  = ultra ? 16 : 8;
             fxaa = true;
             cas = defCas / 100.0f;
             vibrance = defVib / 100.0f;
@@ -135,6 +138,8 @@ namespace
             gammaVal = defGam / 100.0f;
             vignette = defVig / 100.0f;
             splitTone = defSpl / 100.0f;
+            macroClarity = defMac / 100.0f;
+            anisotropy = (DWORD)defAf;
             deband = true;
             char path[MAX_PATH];
             DWORD length = GetModuleFileNameA(NULL, path, MAX_PATH);
@@ -178,12 +183,25 @@ namespace
                     if (splPct < 0) splPct = 0;
                     if (splPct > 100) splPct = 100;
                     splitTone = splPct / 100.0f;
+                    int macPct = GetPrivateProfileIntA("Graphics", "MacroClarity", defMac, path);
+                    if (macPct < 0) macPct = 0;
+                    if (macPct > 100) macPct = 100;
+                    macroClarity = macPct / 100.0f;
+                    int afVal = GetPrivateProfileIntA("Graphics", "Anisotropy", defAf, path);
+                    if (afVal < 1) afVal = 1;
+                    if (afVal > 16) afVal = 16;
+                    anisotropy = (DWORD)afVal;
                     deband = GetPrivateProfileIntA("Graphics", "Deband", 1, path) != 0;
                 }
             }
             if (ultra) fxaa = true;
+            if ((g_d3dCaps.TextureFilterCaps & D3DPTFILTERCAPS_MINFANISOTROPIC) == 0 || g_d3dCaps.MaxAnisotropy <= 1)
+                anisotropy = 1;
+            else if (anisotropy > g_d3dCaps.MaxAnisotropy)
+                anisotropy = g_d3dCaps.MaxAnisotropy;
             const bool quality = cas > 0.001f || vibrance > 0.001f || tonemap > 0.001f ||
-                                 clarity > 0.001f || contrast < 0.999f || contrast > 1.001f ||
+                                 clarity > 0.001f || macroClarity > 0.001f ||
+                                 contrast < 0.999f || contrast > 1.001f ||
                                  gammaVal < 0.999f || gammaVal > 1.001f ||
                                  vignette > 0.001f || splitTone > 0.001f || deband;
             if ((!glow && !fxaa && !quality) || g_d3dCaps.PixelShaderVersion < D3DPS_VERSION(3, 0))
@@ -322,7 +340,7 @@ namespace
             float controls[4] = { 0.5f + threshold / 255.0f, 0, fxaa ? 1.0f : 0.0f, 0 };
             float params[4] = { cas, vibrance, deband ? 1.0f : 0.0f, tonemap };
             float grade[4] = { clarity, contrast, gammaVal, vignette };
-            float cine[4] = { splitTone, 0, 0, 0 };
+            float cine[4] = { splitTone, macroClarity, 0, 0 };
             d->SetPixelShaderConstantF(1, controls, 1);
             d->SetPixelShaderConstantF(2, params, 1);
             d->SetPixelShaderConstantF(3, grade, 1);

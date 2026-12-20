@@ -5,7 +5,7 @@ struct Varying {
     float4 position : POSITION;
     float2 uv : TEXCOORD0;
     float4 tint : COLOR0;
-    float2 combine : TEXCOORD1;
+    float3 combine : TEXCOORD1;
 };
 
 Varying ParticleInstance(float2 corner : POSITION, float4 originAge : TEXCOORD0,
@@ -17,16 +17,19 @@ Varying ParticleInstance(float2 corner : POSITION, float4 originAge : TEXCOORD0,
     float age = originAge.w;
     float life = velocityLife.w;
     float3 p = originAge.xyz;
-    o.combine = float2(1, 0);
+    o.combine = float3(1, 0, 1);
     if (effect.x > 0) {
         // Age counts integration steps since the last change of direction.
         p += velocityLife.xyz * age;
         p += (corner.x - 0.5) * rightStart.xyz + (0.5 - corner.y) * upEnd.xyz;
         o.uv = rect.xy + corner * rect.zw;
         o.tint = startColor;
-        if (effect.y < 255)
+        float alphaScale = 1.0;
+        if (effect.y > 255.0)
+            alphaScale = effect.y - 255.0;
+        else if (effect.y < 255.0)
             o.tint.a = floor(floor(startColor.a * 255 + 0.5) * effect.y / 256) / 255;
-        o.combine = effect.zw;
+        o.combine = float3(effect.zw, alphaScale);
     } else if (life < 0) {
         // Collision-controlled rain. Indices 0,1,2 select top, right, left.
         float side = corner.x - 2 * corner.y;
@@ -55,5 +58,6 @@ float4 ParticlePixel(Varying input) : COLOR0
     float4 texel = tex2D(sprite, input.uv);
     float4 result = texel * input.tint;
     result.rgb = saturate(result.rgb * input.combine.x + (texel.rgb + input.tint.rgb) * input.combine.y);
+    result.a = saturate(result.a * input.combine.z);
     return result;
 }

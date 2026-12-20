@@ -13,6 +13,7 @@
 #include "CFrustum.h"                           // the view frustum g_World.FindRegion returns
 #include "CGlobalObj.h"                        // g_GlobalObj (0x01112FB0): the render context
 #include "CICharactor.h"         // the character part of Render's LOD pick
+#include "CICUser.h"
 #include "CICMonster.h"          // CICMonster rarity
 #include "CIGIDObject.h"                         // the GID / name of a character (static_cast below)
 #include "CGame.h"                      // g_Game (its options / settings / pack files)
@@ -31,6 +32,8 @@ SGWndRuntimeClass g_CIObjectRuntimeClass("CIObject", CIObject::CreateObject, CIO
 extern SGWndRuntimeClass g_CICharactorRuntimeClass;   // 0x00EF1A5C  CICharactor (CICharactor slot 0, 0x9D2AB0)
 extern SGWndRuntimeClass g_CICMonsterRuntimeClass;   // 0x00EF1A84  CICMonster  (CICMonster slot 0, 0x9D3320)
 extern SGWndRuntimeClass g_CICPlayerRuntimeClass;   // 0x00EF1B44  CICPlayer   (CICPlayer slot 0, 0x9DA6B0)
+extern SGWndRuntimeClass g_CICUserRuntimeClass;
+extern BYTE g_bCaptureMode;
 // The world's origin region: UpdateWorldPosition places every region relative to it.
 extern WORD  g_wOriginRegionId;      // 0x00EEF68C
 // The game world SWorld (g_World; accessor 0x9EDD60 inlined), the engine render context, the client
@@ -383,7 +386,22 @@ void CIObject::Render()
     {
         const D3DXVECTOR3& eye = g_World.m_camera2.vEye;
         const float dx = m_vWorldPos.x - eye.x, dy = m_vWorldPos.y - eye.y, dz = m_vWorldPos.z - eye.z;
-        if (CrowdRender::ShouldSkipFarDetails(dx * dx + dy * dy + dz * dz, true))
+        const float distSq = dx * dx + dy * dy + dz * dz;
+        if (!bypass && !g_bCaptureMode && !g_World.m_bReflectionPass && !FieldVisibility::IntroActive() &&
+            IsExactKindOf(&g_CICUserRuntimeClass))
+        {
+            CICUser* pUser = static_cast<CICUser*>(this);
+            if (!pUser->m_pStallModel && !pUser->GetRideObject() && !pUser->GetRiderObject() &&
+                CrowdRender::ShouldCullFarActor(distSq))
+            {
+                ++CrowdRender::AdaptiveCull().culled;
+                if (PerformancePanel::cpuGroups.active)
+                    PerformancePanel::Equipment().MarkOmission(pModel, PerformancePanel::HiddenGear);
+                SkinQueue::Flush();
+                return;
+            }
+        }
+        if (CrowdRender::ShouldSkipFarDetails(distSq, true))
         {
             if (fLod < 0.55f) fLod = 0.55f;
             else fLod *= 1.5f;

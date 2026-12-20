@@ -25,6 +25,80 @@ namespace CrowdRender
     {
         return crowded && DetailBudget() && distSq > (float)NameDetailDistSq;
     }
+    struct AdaptiveCullState
+    {
+        bool active;
+        float radius;
+        float radiusSq;
+        float smoothFps;
+        unsigned long lastTick;
+        int charCount;
+        unsigned culled;
+    };
+    inline AdaptiveCullState& AdaptiveCull()
+    {
+        static AdaptiveCullState state = { false, 550.0f, 550.0f * 550.0f, 60.0f, 0, 0, 0 };
+        return state;
+    }
+    inline float MaxRadiusForCount(int characters)
+    {
+        if (characters >= 550) return 240.0f;
+        if (characters >= 400) return 320.0f;
+        if (characters >= 250) return 420.0f;
+        if (characters >= 120) return 550.0f;
+        return 100000.0f;
+    }
+    inline void UpdateAdaptiveCull(int characters, float currentFps, unsigned long nowMs)
+    {
+        AdaptiveCullState& s = AdaptiveCull();
+        s.charCount = characters;
+        s.culled = 0;
+        if (!DetailBudget() || characters < 120)
+        {
+            s.active = false;
+            s.radius = 550.0f;
+            s.radiusSq = 550.0f * 550.0f;
+            s.lastTick = nowMs;
+            return;
+        }
+        if (currentFps > 0.0f)
+        {
+            if (s.lastTick == 0) s.smoothFps = currentFps;
+            else s.smoothFps = s.smoothFps * 0.85f + currentFps * 0.15f;
+        }
+        const float maxR = MaxRadiusForCount(characters);
+        const float minR = 160.0f;
+        if (!s.active)
+        {
+            s.active = true;
+            s.radius = maxR;
+        }
+        if (s.lastTick == 0 || nowMs - s.lastTick >= 250)
+        {
+            s.lastTick = nowMs;
+            if (s.radius > maxR)
+                s.radius = maxR;
+            if (s.smoothFps < 28.0f)
+            {
+                const float step = (characters >= 400 || s.smoothFps < 22.0f) ? 35.0f : 20.0f;
+                s.radius -= step;
+                if (s.radius < minR) s.radius = minR;
+            }
+            else if (s.smoothFps > 35.0f && s.radius < maxR)
+            {
+                s.radius += 20.0f;
+                if (s.radius > maxR) s.radius = maxR;
+            }
+        }
+        s.radiusSq = s.radius * s.radius;
+    }
+    inline bool ShouldCullFarActor(float distSq)
+    {
+        const AdaptiveCullState& s = AdaptiveCull();
+        if (!s.active || !DetailBudget())
+            return false;
+        return distSq > s.radiusSq;
+    }
     inline bool AllowClothPhysics(int lodIndex, bool crowded)
     {
         return !(crowded && DetailBudget() && lodIndex >= 1);

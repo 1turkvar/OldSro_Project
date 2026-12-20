@@ -1,5 +1,6 @@
 #include "CNIFOption.h"
 #include "GraphicsBackend.h"
+#include "DynamicEffectLights.h"
 #include "CIFTitleWnd.h"
 #include "CUIWindowSwitch.h"
 #include "CIFCOSManager.h"
@@ -425,6 +426,25 @@ void CNIFOption::OnGraphicsRadioClicked()
 }
 
 // 0x5FC490
+namespace
+{
+    SVideoOptionEntry& DynamicLightsOption()
+    {
+        static SVideoOptionEntry s_entry;
+        if ( s_entry.vecChoices.empty() )
+        {
+            s_entry.byIndex = CNIFOption::VIDEO_OPTION_COUNT;
+            s_entry.dwKind = GraphicsBackend::Independent;
+            s_entry.strName = L"Efekt Yans\u0131mas\u0131 (Ultra)";
+            s_entry.strTooltip = L"Ultra modda ate\u015f/buz/y\u0131ld\u0131r\u0131m efektlerinin zemin ve duvarlara yans\u0131mas\u0131n\u0131 a\u00e7\u0131p kapat\u0131r.";
+            s_entry.vecChoices.push_back(LWString(L"Kapal\u0131"));
+            s_entry.vecChoices.push_back(LWString(L"A\u00e7\u0131k"));
+            s_entry.bySelection = DynamicEffectLights::Current().IsEnabled() ? 1 : 0;
+        }
+        return s_entry;
+    }
+}
+
 void CNIFOption::OnGraphicsScroll(int /*nArg1*/, int /*nArg2*/)
 {
     if ( !m_pGraphicsScroll )
@@ -436,6 +456,11 @@ void CNIFOption::OnGraphicsScroll(int /*nArg1*/, int /*nArg2*/)
         if ( nEntry < VIDEO_OPTION_COUNT )
         {
             m_vecVideoSlots[nRow]->SetOptionData(&m_aVideoOption[nEntry]);
+            ++nEntry;
+        }
+        else if ( nEntry == VIDEO_OPTION_COUNT )
+        {
+            m_vecVideoSlots[nRow]->SetOptionData(&DynamicLightsOption());
             ++nEntry;
         }
         else
@@ -638,7 +663,7 @@ void CNIFOption::InitializeGraphicsOptions()
     m_apCameraModeCheck[0] = FindControl<CNIFCheckBox>(this, CONTROL_GRAPHICS_PAGE, CONTROL_CAMERA_MODE0);
     m_apCameraModeCheck[1] = FindControl<CNIFCheckBox>(this, CONTROL_GRAPHICS_PAGE, CONTROL_CAMERA_MODE1);
     m_apCameraModeCheck[2] = FindControl<CNIFCheckBox>(this, CONTROL_GRAPHICS_PAGE, CONTROL_CAMERA_MODE2);
-    m_pGraphicsScroll->SetRange(0, GetScrollRange(VIDEO_OPTION_COUNT, (int)m_vecVideoSlots.size()), 1);
+    m_pGraphicsScroll->SetRange(0, GetScrollRange(VIDEO_OPTION_COUNT + 1, (int)m_vecVideoSlots.size()), 1);
 
     // Brightness.
     m_pBrightnessCombo->AppendItem(g_TextStringManager.GetText(L"UIIT_STT_VERY_DARK")->c_str());
@@ -791,6 +816,7 @@ void CNIFOption::InitializeGraphicsOptions()
 void CNIFOption::LoadGraphicsSettings()
 {
     m_aVideoOption[GraphicsBackend::Row].bySelection = GraphicsBackend::Requested() ? 1 : 0;
+    DynamicLightsOption().bySelection = DynamicEffectLights::Current().IsEnabled() ? 1 : 0;
     m_displaySettings = g_Game.m_displaySettings;
     const SDisplayConfig& config = GetCurrentConfig();
     LoadQualityLevels(config.current);
@@ -825,6 +851,7 @@ void CNIFOption::LoadGraphicsSettings()
 void CNIFOption::ApplyGraphicsSettings()
 {
     GraphicsBackend::Apply(m_aVideoOption[GraphicsBackend::Row].bySelection);
+    DynamicEffectLights::Current().SetEnabled(DynamicLightsOption().bySelection != 0);
     SDisplayConfig& config = GetCurrentConfig();
     config.nScreenWidth = GetCurrentDisplayConfig()->nScreenWidth;
     config.nScreenHeight = GetCurrentDisplayConfig()->nScreenHeight;
@@ -870,6 +897,7 @@ void CNIFOption::ApplyGraphicsSettings()
 void CNIFOption::ResetGraphicsOptions()
 {
     m_aVideoOption[GraphicsBackend::Row].bySelection = 0;
+    DynamicLightsOption().bySelection = 1;
     m_pBrightnessCombo->SetSelection(kDefaultBrightness);
     m_pResolutionCombo->SetSelection(m_nDefaultModeIndex);
     m_aVideoOption[0].bySelection = SDisplayConfig::PRESET_MIDDLE;

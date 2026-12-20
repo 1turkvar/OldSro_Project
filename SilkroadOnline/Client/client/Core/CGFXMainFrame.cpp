@@ -1,5 +1,6 @@
 #include "CGFXMainFrame.h"
 #include "PerformancePanel.h"
+#include "ClientLog.h"
 #include "RenderSnapshot.h"
 #include "RenderThread.h"
 #include "BSLib/BSDebug.h"   // BSAssertDialog (0x49E490)
@@ -319,23 +320,80 @@ char CGFXMainFrame::RenderProcess()
     m_pProcess->DispatchEnabledPhases();              // process slot 13: the 3D pass
     {
         PerformancePanel::CpuScope uiTime(PerformancePanel::GroupUI);
+        const bool measureUi = PerformancePanel::MeasuringAny();
+        static LARGE_INTEGER s_uiFreq = { 0 };
+        static LONGLONG s_uiR2d = 0, s_uiMid = 0, s_uiWnd = 0, s_uiPost = 0, s_uiTop = 0;
+        static DWORD s_uiFrames = 0, s_uiWndN = 0, s_uiLastTick = 0;
+        static int s_uiTopId = -1;
+        if (measureUi && !s_uiFreq.QuadPart)
+            QueryPerformanceFrequency(&s_uiFreq);
+        LARGE_INTEGER t0, t1, t2, t3, t4;
+        if (measureUi) QueryPerformanceCounter(&t0);
         SendGraphicsMessage(GFXMSG_RENDER_2D, 0, 0);
+        if (measureUi) QueryPerformanceCounter(&t1);
         m_pProcess->OnPhaseMiddle();                      // process slot 14: the 2D pass
+        if (measureUi) QueryPerformanceCounter(&t2);
         RenderSnapshot::Frame& snapFrame = RenderSnapshot::Current().WriteFrame();
         for ( LList<CGWnd*>::Type::iterator it = CGWnd::s_rootWindows.begin(); it != CGWnd::s_rootWindows.end(); ++it )
         {
-            RenderSnapshot::DrawCmd cmd;
-            cmd.kind = RenderSnapshot::CMD_UI_QUAD;
-            cmd.sortKey = 0;
-            cmd.branchKey = 0;
-            cmd.flags = 0;
-            cmd.owner = *it;
-            cmd.resource = NULL;
-            memset(cmd.world, 0, sizeof(cmd.world));
-            snapFrame.PushCommand(cmd);
-            (*it)->CGWnd::DispatchEnabledPhasesAlias();   // draw each root window
+            CGWnd* pWnd = *it;
+            if (!pWnd)
+                continue;
+            if (pWnd->IsVisible())
+            {
+                RenderSnapshot::DrawCmd cmd;
+                cmd.kind = RenderSnapshot::CMD_UI_QUAD;
+                cmd.sortKey = 0;
+                cmd.branchKey = 0;
+                cmd.flags = 0;
+                cmd.owner = pWnd;
+                cmd.resource = NULL;
+                memset(cmd.world, 0, sizeof(cmd.world));
+                snapFrame.PushCommand(cmd);
+            }
+            LARGE_INTEGER w0, w1;
+            if (measureUi) QueryPerformanceCounter(&w0);
+            pWnd->CGWnd::DispatchEnabledPhasesAlias();   // draw each root window
+            if (measureUi)
+            {
+                QueryPerformanceCounter(&w1);
+                ++s_uiWndN;
+                const LONGLONG dt = w1.QuadPart - w0.QuadPart;
+                if (dt > s_uiTop)
+                {
+                    s_uiTop = dt;
+                    s_uiTopId = pWnd->GetControlId();
+                }
+            }
         }
+        if (measureUi) QueryPerformanceCounter(&t3);
         SendGraphicsMessage(GFXMSG_POST_RENDER, 0, 0);
+        if (measureUi)
+        {
+            QueryPerformanceCounter(&t4);
+            s_uiR2d += t1.QuadPart - t0.QuadPart;
+            s_uiMid += t2.QuadPart - t1.QuadPart;
+            s_uiWnd += t3.QuadPart - t2.QuadPart;
+            s_uiPost += t4.QuadPart - t3.QuadPart;
+            ++s_uiFrames;
+            const DWORD nowTick = GetTickCount();
+            if (!s_uiLastTick)
+                s_uiLastTick = nowTick;
+            else if (nowTick - s_uiLastTick >= 1000 && s_uiFrames > 0 && s_uiFreq.QuadPart > 0)
+            {
+                const double scale = 1000.0 / ((double)s_uiFreq.QuadPart * (double)s_uiFrames);
+                const double topMs = (1000.0 * (double)s_uiTop) / (double)s_uiFreq.QuadPart;
+                ClientLog_Write(CLOG_RENDER, "UI_BREAK",
+                    "frames=%u r2d_ms=%.3f mid_ms=%.3f wnd_ms=%.3f post_ms=%.3f wnd_n=%.1f top_id=%d top_peak_ms=%.3f",
+                    (unsigned)s_uiFrames,
+                    s_uiR2d * scale, s_uiMid * scale, s_uiWnd * scale, s_uiPost * scale,
+                    (double)s_uiWndN / (double)s_uiFrames, s_uiTopId, topMs);
+                s_uiR2d = s_uiMid = s_uiWnd = s_uiPost = s_uiTop = 0;
+                s_uiFrames = s_uiWndN = 0;
+                s_uiTopId = -1;
+                s_uiLastTick = nowTick;
+            }
+        }
     }
     g_pCamera->EndScene();                            // video slot 26
     RenderSnapshot::Current().Swap();
