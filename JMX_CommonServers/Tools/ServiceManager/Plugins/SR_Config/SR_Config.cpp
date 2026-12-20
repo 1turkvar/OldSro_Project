@@ -436,7 +436,7 @@ class CSR_Config : public ISMPlugin
         char help[256]="";
         if(i>=0)
             sprintf_s(help,sizeof(help),"%s  |  %d to %d%s",fields[i].description,
-                fields[i].minimum,fields[i].maximum,i>=SQL_COUNT?"  |  100 = 1x":"");
+                fields[i].minimum,fields[i].maximum,(i>=SQL_COUNT && i<SQL_COUNT+4)?"  |  100 = 1x":"");
         Text(IDC_HELP_TEXT,help);
     }
     void Clear()
@@ -474,7 +474,7 @@ class CSR_Config : public ISMPlugin
         }
         else if(!LoadFile(path.c_str(),data))
         {
-            Text(IDC_STATUS,"Cannot read four unique rates in the SR_GameServer section of Server_Bin\\server.cfg.");
+            Text(IDC_STATUS,"Cannot read all SR_GameServer settings in Server_Bin\\server.cfg.");
             return false;
         }
         for(int i=first;i<limit;++i)

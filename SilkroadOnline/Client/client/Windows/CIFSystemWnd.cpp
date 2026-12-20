@@ -1,4 +1,6 @@
 #include "CIFSystemWnd.h"
+#include "CIFOption.h"
+#include "CUIWindowSwitch.h"
 #include "CGame.h"
 #include "CGInterface.h"                        // g_pCGInterface, CenterNifWnd
 #include "CNInterfaceResource.h"                // g_NInterfaceResource
@@ -33,6 +35,7 @@ namespace
     const char* const s_szOptionFile = "res_ui\\optionwnd.2dt";
     const int   KEY_ESCAPE     = 27;
     const DWORD NIF_ENCHANT    = 168;
+    const int   ID_OLD_OPTION  = 980;
     const int   ROW_X          = 31;    // the first button's place inside the window
     const int   ROW_Y          = 58;
     const int   ROW_STEP       = 34;    // per menu row: the next button, the frame
@@ -175,6 +178,12 @@ int CIFSystemWnd::OnChar(int nChar, int /*nRepeat*/, int /*nFlags*/)
 // 0x6F5190 (control 10)
 void CIFSystemWnd::OnOptionButton()
 {
+    if ( CUIWindowSwitch::Instance().bOldSettings )
+    {
+        CGWnd* pOld = g_pCGInterface ? g_pCGInterface->GetChildById(ID_OLD_OPTION) : NULL;
+        ToggleOptionWnd((pOld && pOld->IsVisible()) ? 0 : 1);
+        return;
+    }
     ToggleOptionWnd(g_NInterfaceResource.GetInterface(NIF_OPTION) ? 0 : 1);
 }
 
@@ -205,6 +214,34 @@ void CIFSystemWnd::OnExitButton()
 // 0x6F5100
 void CIFSystemWnd::ToggleOptionWnd(char bShow)
 {
+    if ( CUIWindowSwitch::Instance().bOldSettings )
+    {
+        if ( !g_pCGInterface )
+            return;
+        CIFOption* pOld = static_cast<CIFOption*>(g_pCGInterface->GetChildById(ID_OLD_OPTION));
+        if ( !bShow )
+        {
+            if ( pOld )
+                pOld->SetVisible(0);
+            return;
+        }
+        if ( !pOld )
+        {
+            RECT rc = { 0, 0, 386, 413 };
+            pOld = static_cast<CIFOption*>(
+                CGWnd::CreateWnd(g_pCGInterface, &g_CIFOptionRuntimeClass, &rc, ID_OLD_OPTION, 0));
+            if ( !pOld )
+                return;
+        }
+        SIZE size;
+        pOld->GetSize(&size);
+        const SDisplayConfig* pCfg = GetCurrentDisplayConfig();
+        if ( pCfg )
+            pOld->MoveTo((pCfg->nScreenWidth - size.cx) / 2, (pCfg->nScreenHeight - size.cy) / 2);
+        pOld->SetVisible(1);
+        SetVisible(0);
+        return;
+    }
     if ( !bShow )
     {
         if ( g_NInterfaceResource.GetInterface(NIF_OPTION) )

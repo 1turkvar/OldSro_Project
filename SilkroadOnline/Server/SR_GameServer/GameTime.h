@@ -83,6 +83,7 @@ extern float    g_fHwanGainFactor;              // 0xC82528 HwanGainFactor, 1.0 
 extern float    g_fMonsterAggroLinkDecreaseRatio;   // 0xC8252C (default 0.5)
 
 extern int      g_bFormulaDebugMessage;         // 0xC82530 ShowFormulaDetail == 1
+extern int      g_nPetPageCount;                // PetPageCount (server.cfg, 1..7, default 7)
 
 extern int      g_bDisplayWindowUpdate;         // 0xC82534 ShowGameServerDisplay == 1
 

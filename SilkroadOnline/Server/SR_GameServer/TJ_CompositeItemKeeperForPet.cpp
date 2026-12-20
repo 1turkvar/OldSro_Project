@@ -8,6 +8,7 @@
 #include "SR_GameServer/AsyncQuery.h"             // AQ_BrutalQuery
 #include "SR_GameServer/AsyncQuery_TimedJob.h"  // AQ_TimedJobForPet
 #include "SR_GameServer/GameExtern.h"           // DBTable_CreateBoundHelper
+#include "SR_GameServer/GameTime.h"             // g_nPetPageCount
 #include "SR_GameServer/GObjCOS.h"
 #include "SR_GameServer/GObjPC.h"
 #include "SR_GameServer/InstanceItem.h"         // GameDBJob_Post
@@ -226,7 +227,12 @@ int CBuffCharacterStatusForPet::Slot01()
     CGStorage* pInventory = &pPet->m_Inventory;
     int nOldSize = pInventory->m_nSize;
     BYTE byAdd = (BYTE)BuffJobRecord(m_pJob)->GetData3();
-    pInventory->SetSize((BYTE)(nOldSize + byAdd));
+    int nNewSize = nOldSize + (int)byAdd;
+    if (nNewSize > 196)
+        nNewSize = 196;
+    if (nNewSize <= nOldSize)
+        return 0;
+    pInventory->SetSize((BYTE)nNewSize);
     CTimedJobManager* pMgr =
         reinterpret_cast<CTimedJobManager*>(static_cast<CGObjChar*>(m_pJob->m_pOwner)->vf374());
     CMsg* pMsg = pMgr->AllocMsg(MSG_PET_INVENTORY_SIZE);
@@ -261,11 +267,15 @@ int CBuffCharacterStatusForPet::Slot04()
         BSAssertFail();
         return 0;
     }
+    const int nPages = g_nPetPageCount < 1 ? 1 : (g_nPetPageCount > 7 ? 7 : g_nPetPageCount);
+    const int nMinSize = nPages * 28;
     BYTE byDiff = (BYTE)(bySize - bySub);
     if (pInventory->m_nSize >= (int)byDiff)
         pInventory->m_nSize -= byDiff;
     else
         pInventory->m_nSize = 0;
+    if (pInventory->m_nSize < nMinSize)
+        pInventory->m_nSize = nMinSize;
     return 0;
 }
 

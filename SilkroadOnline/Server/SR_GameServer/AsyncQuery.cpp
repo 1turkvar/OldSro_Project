@@ -11,6 +11,7 @@
 #include "ServerCommon/TableKeeper.h"
 #include "ServerCommon/TrainingCampCommon.h"
 #include "SR_GameServer/GameExtern.h"
+#include "SR_GameServer/GameTime.h"
 #include "SR_GameServer/GameServerExtern.h"
 #include "SR_GameServer/MainProcess.h"
 
@@ -587,7 +588,10 @@ BOOL AQ_COSManipulator::Init(DWORD_PTR dwSubject, int nKind, CGObjPC* pPC, DWORD
             if (InstanceRecord_IsCOSTypeID4_3or4(wTypeID) == 1)
             {
                 if (RefTypeID_Is(wTypeID, 1, 1, 2, 3, 4))
-                    nInventorySize = 0x1C;
+                {
+                    const int nPages = g_nPetPageCount < 1 ? 1 : (g_nPetPageCount > 7 ? 7 : g_nPetPageCount);
+                    nInventorySize = nPages * 28;
+                }
                 else if (InstanceRecord_IsCOSTypeID4_3(wTypeID))
                     nInventorySize = 0;
                 else

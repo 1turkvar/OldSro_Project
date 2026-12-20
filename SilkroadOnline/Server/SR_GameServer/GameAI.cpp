@@ -21,6 +21,7 @@
 #include "SR_GameServer/Game.h"
 #include "SR_GameServer/GameEventArg.h"
 #include "SR_GameServer/EventArg.h"
+#include "SR_GameServer/GameLog.h"
 
 // ---------------------------------------------------------------------------------------------
 // AI::CSquad
@@ -152,6 +153,8 @@ static void LogTacticsLimit(DWORD available, DWORD requested)
         last = now;
         LogPrintf(0x2000001, "AI tactics denied: free=%u reserve=%u requested=%u",
                   available, s_reserve, requested);
+        GameLog_Write(GLOG_WARN, "AI_DIAG", "tactics_denied free=%u reserve=%u requested=%u",
+                      available, s_reserve, requested);
     }
 }
 
@@ -197,7 +200,22 @@ BOOL CGameAI::Initialize()
     m_Scheduler.Register(30.0f, this, &CGameAI::OnSchedule);
     m_dwLastUpdate = 0;
     AI_InitDirections();
-    return StartHives() != 0;
+    BYTE byStarted = StartHives();
+    GameLog_Write(GLOG_INFO, "AI_DIAG",
+                  "Initialize worlds=%u freeTactics=%u startHives=%u",
+                  (unsigned int)m_mapWorldHive.size(),
+                  (unsigned int)m_TacticsPool.GetFreeCount(),
+                  (unsigned int)byStarted);
+    for (WorldHiveMap::iterator itW = m_mapWorldHive.begin(); itW != m_mapWorldHive.end(); ++itW)
+    {
+        CGameWorld* pW = GetSingleton_CGameWorldMgr()->FindWorld(itW->first);
+        unsigned int nLayers = pW && pW->GetLayers() ? (unsigned int)pW->GetLayers()->size() : 0;
+        GameLog_Write(GLOG_INFO, "AI_DIAG", "InitWorld world=%u hives=%u layers=%u",
+                      (unsigned int)itW->first,
+                      itW->second ? (unsigned int)itW->second->size() : 0,
+                      nLayers);
+    }
+    return byStarted != 0;
 }
 
 int CGameAI::Release()
@@ -235,6 +253,11 @@ BOOL GameAI_Initialize()
 DWORD CGameAI::Update()
 {
     static BYTE s_bNullLogged = 0;                                  // 0xD6A970
+    static DWORD s_dwDiagCalls = 0;
+    ++s_dwDiagCalls;
+    bool bDiag = (s_dwDiagCalls == 1 || s_dwDiagCalls == 5 || s_dwDiagCalls == 20);
+    unsigned int nDiagMobHives = 0;
+    unsigned int nDiagUpdatedSlots = 0;
 
     g_dwAITick = GetTickCount();
     float fElapsed = (float)((double)(g_dwAITick - m_dwLastUpdate) / 1000.0);
@@ -258,6 +281,7 @@ DWORD CGameAI::Update()
             AI::CAIHive* pHive = itHive->second;
             if (pHive->m_pRef->HatchObjType == 2)
                 continue;
+            ++nDiagMobHives;
             DWORD dwIndex = pHive->m_dwIndex;
             std::vector<CGameWorldLayer*>* pInstances = pWorld->GetLayers();
             WORD wCount = (WORD)pInstances->size();
@@ -269,6 +293,7 @@ DWORD CGameAI::Update()
                 std::vector<AI::AI_HIVE_SLOT>* pSlots = pInstance->GetHiveSlots();
                 if (dwIndex >= pSlots->size())
                     BSAssertFail();
+                ++nDiagUpdatedSlots;
                 pHive->Update(&pSlots->at(dwIndex), wWorldID,
                               pInstance->GetLayerID());
             }
@@ -311,6 +336,14 @@ DWORD CGameAI::Update()
 
     m_Scheduler.Tick(fElapsed);
     m_dwLastUpdate = g_dwAITick;
+    if (bDiag)
+    {
+        GameLog_Write(GLOG_INFO, "AI_DIAG",
+                      "Update call=%lu tick=%lu mobHives=%u slots=%u activeTactics=%u freeTactics=%u",
+                      s_dwDiagCalls, g_dwAITick, nDiagMobHives, nDiagUpdatedSlots,
+                      (unsigned int)m_mapTactics.size(),
+                      (unsigned int)m_TacticsPool.GetFreeCount());
+    }
     return g_dwAITick;
 }
 

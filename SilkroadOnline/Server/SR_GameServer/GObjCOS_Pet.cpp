@@ -22,6 +22,7 @@
 #include "SR_GameServer/GObjRelationMgr.h"
 #include "SR_GameServer/GameServerExtern.h"
 #include "SR_GameServer/GameWorldExtern.h"
+#include "SR_GameServer/GameTime.h"
 #include "SR_GameServer/Transaction.h"
 
 #include "SR_GameServer/GObjCOS_Pet.h"
@@ -1236,7 +1237,10 @@ int CGObjCOS_SilkPet::CreateInventory(DWORD dwArg1)
 {
     CharData* pData = (CharData*)dwArg1;
     const RefObjChar* pRef = (const RefObjChar*)m_pRecord->m_pRefObj;
-    if (!m_Inventory.Init(28, pRef->InventorySize, 2, this, &pData->m_listItem,
+    const int nPages = g_nPetPageCount < 1 ? 1 : (g_nPetPageCount > 7 ? 7 : g_nPetPageCount);
+    const int nConfiguredSlots = nPages * 28;
+    const int nCapacity = nConfiguredSlots > pRef->InventorySize ? nConfiguredSlots : pRef->InventorySize;
+    if (!m_Inventory.Init(nConfiguredSlots, nCapacity, 2, this, &pData->m_listItem,
                           &pData->m_listBindingOption, &pData->m_listRentItemInfo,
                           (PCDATA_ITEM_ENTRY*)&pData->m_vecInventorySlot))
     {

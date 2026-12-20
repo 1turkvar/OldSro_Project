@@ -274,6 +274,7 @@ float   g_fServerEventExpBonus = 0.0f;
 float   g_fServerEventSPBonus = 0.0f;
 
 DWORD   g_bEnableScheduleJobLogFatal = 0;
+int     g_nPetPageCount = 7;
 
 // sub_426B00: the map at 0xD6780C is g_ServerGlobals.mapExtra (block 0xD67550 + 0x2BC), the
 // keys of the SR_GameServer block of server.cfg.
@@ -312,6 +313,15 @@ void GameConfig_LoadRates()
     const char* pszValue = GameConfig_GetValue("ShowFormulaDetail");
     if (pszValue)
         g_bFormulaDebugMessage = atol(pszValue) == 1;
+    g_nPetPageCount = 7;
+    const char* pszPetPages = GameConfig_GetValue("PetPageCount");
+    if (pszPetPages)
+    {
+        int nPages = atoi(pszPetPages);
+        if (nPages < 1) nPages = 1;
+        if (nPages > 7) nPages = 7;
+        g_nPetPageCount = nPages;
+    }
     pszValue = GameConfig_GetValue("ShowGameServerDisplay");
     if (pszValue)
         g_bDisplayWindowUpdate = atol(pszValue) == 1;

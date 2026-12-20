@@ -44,7 +44,7 @@ namespace OldGuild
             case Leave: return !master;
             case Expel: return target && exists && target!=self && (rights&2)!=0;
             case Nickname: return target && exists && master && level>=4;
-            case Position: return target && exists && master;
+            case Position: return target && exists && (master || (rights & 0x10000000UL) != 0);
             default: return false;
             }
         }

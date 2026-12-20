@@ -330,6 +330,9 @@ void CIFGuild::Refresh(CNIFGuildWnd* owner)
         button->CGWnd::SetEnabled(enabled);
         button->SetEnabled(enabled);
     }
+    if(guild)
+        Item(OldGuild::Grant)->SetText(g_TextStringManager.GetText(
+            me.master ? L"UIIT_CTL_GUILD_UNION_CHAT_GRANT" : L"UIIT_CTL_GUILD_UNION_CHAT_CONFIRM")->c_str());
     if(!guild) Item(38)->SetText(g_TextStringManager.GetText(L"UIIT_STT_NO_GUILD")->c_str());
     if(guild) static_cast<CIFStatic*>(Item(39))->SetTextFormatted(L"%u",(unsigned)me.level);
     const wchar_t* header=owner->m_byNameColumn==1?L"UIIT_STT_TITLE":

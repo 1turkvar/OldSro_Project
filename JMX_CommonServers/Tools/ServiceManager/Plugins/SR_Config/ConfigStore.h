@@ -23,7 +23,8 @@ static const Field fields[] = {
     {"ExpRatio","EXP_RATIO",1,INT_MAX},
     {"ExpRatioParty","EXP_RATIO_FOR_PARTY",1,INT_MAX},
     {"DropItemRatio","DROP_ITEM_RATIO",1,INT_MAX},
-    {"DropGoldAmountCoef","DROP_GOLDAMOUNT_COEF",1,INT_MAX}
+    {"DropGoldAmountCoef","DROP_GOLDAMOUNT_COEF",1,INT_MAX},
+    {"PetPageCount","Grab pet pages (28 slots/page)",1,7}
 };
 enum { SQL_COUNT=8, COUNT=sizeof(fields)/sizeof(fields[0]) };
 struct Snapshot

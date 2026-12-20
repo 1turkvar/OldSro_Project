@@ -41,6 +41,7 @@ CUIWindowSwitch::CUIWindowSwitch()
       bOldExchange(true),
       bOldTooltip(LiveTooltip::DefaultOld!=0),
       bOldSkillName(true),
+      bOldSettings(true),
       bOldTarget(true),
       bOldCape(OldCapeOptions::Enabled),
       oldBuffWnd(false),
