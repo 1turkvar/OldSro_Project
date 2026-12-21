@@ -141,6 +141,17 @@ int main(int argc,char** argv)
     REQUIRE(!strcmp(saved,"1"));
     Save(h,"0");
     REQUIRE(UIProfile::WindowStore::Read(server,profile) && profile.revision==4 && profile.old==prior);
+    SelectRow(list,UIProfile::OldOption);
+    ListView_GetItemText(list,UIProfile::OldOption,0,saved,32);
+    REQUIRE(!strcmp(saved,"OldOption"));
+    Save(h,"2");
+    REQUIRE(UIProfile::WindowStore::Read(server,profile) && profile.revision==4 && profile.old==prior);
+    Save(h,"0");
+    REQUIRE(UIProfile::WindowStore::Read(server,profile) && profile.revision==5);
+    REQUIRE(profile.old==(prior|UIProfile::Bit(UIProfile::OldOption)));
+    REQUIRE(!UIProfile::Value(profile.old,UIProfile::OldOption));
+    Save(h,"1");
+    REQUIRE(UIProfile::WindowStore::Read(server,profile) && profile.revision==6 && profile.old==prior);
     KillTimer(NULL,timer);
     SendMessageA(h,WM_COMMAND,IDC_CLEAR,0);
     REQUIRE(!ListView_GetItemCount(list));
@@ -151,6 +162,6 @@ int main(int argc,char** argv)
     REQUIRE(!IsWindow(h));
     DestroyWindow(info.hParent);
     FreeLibrary(lib);
-    puts("PASS FAST DLL, group, 23 rows, locked fields, cancel, validation, save and readback");
+    puts("PASS FAST DLL, group, 24 rows, locked fields, cancel, validation, save and readback");
     return 0;
 }

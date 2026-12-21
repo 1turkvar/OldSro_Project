@@ -24,7 +24,7 @@ int main(int argc,char**)
     CUIWindowSwitch& ui=CUIWindowSwitch::Instance();
     if(argc>1)
     {
-        CHECK(ui.bOldGuild && !ui.bOldLogin && !ui.bOldUnderBar && ui.OldAlchemyTabCount==2);
+        CHECK(!ui.bOldSettings && ui.bOldGuild && !ui.bOldLogin && !ui.bOldUnderBar && ui.OldAlchemyTabCount==2);
         CHECK(ui.bOldCombatLog && ui.bDisableTargetMenu && !ui.oldBuffWnd);
         printf("PASS restart %d\n",count);
         return 0;
@@ -48,6 +48,11 @@ int main(int argc,char**)
         CHECK(Set(flags,i,value) && Value(flags,i)==value);
         CHECK((previous^flags)==Bit(i));
     }
+    CHECK(ui.bOldSettings && Value(flags,OldOption)==1 && !Live(OldOption));
+    DWORD original=flags;
+    CHECK(!Set(flags,OldOption,2) && flags==original);
+    CHECK(Set(flags,OldOption,0) && flags==(original|Bit(OldOption)));
+    CHECK(!Decode(GuildVersion,flags,legacy));
     CHECK(WindowStore::Publish(dir,start,flags));
     CHECK(!WindowStore::Publish(dir,start,Defaults()));
     CHECK(WindowStore::Read(dir,stored) && stored.old==flags && stored.revision==1);
@@ -61,11 +66,13 @@ int main(int argc,char**)
     ui.ReceiveProfile(Version,flags);
     ui.ReceiveProfile(Version,flags);
     CHECK(!ui.bOldCombatLog && !ui.bDisableTargetMenu && ui.oldBuffWnd && layouts==1);
-    ui.ReceiveProfile(LegacyVersion,flags & ~Bit(Guild));
+    ui.ReceiveProfile(GuildVersion,original);
+    ui.ReceiveProfile(LegacyVersion,original & ~Bit(Guild));
+    CHECK(ui.bOldSettings);
     CHECK(!ui.bOldGuild);
     CHECK(ui.bOldLogin && ui.bOldExchange && ui.OldAlchemyTabCount==4);
     ui.BeginInterface();
-    CHECK(ui.bOldLogin && !ui.bOldExchange && ui.OldAlchemyTabCount==2);
+    CHECK(!ui.bOldSettings && ui.bOldLogin && !ui.bOldExchange && ui.OldAlchemyTabCount==2);
     CHECK(!ui.bOldMainPopupTabs && !ui.bOldUnderBar && !ui.bOldQuest && !ui.bOldWorldMap);
     CHECK(!ui.bOldItemMall && !ui.bOldStallNetwork && !ui.bOldEnchant && !ui.bOldCos);
     CHECK(!ui.bOldSkillName && !ui.bOldTarget && !ui.bNewExtQuickSlot && !ui.bSroMacroBot);
@@ -76,7 +83,7 @@ int main(int argc,char**)
     CHECK(menus==1 && layouts==2 && ui.bDisableTargetMenu && !ui.oldBuffWnd);
     ui.BeginInterface();
     ui.BeginCharacterSelect();
-    CHECK(!ui.bOldGuild && ui.bOldLogin && ui.bOldUnderBar && ui.bItemLinking && ui.OldAlchemyTabCount==4);
+    CHECK(ui.bOldSettings && !ui.bOldGuild && ui.bOldLogin && ui.bOldUnderBar && ui.bItemLinking && ui.OldAlchemyTabCount==4);
     ui.ReceiveProfile(Version,flags);
     CHECK(!warnings);
     printf("PASS %d checks\n",count);

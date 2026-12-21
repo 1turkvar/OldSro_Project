@@ -36,7 +36,8 @@ namespace
         {"ItemLinking","Next UI | Client item links only"},
         {"AchievementTitleSystem","Next UI | Client title window only"},
         {"OldGuild","Next UI | 1 classic guild window, 0 modern"},
-        {"OldCape","Locked | Shared PvP and item rules require matching builds"}
+        {"OldCape","Locked | Shared PvP and item rules require matching builds"},
+        {"OldOption","Next UI | 1 classic CIFOption, 0 modern CNIFOption"}
     };
     C_ASSERT(_countof(switches)==UIProfile::Count);
 }

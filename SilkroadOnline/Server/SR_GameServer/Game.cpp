@@ -3193,13 +3193,15 @@ void SendLiveTooltip(CGObjPC* pc)
     if(!pc || !pc->GetClientContext()) return;
     if(s_windows.revision)
     {
-        // Previous clients ignore v3. Never expose reserved bits in their v2 copy.
-        for(int i=0;i<2;++i)
+        // Each compatibility copy excludes fields unknown to its receiver.
+        for(int i=0;i<3;++i)
         {
             CMsg* profile=pc->AllocMsgForPeer(LiveTooltip::MessageId);
             if(!profile) continue;
-            BYTE version=i ? UIProfile::LegacyVersion : UIProfile::Version;
-            DWORD flags=i ? s_windows.old & ~UIProfile::Bit(UIProfile::Guild) : s_windows.old;
+            BYTE version=i==0 ? UIProfile::Version : i==1 ? UIProfile::GuildVersion : UIProfile::LegacyVersion;
+            DWORD flags=s_windows.old;
+            if(i>=1) flags &= ~UIProfile::Bit(UIProfile::OldOption);
+            if(i==2) flags &= ~UIProfile::Bit(UIProfile::Guild);
             profile->WriteBytes(&version,1);
             profile->WriteBytes(&flags,4);
             pc->SendMsgToPeer(profile);

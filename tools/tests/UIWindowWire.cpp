@@ -89,21 +89,27 @@ int main(){
  assert(UIProfile::WindowStore::Publish(dir,windows,UIProfile::Defaults()));
  assert(RefreshTooltipProfile());
  SendLiveTooltip(&a);
- assert(a.sent==2 && received==UIProfile::Defaults());
+ assert(a.sent==3 && received==UIProfile::Defaults());
  assert(!RefreshTooltipProfile());
  LiveTooltip::Profile tip;
  assert(LiveTooltip::Publish(dir,tip,0) && RefreshTooltipProfile());
  SendLiveTooltip(&b);
- assert(b.sent==3 && !CUIWindowSwitch::Instance().bOldTooltip);
+ assert(b.sent==4 && !CUIWindowSwitch::Instance().bOldTooltip);
  assert(UIProfile::WindowStore::Read(dir,windows));
  assert(UIProfile::WindowStore::Publish(dir,windows,(UIProfile::Bit(UIProfile::UnderBar)|UIProfile::Bit(UIProfile::Guild))));
  assert(RefreshTooltipProfile());
  SendLiveTooltip(&a);
- assert(a.sent==5 && received==(UIProfile::Bit(UIProfile::UnderBar)|UIProfile::Bit(UIProfile::Guild)));
+ assert(a.sent==7 && received==(UIProfile::Bit(UIProfile::UnderBar)|UIProfile::Bit(UIProfile::Guild)));
  for(int n=0;n<=6;++n){
   CMsgStreamBuffer invalid={0,n,{2,1,0,0,0,0,0,0}};
   net.OnLiveTooltip(&invalid);
   assert(invalid.m_nRead==n && received==(UIProfile::Bit(UIProfile::UnderBar)|UIProfile::Bit(UIProfile::Guild)));
  }
- puts("PASS server sender / client receiver, v1 + v2 + v3, reconnect, malformed lengths and flags");
+ assert(UIProfile::WindowStore::Read(dir,windows));
+ DWORD changed=windows.old;
+ assert(UIProfile::Set(changed,UIProfile::OldOption,0));
+ assert(UIProfile::WindowStore::Publish(dir,windows,changed) && RefreshTooltipProfile());
+ SendLiveTooltip(&b);
+ assert(received==changed && !UIProfile::Enabled(received,UIProfile::OldOption));
+ puts("PASS server sender / client receiver, v1 + v2 + v3 + v4, reconnect, malformed lengths and flags");
 }

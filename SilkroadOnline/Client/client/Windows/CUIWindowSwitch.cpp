@@ -78,6 +78,7 @@ void CUIWindowSwitch::BeginInterface()
     bOldCos=Enabled(pending,Cos);
     bOldExchange=Enabled(pending,Exchange);
     bOldSkillName=Enabled(pending,SkillName);
+    bOldSettings=Enabled(pending,OldOption);
     bOldTarget=Enabled(pending,Target);
     bNewExtQuickSlot=Enabled(pending,ExtQuickSlot);
     bSroMacroBot=Enabled(pending,MacroBot);
