@@ -1,4 +1,5 @@
 #include "SR_GameServer/GItem.h"
+#include "../../Wheel.h"
 #include "EngineCommon/EngineMath.h"
 
 #include <math.h>
@@ -272,6 +273,7 @@ void MagText_Build(CInstanceItem* pRecord, BOOL bGetText, char* pszBuffer, size_
     for (int i = 0; i < nNum; ++i)
     {
         unsigned __int64 nParam = pRecord->MagParam[i];
+        if(!i && Wheel::Header(nParam)) continue;
         pszBuffer[0] = 0;
         DWORD dwValue = (DWORD)(nParam >> 32);
         DWORD dwMLevel = 0;
@@ -932,6 +934,7 @@ mfunc_desc* CGItem::GetMagParamAt(int nIndex, WORD* pwID, WORD* pwHigh, DWORD* p
     *pwHigh = 0;
     *pdwValue = 0;
     unsigned __int64 nParam = GetRecord()->MagParam[nIndex];
+    if(!nIndex && Wheel::Header(nParam)) return NULL;
     *pdwValue = (DWORD)(nParam >> 32);
     *pwID = (WORD)nParam;
     *pwHigh = (WORD)((DWORD)nParam >> 16);
@@ -946,15 +949,54 @@ mfunc_desc* CGItem::GetMagParamDesc(int nIndex, WORD* pwHigh, DWORD* pdwValue, D
     if (nIndex >= byNum)
         return NULL;
     unsigned __int64 nParam = GetRecord()->MagParam[nIndex];
+    if(!nIndex && Wheel::Header(nParam)) return NULL;
     *pdwValue = (DWORD)(nParam >> 32);
     *pwHigh = (WORD)((DWORD)nParam >> 16);
     return GameRef_GetMagicOpt().FindMagicOption((WORD)nParam, pdwMLevel);
 }
 
+static bool IsPackedWheel(CGItem* item)
+{
+    CInstanceItem* rec=item->GetRecord();
+    return Wheel::Packed(rec->MagParam,rec->MagParamNum) && item->IsEquip();
+}
+
+static RefMagicOptLevel* ProtectionLevel(CGItem* item,int field)
+{
+    if(field<0 || field>=Wheel::Protections) return NULL;
+    RefMagicOptGroupByName* group=GameRef_GetMagicOpt().FindMagicOptByCodeName(
+        std::string(Wheel::NamesA[field]));
+    return group ? MagOptEachLevel_FindByID(group,item->GetDegree()) : NULL;
+}
+
+static BOOL WriteProtection(CGItem* item,int field,DWORD value)
+{
+    Wheel::Raw raw=item->GetRecord()->MagParam[0];
+    if(!Wheel::Put(raw,field,value)) return FALSE;
+    item->GetRecord()->SetMagParam(0,raw);
+    return TRUE;
+}
+
 int CGItem::FindMagParam(DWORD dwCode, WORD* pwHigh, DWORD* pdwValue, mfunc_desc** ppDesc,
                          WORD* pwID)
 {
-    for (int i = 0; ; ++i)
+    bool packed=IsPackedWheel(this);
+    int field=Wheel::Field(dwCode);
+    if(packed && field>=0)
+    {
+        DWORD value=Wheel::Read(GetRecord()->MagParam[0],field);
+        RefMagicOptLevel* level=value ? ProtectionLevel(this,field) : NULL;
+        *pwID=0;
+        *pwHigh=0;
+        *pdwValue=0;
+        if(!level || !level->pDesc || level->pDesc->m_dwCode!=dwCode) return -1;
+        if(ppDesc) *ppDesc=level->pDesc;
+        *pwID=level->ID;
+        *pdwValue=value;
+        // Logical handles are consumed only by SetMagParam/RemoveMagParam.
+        return Wheel::VirtualBase+field;
+    }
+    for (int i = packed?1:0; ; ++i)
     {
         BYTE byNum = GetRecord()->GetMagParamNumChecked();
         if (i >= byNum)
@@ -1004,6 +1046,19 @@ BOOL CGItem::AddMagParam(DWORD dwLow, DWORD dwHigh)
     if (!IsEquip())
         return FALSE;
     BYTE byNum = GetRecord()->GetMagParamNumChecked();
+    if(IsPackedWheel(this))
+    {
+        mfunc_desc* desc=GameRef_GetMagicOpt().FindMagicOption((WORD)dwLow,NULL);
+        if(!desc) return FALSE;
+        int field=Wheel::Field(desc->m_dwCode);
+        if(field>=0)
+        {
+            RefMagicOptLevel* level=ProtectionLevel(this,field);
+            if(!level || level->ID!=dwLow || Wheel::Read(GetRecord()->MagParam[0],field))
+                return FALSE;
+            return WriteProtection(this,field,dwHigh);
+        }
+    }
     if (byNum >= GetMagParamCapacity())
         return FALSE;
     CInstanceItem* pRecord = GetRecord();
@@ -1016,17 +1071,37 @@ BOOL CGItem::AddMagParam(DWORD dwLow, DWORD dwHigh)
 
 BOOL CGItem::SetMagParam(int nIndex, DWORD dwLow, DWORD dwHigh)
 {
+    if(IsPackedWheel(this))
+    {
+        if(!nIndex) return FALSE;
+        if(nIndex>=Wheel::VirtualBase)
+        {
+            int field=nIndex-Wheel::VirtualBase;
+            RefMagicOptLevel* level=ProtectionLevel(this,field);
+            if(!level || level->ID!=dwLow) return FALSE;
+            return WriteProtection(this,field,dwHigh);
+        }
+    }
     if (!IsEquip() || nIndex < 0 || nIndex >= GetMagParamCapacity() ||
         nIndex >= GetMagParamNum())
     {
         return FALSE;
     }
+    DWORD old=(DWORD)GetRecord()->MagParam[nIndex];
+    if (Wheel::Tagged(old) && (WORD)old==dwLow)
+        dwLow=old; // Preserve the line tag during attribute-stone assimilation.
     GetRecord()->SetMagParam(nIndex, ((__int64)dwHigh << 32) | dwLow);
     return TRUE;
 }
 
 BOOL CGItem::RemoveMagParam(int nIndex)
 {
+    if(IsPackedWheel(this))
+    {
+        if(!nIndex) return FALSE;
+        if(nIndex>=Wheel::VirtualBase)
+            return WriteProtection(this,nIndex-Wheel::VirtualBase,0);
+    }
     if (!IsEquip() || nIndex < 0 || nIndex >= GetMagParamCapacity() ||
         nIndex >= GetMagParamNum())
     {
@@ -1062,6 +1137,7 @@ BYTE CGItem::GetMagParamCapacity()
     if (!IsEquip())
         return 0;
     CInstanceItem* pRecord = GetRecord();
+    if (Wheel::Active(pRecord->MagParam,pRecord->MagParamNum)) return 12;
     BYTE byNum = pRecord->MagParamNum;
     BYTE byMax = static_cast<RefObjItem*>(pRecord->m_pRefObj)->MaxMagicOptCount;
     if (byNum > 12)

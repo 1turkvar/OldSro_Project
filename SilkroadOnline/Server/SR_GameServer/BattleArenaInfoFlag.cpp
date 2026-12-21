@@ -1,4 +1,5 @@
 #include "../ServerCommon/LevelLimits.h"
+#include "../../Wheel.h"
 #include "SR_GameServer/ItemChest.h"
 #include "SR_GameServer/TitleAchievementManager.h"
 #include "SR_GameServer/BattleArena.h"
@@ -1711,6 +1712,7 @@ WORD CAlchemyMagicOptionOP::Apply(CGObjPC* /*pOwner*/, CGItem* pItem)
         DWORD dwValue = 0;
         DWORD dwMLevel = 0;
         mfunc_desc* pDesc = pItem->GetMagParamDesc(i, &wHigh, &dwValue, &dwMLevel);
+        if (!Wheel::Total(pItem->GetRecord()->MagParam,byCount,i,dwValue)) continue;
         if (pDesc)
             ((CGItemEquip*)pItem)->ApplyMagicOptParam(pDesc->m_dwCode, (int)dwValue, dwMLevel,
                                                       NULL);

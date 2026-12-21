@@ -1110,7 +1110,7 @@ void CInterfaceNetSender::SendAlchemyCancel(BYTE byKind)
     const BYTE byCancel = 1;
     if ( byKind == 0 )
         SendValue(OPCODE_REINFORCE, byCancel);
-    else if ( byKind == STONE_KIND_MAGIC || byKind == STONE_KIND_ATTRIBUTE )
+    else if ( byKind == STONE_KIND_MAGIC || byKind == STONE_KIND_ATTRIBUTE || byKind == 8 )
         SendValue(OPCODE_REINFORCE_STONE, byCancel);
 }
 
@@ -1711,7 +1711,9 @@ void CInterfaceNetSender::SendStoneReinforcement(LVector<BYTE>::Type* pSlots, BY
     CMsgStreamBuffer msg(OPCODE_REINFORCE_STONE);
     msg.BeginWrite();
     msg << ALCHEMY_START;
-    if ( byKind == STONE_KIND_MAGIC )
+    if ( byKind == 8 )
+        msg << (BYTE)0x19;
+    else if ( byKind == STONE_KIND_MAGIC )
         msg << STONE_REQUEST_MAGIC;
     else if ( byKind == STONE_KIND_ATTRIBUTE )
         msg << STONE_REQUEST_ATTRIBUTE;

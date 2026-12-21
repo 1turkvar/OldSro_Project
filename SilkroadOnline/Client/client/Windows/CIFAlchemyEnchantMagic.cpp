@@ -1,4 +1,6 @@
 #include "CIFAlchemyEnchantMagic.h"
+#include "../../../Wheel.h"
+#include "CInterfaceNetSender.h"
 #include "CIFSlotWithHelp.h"
 #include "CIFDecoratedStatic.h"
 #include "CIFInventory.h"
@@ -274,6 +276,14 @@ void CIFAlchemyEnchantMagic::BeginEnchant()
         }
     }
 
+    if (pTarget && pStone && Wheel::Stone(pStone->GetRefObjData()->strCodeName.c_str()))
+    {
+        LVector<BYTE>::Type slots;
+        slots.push_back((BYTE)m_ppSlots[SLOT_TARGET]->GetSourceSlot());
+        slots.push_back((BYTE)m_ppSlots[SLOT_STONE]->GetSourceSlot());
+        g_InterfaceNetSender.SendStoneReinforcement(&slots,Wheel::LocalKind);
+        return;
+    }
     // The original reads the source slots of the loaded slots (and counts the open ones) without
     // sending anything; only the request mark remains.
     m_ppSlots[SLOT_TARGET]->GetSourceSlot();
@@ -339,7 +349,7 @@ char CIFAlchemyEnchantMagic::DefaultReject(CGWnd* pSourceWnd, int /*nArg2*/, int
             WORD wMaxDegree = LOWORD(pRecord->adwParamType[1]);
             WORD wMinDegree = HIWORD(pRecord->adwParamType[1]);
             WORD wDegree    = ItemDegree(pTargetItem->GetRefObjData());
-            if ( wMinDegree > wDegree || wDegree > wMaxDegree )
+            if ( !Wheel::Stone(pRecord->strCodeName.c_str()) && (wMinDegree > wDegree || wDegree > wMaxDegree) )
             {
                 ShowEnchantMessage(SYSMSG_ENCHANT, TEXT_STONE_DEGREE);
                 return 1;

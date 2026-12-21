@@ -381,6 +381,7 @@ void SendMakeStuffAbort(CGObjPC* pPC, BYTE byKind)
         break;
     case 4:
     case 5:
+    case 0x19:
         pMsg = pPC->AllocMsgForPeer(0xB151);
         pMsg->WriteBytes(&byOne, 1);
         pMsg->WriteBytes(&byOne, 1);
@@ -2269,6 +2270,7 @@ int CGObjPC::vf415()
             case 6:
             case 7:
             case 8:
+            case 0x19:
                 ExecuteMakeStuff();                          // sub_506740
                 break;
             case 9:

@@ -1,4 +1,5 @@
 #include "SR_GameServer/Enchant_EnchantAvatarItem.h"
+#include "../../Wheel.h"
 
 #include <stdlib.h>
 
@@ -234,6 +235,7 @@ WORD CEnchant::SetEnchantMagicToAttrAssim(CGItem* pItem, BYTE byOptSlot)
     WORD wID = 0;
     DWORD dwValue = 0;
     WORD wHigh;
+    if(!byOptSlot && Wheel::Packed(pItem->GetRecord()->MagParam,byMagOptCount)) return 1;
     mfunc_desc* pDesc = pItem->GetMagParamAt(byOptSlot, &wID, &wHigh, &dwValue);
     if (!pDesc)
     {

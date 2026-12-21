@@ -1,4 +1,5 @@
 #include "CIFAlchemyReinforce.h"
+#include "../../../Wheel.h"
 #include "CIFSlotWithHelp.h"
 #include "CIFDecoratedStatic.h"
 #include "CIFInventory.h"
@@ -291,6 +292,7 @@ BOOL CIFAlchemyReinforce::CanApplyMagicStone()
 {
     CSOItem* pStone = m_ppSlots[SLOT_INGREDIENT]->GetSlotObject();
     const STypeID stoneType(pStone->GetRefObjData()->wTypeBits);
+    if (Wheel::Stone(pStone->GetRefObjData()->strCodeName.c_str())) return TRUE;
     if ( !stoneType.IsTypeId_3_3_11_7() && !stoneType.IsTypeId_3_3_11_1() )
         return TRUE;
 
@@ -300,6 +302,11 @@ BOOL CIFAlchemyReinforce::CanApplyMagicStone()
 
     // All places taken: only an option the piece already carries can be raised.
     const LWString& strStoneOption = pStone->GetRefObjData()->astrParam[0];
+    // Packed equipment has room for protections even with all 11 blues.
+    // The server verifies the actual header and capacity.
+    if (pTarget->GetMagicParamNum() && pTarget->m_abyPad0A6[0])
+        for(int k=0;k<Wheel::Protections;++k)
+            if(strStoneOption==Wheel::NamesW[k]) return TRUE;
     CSOItem::MagicParamMap* pParams = pTarget->GetMagicParams();
     for ( CSOItem::MagicParamMap::iterator it = pParams->begin(); it != pParams->end(); ++it )
     {
@@ -545,7 +552,8 @@ char CIFAlchemyReinforce::DefaultReject(CGWnd* pSourceWnd, int /*arg2*/, int /*n
     if ( !pTargetItem )
         return 1;
     const SItemRecord* pTargetRecord = pTargetItem->GetRefObjData();
-    if ( pRecord->adwParamType[0] != ItemDegree(pTargetRecord) )
+    bool wheel=Wheel::Stone(pRecord->strCodeName.c_str());
+    if ( !wheel && pRecord->adwParamType[0] != ItemDegree(pTargetRecord) )
     {
         ShowText(L"UIIT_MSG_ENCHANT_EQUIPCLASS_MISMATCH");
         return 1;
@@ -554,7 +562,12 @@ char CIFAlchemyReinforce::DefaultReject(CGWnd* pSourceWnd, int /*arg2*/, int /*n
     ItemGroupSet groups;
     CIFSlotWithHelp* pIngredientTarget = NULL;
 
-    if ( !bMagicStone )
+    if (wheel)
+    {
+        pIngredientTarget=m_ppSlots[SLOT_INGREDIENT];
+        s_byReinforceKind=Wheel::LocalKind;
+    }
+    else if ( !bMagicStone )
     {
         // An attribute stone (3/3/11/1, 3/3/11/7): the item groups of its option (param 1).
         SMagicOptionRecord* pOption = g_GlobalDataManager.FindMagicOptionByName(LWString(pRecord->astrParam[0]));
@@ -563,7 +576,7 @@ char CIFAlchemyReinforce::DefaultReject(CGWnd* pSourceWnd, int /*arg2*/, int /*n
             if ( pOption )
                 groups.insert(pOption->astrAvailItemGroup[i]);
         }
-        if ( pOption->strMOptName128 == L"MATTR_REPAIR" )
+        if ( pOption && pOption->strMOptName128 == L"MATTR_REPAIR" )
         {
             groups.clear();
             groups.insert(LWString(kGroupHonor));

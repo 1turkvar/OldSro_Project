@@ -1,4 +1,5 @@
 #include "SR_GameServer/GItemEquip.h"
+#include "../../Wheel.h"
 
 #include <map>
 #include <string>
@@ -400,6 +401,9 @@ void CGItemEquip::ApplyMagParams()
         int nValue = 0;
         const BYTE* pParam =
             (const BYTE*)GetMagParamDesc(i, &wHigh, (DWORD*)&nValue, NULL);
+        DWORD total=(DWORD)nValue;
+        if (!Wheel::Total(GetRecord()->MagParam,byNum,i,total)) continue;
+        nValue=(int)total;
         if (!pParam)
             continue;
         switch (*(const DWORD*)(pParam + 4))

@@ -3,6 +3,7 @@
 #include "ClientNet.h"            // g_pClientNet: the server notice (winsock2.h before windows.h)
 #include "CIFConsole.h"   // ConsolePrintf (0x541DB0)
 #include "ClientLog.h"
+#include "../../../Wheel.h"
 #include "CIFGuildMasterElection.h"
 #include "CNetProcessIn.h"
 #include "MsgStreamBuffer.h"
@@ -4842,6 +4843,23 @@ void CNetProcessIn::OnReinforceResult(CMsgStreamBuffer* pMsg)
     }
 }
 
+static void ReportWheel(const Wheel::Detail& d)
+{
+    if (d.mode==2)
+    {
+        wchar_t message[180];
+        swprintf_s(message,_countof(message),L"Wheel | %hs   %u -> %u",
+            strncmp(d.name,"MATTR_",6)==0 ? d.name+6 : d.name,d.before,d.after);
+        g_pCGInterface->ShowSystemMessageByType(0,message);
+        return;
+    }
+    const LWString* str=g_TextStringManager.GetText(d.mode ?
+        L"UIIT_MSG_ARCHEMY_MAGICSTONE_RND_ALL_SUCCEED" : L"UIIT_MSG_ARCHEMY_MAGICSTONE_RND_ALL_CANT_DO");
+    g_pCGInterface->ShowSystemMessageByType(d.mode ? 0 : MESSAGE_TYPE_ERROR,
+        str && !str->empty() ? str->c_str() : d.mode ? L"Wheel: Mavi \x00f6zellikler yenilendi."
+        : L"Wheel: Bu e\x015fya veya ta\x015f uygun de\x011fildir.");
+}
+
 // 0x872CD0 [0xB151]
 void CNetProcessIn::OnElixirResult(CMsgStreamBuffer* pMsg)
 {
@@ -4857,7 +4875,31 @@ void CNetProcessIn::OnElixirResult(CMsgStreamBuffer* pMsg)
             CIFInventory* pInventory = g_pCGInterface->GetMainPopup()->GetInventory();
             BYTE bySuccess = 0;
             BYTE bySlot = 0;
-            *pMsg >> bySuccess >> bySlot;
+            Wheel::Detail detail;
+            if (pMsg->m_nWritten-pMsg->m_nRead<2) return;
+            *pMsg >> bySuccess >> detail.mode;
+            if (detail.mode>=INVENTORY_SLOT_BASE)
+            {
+                bySlot=detail.mode;
+                detail.mode=0;
+            }
+            else
+            {
+                if (detail.mode>2) return;
+                if (detail.mode==2)
+                {
+                    WORD len=0;
+                    if (pMsg->m_nWritten-pMsg->m_nRead<2) return;
+                    *pMsg >> len;
+                    if (!len || len>=sizeof(detail.name) || pMsg->m_nWritten-pMsg->m_nRead<len+9) return;
+                    pMsg->ReadBytes(detail.name,len);
+                    detail.name[len]=0;
+                    *pMsg >> detail.before >> detail.after;
+                }
+                if (pMsg->m_nWritten<=pMsg->m_nRead) return;
+                *pMsg >> bySlot;
+            }
+            if (bySlot<INVENTORY_SLOT_BASE || bySlot>=0x70) return;
             const BYTE bySlotIndex = (BYTE)(bySlot - INVENTORY_SLOT_BASE);
             if ( bySuccess )
             {
@@ -4868,7 +4910,8 @@ void CNetProcessIn::OnElixirResult(CMsgStreamBuffer* pMsg)
                 if ( pPane )
                 {
                     pPane->OnAlchemyResult(bySlotIndex, REINFORCE_SUCCESS, 0, 0);   // 0x59EB20
-                    CNIFEnchantWnd::ShowItemStatChangeMessages(pItem);                                              // 0x594F40
+                    if (detail.mode) ReportWheel(detail);
+                    else CNIFEnchantWnd::ShowItemStatChangeMessages(pItem);
                     if ( pItem )
                     {
                         pItem->~CSOItem();
@@ -4883,7 +4926,8 @@ void CNetProcessIn::OnElixirResult(CMsgStreamBuffer* pMsg)
                         CNIFEnchantWnd::ShowReinforceResult(bySlotIndex, REINFORCE_SUCCESS, 0, 0);
                     CNIFAlchemyWnd::s_reinforceItem = CIFAlchemyReinforce::s_TargetSnapshot;
                     CNIFAlchemyWnd::s_strReinforceParam = CIFAlchemyReinforce::s_strStoneOptionName;
-                    CNIFEnchantWnd::ShowItemStatChangeMessages(pItem);
+                    if (detail.mode) ReportWheel(detail);
+                    else CNIFEnchantWnd::ShowItemStatChangeMessages(pItem);
                     if ( pItem )
                     {
                         pItem->~CSOItem();
@@ -4893,7 +4937,8 @@ void CNetProcessIn::OnElixirResult(CMsgStreamBuffer* pMsg)
                 else
                 {
                     CNIFEnchantWnd::ShowReinforceResult(bySlotIndex, REINFORCE_SUCCESS, 0, 0);
-                    CNIFEnchantWnd::ShowItemStatChangeMessages(pItem);
+                    if (detail.mode) ReportWheel(detail);
+                    else CNIFEnchantWnd::ShowItemStatChangeMessages(pItem);
                     if ( pItem )
                     {
                         pItem->~CSOItem();
@@ -4918,6 +4963,14 @@ void CNetProcessIn::OnElixirResult(CMsgStreamBuffer* pMsg)
     {
         WORD wError = 0;
         *pMsg >> wError;
+        if (wError==Wheel::Rejected)
+        {
+            ReportReinforceResult(pPane,0,REINFORCE_ERROR,0,0);
+            Wheel::Detail detail;
+            detail.mode=0;
+            ReportWheel(detail);
+            return;
+        }
         if ( wError == ERROR_ELIXIR_FAIL )
         {
             if ( pPane )

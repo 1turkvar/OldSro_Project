@@ -5,6 +5,7 @@
 #include "../../../../../SilkroadOnline/OldCapeOptions.h"
 #include "ConfigStore.h"
 #include "LevelDistribution.h"
+#include "WheelStore.h"
 #include "resource.h"
 
 using namespace ConfigStore;
@@ -58,6 +59,66 @@ class CSR_Config : public ISMPlugin
     bool SwitchMode() const { return SendDlgItemMessageA(window,IDC_SOURCE,CB_GETCURSEL,0,0)==3; }
     LevelLimits::Profile saved,draft,active;
     std::string directory;
+    WheelStore::Editor wheel;
+    bool WheelMode() const { return SendDlgItemMessageA(window,IDC_SOURCE,CB_GETCURSEL,0,0)==4; }
+    void WheelState()
+    {
+        char status[240]={0};
+        int changes=wheel.Check(status,sizeof(status));
+        Text(IDC_STATUS,status);
+        EnableWindow(GetDlgItem(window,IDC_LIMIT_SAVE),changes>0 && LevelAllowed());
+    }
+    void WheelRow(int i)
+    {
+        const WheelStore::Field& f=wheel.fields[i];
+        char value[48],help[100];
+        sprintf_s(value,sizeof(value),"%d",f.value);
+        if(f.group<2 || f.group==14)
+            sprintf_s(help,sizeof(help),"Range 1 - %d | Saved %d",WheelStore::Editor::High(f.group),f.original);
+        else
+            sprintf_s(help,sizeof(help),"%.2f%% weight | Saved %d",f.value/100.0,f.original);
+        ListView_SetItemText(Rows(),i,1,value);
+        ListView_SetItemText(Rows(),i,2,help);
+    }
+    bool QueryWheel()
+    {
+        if(!LevelAllowed()){Text(IDC_STATUS,"Group 1 only.");return false;}
+        if(!wheel.Load(directory+"Wheel.cfg"))
+        {
+            Text(IDC_STATUS,"Cannot load Server_Bin\\Wheel.cfg. Check keys, ranges and totals.");
+            return false;
+        }
+        first=0;
+        limit=(int)wheel.fields.size();
+        for(int i=0;i<limit;++i)
+        {
+            LVITEMA row={0};
+            row.mask=LVIF_TEXT;
+            row.iItem=i;
+            row.pszText=const_cast<char*>(wheel.fields[i].label.c_str());
+            ListView_InsertItem(Rows(),&row);
+            WheelRow(i);
+        }
+        loaded=true;
+        WheelState();
+        return true;
+    }
+    void SaveWheel()
+    {
+        if(!loaded || !WheelMode() || !LevelAllowed()) return;
+        char status[240];
+        if(wheel.Check(status,sizeof(status))<=0) return;
+        std::string proposal=wheel.Render();
+        if(MessageBoxA(window,"Save all staged Wheel.cfg settings? Applies on next use.",
+            "Wheel Alchemy",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES ||
+            !loaded || !WheelMode() || !LevelAllowed() || proposal!=wheel.Render()) return;
+        if(!wheel.Save(directory+"Wheel.cfg"))
+        {
+            Text(IDC_STATUS,"Save not verified. Check file changes or locks. Query again.");
+            return;
+        }
+        if(Query()) Text(IDC_STATUS,"Wheel.cfg verified. Backup saved. Applies on next use.");
+    }
     bool LevelAllowed() const { return Allowed() && settings->bySecurityGroup==1; }
     bool Dirty() const
     {
@@ -406,6 +467,20 @@ class CSR_Config : public ISMPlugin
     void Select()
     {
         int i=Selected();
+        if(WheelMode())
+        {
+            bool edit=i>=0 && LevelAllowed();
+            EnableWindow(GetDlgItem(window,IDC_NEW),edit);
+            EnableWindow(GetDlgItem(window,IDC_UPDATE),edit);
+            Text(IDC_NEW,"");
+            Text(IDC_CURRENT,"");
+            if(edit) SetDlgItemInt(window,IDC_CURRENT,wheel.fields[i].value,FALSE);
+            Text(IDC_HELP_TEXT,!edit?"Select a Wheel setting. Stage changes, then Save all.":
+                i==0?"Target equipment degree (1-13). Check matching magic options before changing.":
+                (i<4 || wheel.fields[i].group==14)?"Maximum blue lines (1-11). One slot is reserved for protections.":
+                "Weight 0-10000. 100 = 1%. Each group must total 10000. Weights above Max are ignored.");
+            return;
+        }
         if(SwitchMode())
         {
             bool edit=i>=0 && SwitchValue(i)>=0 && LevelAllowed();
@@ -443,15 +518,16 @@ class CSR_Config : public ISMPlugin
     {
         loaded=false;
         levels=SendDlgItemMessageA(window,IDC_SOURCE,CB_GETCURSEL,0,0)==2;
-        ShowWindow(GetDlgItem(window,IDC_LIMIT_SAVE),levels?SW_SHOW:SW_HIDE);
+        ShowWindow(GetDlgItem(window,IDC_LIMIT_SAVE),levels || WheelMode()?SW_SHOW:SW_HIDE);
         ShowWindow(GetDlgItem(window,IDC_LIMIT_PUBLISH),levels?SW_SHOW:SW_HIDE);
         EnableWindow(GetDlgItem(window,IDC_LIMIT_SAVE),FALSE);
         EnableWindow(GetDlgItem(window,IDC_LIMIT_PUBLISH),FALSE);
-        Text(IDC_UPDATE,SwitchMode()?"Publish live":levels?"Stage":"Update");
+        Text(IDC_UPDATE,SwitchMode()?"Publish live":levels || WheelMode()?"Stage":"Update");
         ListView_DeleteAllItems(Rows());
         ListView_SetColumnWidth(Rows(),2,SwitchMode()?460:300);
         data=Snapshot();
         Select();
+        if(WheelMode()){Text(IDC_STATUS,"Group 1 only. Query Wheel.cfg before editing.");return;}
         Text(IDC_STATUS,SwitchMode()?"Group 1 only. Query before publishing. Requires matching client and GameServer.":"Choose a local source and press Query. Changes require a server restart.");
     }
     bool Query()
@@ -459,6 +535,7 @@ class CSR_Config : public ISMPlugin
         Clear();
         if(!Allowed()){Text(IDC_STATUS,"Permission denied.");return false;}
         if(SwitchMode()) return QuerySwitches();
+        if(WheelMode()) return QueryWheel();
         if(levels) return QueryLevels();
         const bool sql=SendDlgItemMessageA(window,IDC_SOURCE,CB_GETCURSEL,0,0)==0;
         first=sql?0:SQL_COUNT;
@@ -497,6 +574,19 @@ class CSR_Config : public ISMPlugin
         if(index<0 || !Allowed()) return;
         char text[32];
         GetDlgItemTextA(window,IDC_NEW,text,sizeof(text));
+        if(WheelMode())
+        {
+            int n;
+            if(!LevelAllowed() || !Number(text,n) || !wheel.Stage(index,n))
+            {
+                Text(IDC_STATUS,"Invalid Wheel value. Check the range below the editor.");
+                return;
+            }
+            WheelRow(index);
+            Select();
+            WheelState();
+            return;
+        }
         if(SwitchMode()){SaveSwitch(index,text);return;}
         if(levels){Stage(index,text);return;}
         if(!Valid(data,index,text))
@@ -533,6 +623,7 @@ class CSR_Config : public ISMPlugin
         SendDlgItemMessageA(window,IDC_SOURCE,CB_ADDSTRING,0,(LPARAM)"Local GameServer - Rates (file)");
         SendDlgItemMessageA(window,IDC_SOURCE,CB_ADDSTRING,0,(LPARAM)"Level & Mastery Limits");
         SendDlgItemMessageA(window,IDC_SOURCE,CB_ADDSTRING,0,(LPARAM)"UI Window Switches (live)");
+        SendDlgItemMessageA(window,IDC_SOURCE,CB_ADDSTRING,0,(LPARAM)"Wheel Alchemy (live)");
         SendDlgItemMessageA(window,IDC_SOURCE,CB_SETCURSEL,0,0);
         SendDlgItemMessageA(window,IDC_NEW,EM_SETLIMITTEXT,11,0);
         ListView_SetExtendedListViewStyle(Rows(),LVS_EX_FULLROWSELECT|LVS_EX_GRIDLINES);
@@ -571,11 +662,12 @@ class CSR_Config : public ISMPlugin
         {
             if(LOWORD(w)==IDC_SOURCE && HIWORD(w)==CBN_SELCHANGE)
             {
-                if(self->SwitchMode()) self->Query();
+                if(self->SwitchMode() || self->WheelMode()) self->Query();
                 else self->Clear();
             }
             else if(LOWORD(w)==IDC_CLEAR) self->Clear();
             else if(LOWORD(w)==IDC_QUERY) self->Query();
+            else if(LOWORD(w)==IDC_LIMIT_SAVE && self->WheelMode()) self->SaveWheel();
             else if(LOWORD(w)==IDC_LIMIT_SAVE) self->CommitLevels(false);
             else if(LOWORD(w)==IDC_LIMIT_PUBLISH) self->CommitLevels(true);
             else if(LOWORD(w)==IDC_UPDATE) self->Save();

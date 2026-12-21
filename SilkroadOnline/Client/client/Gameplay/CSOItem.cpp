@@ -1,4 +1,5 @@
 #include "CSOItem.h"
+#include "../../../Wheel.h"
 #include "gfx/gfxmainframe/FrameTime.h"         // g_dwFrameTime (0x0110F800)
 #include "CIFMainPopup.h"
 #include "CIFEquipment.h"
@@ -152,6 +153,7 @@ void CSOItem::Reset()
     m_qwVariance = 0;
     m_dwDurability = 0;
     m_dwQuantity = 1;
+    m_abyPad0A6[0]=0; // packed Wheel header
     m_byMagicParamNum = 0;
     m_byPositiveParamNum = 0;
     m_mapMagicParams.clear();
@@ -344,6 +346,7 @@ void CSOItem::ReadMagicParams(CMsgStreamBuffer* pMsg)
         && !BSAssertDialog(378, s_szSOItemFile, "m_btMagicParamNum <= MAX_MAGPARAM_PER_ITEM"))
         __debugbreak();
     m_byPositiveParamNum = m_byMagicParamNum;
+    m_abyPad0A6[0]=0;
 
     STypeID type(pRecord->wTypeBits);
     for (int i = 0; i < m_byMagicParamNum; ++i)
@@ -357,7 +360,35 @@ void CSOItem::ReadMagicParams(CMsgStreamBuffer* pMsg)
             continue;
         }
 
-        m_mapMagicParams.insert(MagicParamMap::value_type((WORD)param.dwLow, param.dwHigh));
+        if (!i && pRecord->IsEquipment() && Wheel::Header(((Wheel::Raw)param.dwHigh<<32)|param.dwLow))
+        {
+            m_abyPad0A6[0]=1;
+            --m_byPositiveParamNum;
+            int degree=(pRecord->byExt1D0-1)/3+1;
+            for(int k=0;k<Wheel::Protections;++k)
+            {
+                DWORD value=Wheel::Read(Wheel::Marker|param.dwLow,k);
+                if(!value) continue;
+                SMagicOptionRecord* protection=g_GlobalDataManager.FindMagicOptionByNameAndLevel(
+                    LWString(Wheel::NamesW[k]),degree);
+                if(!protection) continue;
+                m_mapMagicParams[(WORD)protection->nID]=value;
+                for(CategoryOptionVec::iterator it=m_vecCategoryOptions.begin();it!=m_vecCategoryOptions.end();++it)
+                    if((*it)->strMOptName128==protection->strMOptName128)
+                    {
+                        m_vecCategoryOptions.erase(it);
+                        break;
+                    }
+            }
+            continue;
+        }
+        if (m_abyPad0A6[0] || (Wheel::Tagged(param.dwLow) && pRecord->IsEquipment()))
+        {
+            param.dwLow=(WORD)param.dwLow;
+            m_mapMagicParams[(WORD)param.dwLow]+=param.dwHigh;
+        }
+        else
+            m_mapMagicParams.insert(MagicParamMap::value_type((WORD)param.dwLow, param.dwHigh));
         CMagicOptionData* pOptionData = g_GlobalDataManager.FindMagicOption(param.dwLow);
         if (!pOptionData)
             continue;

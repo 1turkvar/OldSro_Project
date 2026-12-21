@@ -1,4 +1,5 @@
 #include "CAlchemyMgrReinforce.h"
+#include "../../../Wheel.h"
 #include "CGlobalDataManager.h"         // g_GlobalDataManager
 #include "CIFInventory.h"
 #include "CIFSlotWithHelp.h"
@@ -142,7 +143,8 @@ void CAlchemyMgrReinforce::StartOperation()
     else if ( type.IsTypeId_3_3_11_1() || type.IsTypeId_3_3_11_7() )
     {
         m_byReinforceKind = KIND_ATTRIBUTE_STONE;
-        g_InterfaceNetSender.SendStoneReinforcement(&m_vecLoadedSlots, 1);
+        const bool wheel=Wheel::Stone(GetInventoryRecord(GetSlot(1)->GetSourceSlot())->strCodeName.c_str());
+        g_InterfaceNetSender.SendStoneReinforcement(&m_vecLoadedSlots, wheel ? Wheel::LocalKind : 1);
     }
     UpdateEquipmentSnapshot();
     m_pActionButton->SetText(g_TextStringManager.GetText(L"UIO_COMMON_CTL_CANCEL")->c_str());
@@ -398,6 +400,7 @@ int CAlchemyMgrReinforce::ValidateItem(CIFSlotWithHelp* pSource, CIFSlotWithHelp
 
     if ( type.IsTypeId_3_3_11_1() || type.IsTypeId_3_3_11_7() )
     {
+        if (Wheel::Stone(pRecord->strCodeName.c_str())) return 0;
         // The attribute stone: the item groups of its magic option (the first param); the repair
         // option only goes on "honor" items.
         if ( pRecord->adwParamType[0] != byEquipmentClass )

@@ -16,6 +16,9 @@
 #include "SR_GameServer/GItemEquip.h"
 #include "SR_GameServer/GObjPC.h"
 #include "SR_GameServer/Transaction.h"
+#include "../../Wheel.h"
+#include "WheelRules.h"
+#include "WheelOperation.h"
 
 namespace
 {
@@ -73,6 +76,8 @@ inline WORD GetTypeID(CGItem* pItem)
     WORD wTypeID;
     return *((CGObj*)pItem)->GetTID(&wTypeID);
 }
+
+#include "WheelEnchant.inl"
 
 // CompareStringA(0x400, NORM_IGNORECASE | NORM_IGNOREKANATYPE) == CSTR_EQUAL, the length of the
 // second string taken first.
@@ -204,8 +209,7 @@ WORD CEnchant_EnchantAttrStone::SetItem(DWORD dwSlot, CGItem* pItem)
         nIndex = 0;
     else if (InstanceItem_IsTypeID(GetTypeID(pItem), 3, 11, 2))
         nIndex = 1;
-    // BUG(GS-770): any other item keeps index -1 and is written in front of entry 0 (into the
-    // second vector of the make-stuff block).
+    if (nIndex<0) return ENCHANT_ERR_WRONG_ITEM;
     PC_MAKESTUFF_ENTRY* pEntry = GetEntries() + nIndex;
     if (pEntry->dw4)
         return ENCHANT_ERR_ENTRY_USED;
@@ -358,6 +362,26 @@ WORD CEnchant_EnchantMagicStone::SetItem(DWORD dwSlot, CGItem* pItem)
 
 WORD CEnchant_EnchantMagicStone::Execute(DWORD* pdwFlags)
 {
+    CGItem* stone=GetStone();
+    // The preparation and execution occur on different ticks.
+    for (int slot=0;slot<2;++slot)
+    {
+        PC_MAKESTUFF_ENTRY* entry=GetEntry(slot);
+        if (entry->dw4 && (entry->dwSlot<13 || entry->dwSlot>=0x70 ||
+            m_pPC->GetInventoryItem(entry->dwSlot)!=(CGItem*)entry->dw4))
+            return ENCHANT_ERR_WRONG_ITEM;
+    }
+    int kind=stone ? Wheel::Kind(stone->GetCodeName()) : 0;
+    if ((m_pPC->m_MakeStuff.by01==Wheel::Request)!=(kind!=0)) return ENCHANT_ERR_WRONG_ITEM;
+    if (kind)
+    {
+        if (!GetTarget() || stone->GetStockCount()<1 || GetEntry(1)->dw8!=1 ||
+            GetEntry(0)->dwSlot==GetEntry(1)->dwSlot || GetEntry(2)->dw4 ||
+            GetEntry(3)->dw4 || GetEntry(4)->dw4) return ENCHANT_ERR_WRONG_ITEM;
+        if (CheckItems()!=1) return ENCHANT_ERR_WRONG_ITEM;
+        CWheelEnchant* op=static_cast<CWheelEnchant*>(this);
+        return ApplyWheel(GetTarget(),kind,&op->detail,&op->result);
+    }
     return ExecuteStoneEnchant(pdwFlags, LOG_ENCHANT_MAGIC_STONE_FAIL, FALSE);
 }
 
@@ -381,6 +405,7 @@ WORD CEnchant_EnchantMagicStone::BlessItem(DWORD* /*pdwFlags*/)
     CGItem* pTarget = GetTarget();
     if (!pTarget)
         return 2;
+    if (GetStone() && Wheel::Kind(GetStone()->GetCodeName())) return ENCHANT_ERR_WRONG_ITEM;
     BYTE byMagParamNum = pTarget->GetRecord()->MagParamNum;
     if (byMagParamNum > 12)
     {
@@ -422,6 +447,10 @@ WORD CEnchant_EnchantMagicStone::BlessItem(DWORD* /*pdwFlags*/)
     if (nIndex == -1)
         wID = pLevel->ID;
     DWORD dwCode = pLevel->pDesc->m_dwCode;
+    if (Wheel::Active(pTarget->GetRecord()->MagParam,byMagParamNum) &&
+        dwCode!=MAGPARAM_ATHA && dwCode!=MAGPARAM_ASTR && dwCode!=MAGPARAM_SOLI &&
+        dwCode!=MAGPARAM_LUCK && dwCode!=MAGPARAM_REP && dwCode!=MAGPARAM_APE)
+        return ENCHANT_ERR_MAGOPT_UNAVAILABLE;
     if (dwCode == MAGPARAM_REP && nIndex == -1)
         return ENCHANT_ERR_NO_REP;
     if (dwCode == MAGPARAM_ASTR)
@@ -463,7 +492,8 @@ WORD CEnchant_EnchantMagicStone::BlessItem(DWORD* /*pdwFlags*/)
     BOOL bResult = 0;
     if (nIndex == -1)
     {
-        if (byMagParamNum < pTarget->GetMagParamCapacity())
+        if (byMagParamNum < pTarget->GetMagParamCapacity() ||
+            (Wheel::Packed(pTarget->GetRecord()->MagParam,byMagParamNum) && Wheel::Field(dwCode)>=0))
             bResult = pTarget->AddMagParam(wID, dwNew);
     }
     else
@@ -523,6 +553,7 @@ CEnchant_EnchantAvatarItem::CEnchant_EnchantAvatarItem(CGObjPC* pPC)
 
 WORD CEnchant_EnchantAvatarItem::SetItem(DWORD dwSlot, CGItem* pItem)
 {
+    if (pItem && Wheel::Kind(pItem->GetCodeName())) return ENCHANT_ERR_WRONG_ITEM;
     return SetEquipOrMagicStone(this, dwSlot, pItem);
 }
 

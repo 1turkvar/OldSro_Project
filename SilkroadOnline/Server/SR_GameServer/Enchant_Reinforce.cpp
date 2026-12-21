@@ -29,6 +29,9 @@
 #include "SR_GameServer/Bless_AvatarItemWithNPC.h"
 #include "SR_GameServer/PCClientConfig.h"
 #include "SR_GameServer/Enchant_EnchantAvatarItem.h"
+#include "WheelOperation.h"
+#include "WheelTransaction.h"
+#include "SR_GameServer/Game.h"
 #include "SR_GameServer/Enchant_SocketMaker.h"
 #include "SR_GameServer/GameWorldExtern.h"
 #include "BSLib/DB/Database.h"
@@ -142,6 +145,9 @@ void SendMakeStuffError(CGObjPC* pPC, BYTE byKind, WORD wResult)
     case 5:
         pPC->SendError(MSG_STONE_ENCHANT_ACK, wResult);
         break;
+    case Wheel::Request:
+        pPC->SendError(MSG_STONE_ENCHANT_ACK,wResult==0x540F ? wResult : Wheel::Rejected);
+        break;
     case 7:
         pPC->SendError(MSG_AVATAR_ENCHANT, wResult);
         break;
@@ -158,6 +164,8 @@ CEnchant* CreateEnchant(CGObjPC* pPC, BYTE byKind)
         return new CEnchant_Reinforce(pPC);
     case MAKESTUFF_KIND_MAGIC_STONE:
         return new CEnchant_EnchantMagicStone(pPC);
+    case Wheel::Request:
+        return new CWheelEnchant(pPC);
     case MAKESTUFF_KIND_ATTR_STONE:
         return new CEnchant_EnchantAttrStone(pPC);
     case MAKESTUFF_KIND_AVATAR:
@@ -170,6 +178,7 @@ CEnchant* CreateEnchant(CGObjPC* pPC, BYTE byKind)
 
 // BUG(GS-790): the enchant objects are freed without a destructor (CEnchant has no virtual
 // one); the text of an avatar enchantment leaks.
+#include "WheelJob.inl"
 inline void FreeEnchant(CEnchant* pEnchant)
 {
     operator delete(pEnchant);
@@ -408,6 +417,7 @@ void CGObjPC::ExecuteMakeStuff()
     case MAKESTUFF_KIND_REINFORCE:
     case MAKESTUFF_KIND_MAGIC_STONE:
     case MAKESTUFF_KIND_ATTR_STONE:
+    case Wheel::Request:
     case MAKESTUFF_KIND_AVATAR:
     case MAKESTUFF_KIND_UPPER_REINFORCE:
         pEnchant = CreateEnchant(this, state.by01);
@@ -426,6 +436,15 @@ void CGObjPC::ExecuteMakeStuff()
     {
         DWORD dwFlags = 0;
         wResult = pEnchant->Execute(&dwFlags);
+        if (wResult==1 && state.by01==Wheel::Request)
+        {
+            bool queued=QueueWheel(this,static_cast<CWheelEnchant*>(pEnchant));
+            state.Reset();
+            SetCharacterState(CHAR_STATE_MAKESTUFF,0);
+            FreeEnchant(pEnchant);
+            if (!queued) SendError(MSG_STONE_ENCHANT_ACK,Wheel::Rejected);
+            return;
+        }
         if (wResult == 1 && (dwFlags & 0x40))
             wResult = MAKESTUFF_ERR_DB_JOB;
         if (wResult == 1 && !(dwFlags & 0x40))
@@ -459,6 +478,11 @@ void CGObjPC::ExecuteMakeStuff()
                 pMsg->WriteBytes(&byOne, 1);
                 pMsg->WriteBytes(&byTwo, 1);
                 pMsg->WriteBytes(&bySuccess, 1);
+                if (state.by01==MAKESTUFF_KIND_MAGIC_STONE || state.by01==MAKESTUFF_KIND_ATTR_STONE)
+                {
+                    BYTE detail=0;
+                    pMsg->WriteBytes(&detail,1);
+                }
                 CMsgStream& stream = PCDataStream_Attach(pMsg);
                 PC_MAKESTUFF_ENTRY* pEntries = pEnchant->GetEntries();
                 stream.Write<BYTE>((BYTE)pEntries->dwSlot);

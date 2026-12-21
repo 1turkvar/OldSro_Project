@@ -10,6 +10,7 @@
 #include "SR_GameServer/Bless_AvatarItemWithNPC.h"
 #include "SR_GameServer/PCClientConfig.h"
 #include "SR_GameServer/Enchant_EnchantAvatarItem.h"
+#include "WheelOperation.h"
 #include "SR_GameServer/Enchant_Reinforce.h"
 #include "SR_GameServer/Enchant_SocketMaker.h"
 #include "SR_GameServer/GameWorldExtern.h"
@@ -85,6 +86,9 @@ void SendMakeStuffError(CGObjPC* pPC, BYTE byKind, WORD wResult)
     case 5:
         pPC->SendError(MSG_STONE_ENCHANT_ACK, wResult);
         break;
+    case Wheel::Request:
+        pPC->SendError(MSG_STONE_ENCHANT_ACK,wResult==0x540F ? wResult : Wheel::Rejected);
+        break;
     case 7:
         pPC->SendError(MSG_AVATAR_ENCHANT, wResult);
         break;
@@ -101,6 +105,8 @@ CEnchant* CreateEnchant(CGObjPC* pPC, BYTE byKind)
         return new CEnchant_Reinforce(pPC);
     case MAKESTUFF_KIND_MAGIC_STONE:
         return new CEnchant_EnchantMagicStone(pPC);
+    case Wheel::Request:
+        return new CWheelEnchant(pPC);
     case MAKESTUFF_KIND_ATTR_STONE:
         return new CEnchant_EnchantAttrStone(pPC);
     case MAKESTUFF_KIND_AVATAR:
@@ -211,6 +217,12 @@ void CGObjPC::OnReinforceReq(CMsg* pMsg)
     if (pMsg->ReadForwardOnly<BYTE>() == 2)
     {
         BYTE byKind = pMsg->ReadForwardOnly<BYTE>();
+        if (byKind==Wheel::Request)
+        {
+            SkipMsg(pMsg);
+            SendError(MSG_REINFORCE_ACK,Wheel::Rejected);
+            return;
+        }
         PrepareMakeStuff(byKind, pMsg);
         return;
     }
@@ -462,6 +474,13 @@ CBless_AvatarItemWithNPC::~CBless_AvatarItemWithNPC()
 void CGObjPC::PrepareMakeStuff(BYTE byKind, CMsg* pMsg)
 {
     BYTE byCount = pMsg->ReadForwardOnly<BYTE>();
+    if ((byKind==Wheel::Request && (byCount!=2 || m_MakeStuff.dw02 || m_nLockCount>0)) ||
+        (m_MakeStuff.dw02 && m_MakeStuff.by01==Wheel::Request))
+    {
+        SkipMsg(pMsg);
+        SendMakeStuffError(this,byKind,Wheel::Rejected);
+        return;
+    }
     CEnchant* pEnchant = CreateEnchant(this, byKind);
     if (!pEnchant)
     {
