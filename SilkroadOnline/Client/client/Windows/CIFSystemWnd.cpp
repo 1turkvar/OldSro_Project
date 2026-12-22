@@ -250,6 +250,7 @@ void CIFSystemWnd::ToggleOptionWnd(char bShow)
         return;
     }
     CNIFWnd* pOption = g_NInterfaceResource.LoadInterfaceFile(s_szOptionFile, g_pCGInterface, false);
+    if ( !pOption ) return;
     CGInterface::CenterNifWnd(NIF_OPTION);
     pOption->RequestTailReorder();
     SetVisible(0);

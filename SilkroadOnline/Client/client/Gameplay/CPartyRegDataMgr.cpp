@@ -38,12 +38,7 @@ CPartyRegDataMgr::CPartyRegDataMgr()
 // 0x97E2C0
 CPartyRegDataMgr::~CPartyRegDataMgr()
 {
-    // BUG(CL-0987): the original destructor does NOT pool-delete the CPartyRegData* values still held
-    // in m_mapRegistrations -- only ClearRegistrations() does -- so any registrations left at
-    // destruction leak their pool items. Reproduced faithfully: this body is empty, so the implicit
-    // ~m_mapRegistrations frees only its own tree nodes (never the pointed-to values) and the implicit
-    // ~m_entry tidies the entry's two wide strings. Harmless in practice (the reset path calls
-    // ClearRegistrations, and the global pool is freed at exit).
+    ClearRegistrations();
 }
 
 // 0x97C530

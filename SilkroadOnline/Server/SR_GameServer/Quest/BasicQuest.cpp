@@ -645,6 +645,21 @@ std::set<DWORD> g_setQuestIDD74;
 // chunk 71). 0xAD0EA0 calls 0x917180 and registers 0xAD7680 for cleanup via 0x9185E0.
 RefObjQuestIDMap g_mapRefObjItemQuestIDs;
 
+int CQuestBase::RegisterAtItemObj(const char* pszCodeName)
+{
+    if (!pszCodeName || !*pszCodeName || !g_pGameReferenceData || !m_dwID)
+        return 0;
+    const RefObjCommon* ref = FindRefObj(pszCodeName);
+    if (!ref || !ref->ID)
+        return 0;
+    std::vector<DWORD>*& ids = g_mapRefObjItemQuestIDs[ref->ID];
+    if (!ids)
+        ids = new std::vector<DWORD>;
+    if (std::find(ids->begin(), ids->end(), m_dwID) == ids->end())
+        ids->push_back(m_dwID);
+    return 1;
+}
+
 // sub_91B950
 sQuestCondition::sQuestCondition()
 {

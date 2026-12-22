@@ -1036,7 +1036,7 @@ WORD CTradeMgr::RemoveTradeItem(CGObjPC* pPC, BYTE byIndex)
                   nDBID);
         return 0x1809;
     }
-    pItem->SetItemLock(0);
+    // SetTradeID owns inventory protection until this trade ends.
     DWORD dwRefID = GObj_Cast(pItem)->GetRefObjID();
     BYTE bySlot = Storage_FindItemSlot(pInventory, pItem);
     wResult = SendSideItems(pTrade, dwID, 1);

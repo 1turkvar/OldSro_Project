@@ -192,13 +192,14 @@ bool CDropItemManager::FindNearestPickupItem(BYTE byPickupMask, WORD wRegion, co
 // ---- HandlePickupResult (0x8AF960) ---------------------------------------------------------------
 void CDropItemManager::HandlePickupResult(DWORD dwCosId, WORD wResult, DWORD dwGID)
 {
-    if (!g_pLocalPlayer)
+    if (!g_pLocalPlayer || !dwCosId)
         return;
 
     CCOSDataMgr* pCosMgr = g_pLocalPlayer->GetCosDataMgr();
     SCOSInfo* pCos = pCosMgr ? pCosMgr->FindCos(dwCosId) : 0;
-    if (pCos)
-        pCos->dwField163B4 &= ~1;   // clear the "pickup in flight" bit
+    if (!pCos)
+        return;
+    pCos->dwField163B4 &= ~1;   // clear the "pickup in flight" bit
 
     if (wResult == 1 && dwGID == 0)
         return;

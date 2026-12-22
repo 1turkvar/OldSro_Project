@@ -291,6 +291,7 @@ int CNIFOption::OnMouseWheel(int /*nKeys*/, int nDelta, int /*x*/, int /*y*/)
 // slot 43 (0x5F63B0)
 char CNIFOption::CloseWindow()
 {
+    LoadAudioSettings();
     SetVisible(0);
     static_cast<CIFSystemWnd*>(GetParent())->ToggleOptionWnd(0);
     g_pCGInterface->FindWindow98()->SetVisible(0);
@@ -860,9 +861,10 @@ void CNIFOption::ApplyGraphicsSettings()
     if ( nModeRow != m_nAppliedModeIndex )
     {
         // (The original first walks m_listDisplayModes to the row, only for the iterator check.)
-        m_nAppliedModeIndex = nModeRow;
         DWORD dwModeData = 0;
-        m_listCtrl.GetItemData(nModeRow, &dwModeData);
+        if ( nModeRow < 0 || !m_listCtrl.GetItemData(nModeRow, &dwModeData) || !dwModeData )
+            return;
+        m_nAppliedModeIndex = nModeRow;
         D3DDISPLAYMODE* pMode = reinterpret_cast<D3DDISPLAYMODE*>(dwModeData);
         pMode->RefreshRate = 0;
         config.nScreenWidth = pMode->Width;
@@ -932,8 +934,9 @@ void CNIFOption::SelectDisplayMode(BYTE byConfig)
 
     // Both configurations take the chosen resolution and brightness.
     DWORD dwModeData = 0;
-    if ( !m_listCtrl.GetItemData(m_pResolutionCombo->GetSelection(), &dwModeData) )
-        BSAssertDialog(0x3DF, kOptionSourceFile, "NULL");
+    const int row = m_pResolutionCombo->GetSelection();
+    if ( row < 0 || !m_listCtrl.GetItemData(row, &dwModeData) || !dwModeData )
+        return;
     D3DDISPLAYMODE* pMode = reinterpret_cast<D3DDISPLAYMODE*>(dwModeData);
     pMode->RefreshRate = 0;
     for ( int i = 0; i < SDisplaySettings::CONFIG_COUNT; ++i )

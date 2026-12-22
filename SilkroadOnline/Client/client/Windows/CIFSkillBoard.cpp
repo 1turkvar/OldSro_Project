@@ -100,7 +100,7 @@ CIFSkillBoard::~CIFSkillBoard()
 {
     if ( m_ppGroups )
     {
-        free(m_ppGroups);       // the reference pointer-array allocation uses the CRT heap
+        delete[] m_ppGroups;
         m_ppGroups = NULL;
     }
 }
@@ -191,13 +191,19 @@ void CIFSkillBoard::OpenMasteryDialog()
 void CIFSkillBoard::UpdateSkill(DWORD dwSkillId, int nSlotKind)
 {
     CSkillData* pSkill = g_GlobalDataManager.FindSkillDataOnDemand(dwSkillId);
-    if ( pSkill->GetRecord()->adwReqCommonMastery[0] != m_dwMasteryId )
+    if ( !m_ppGroups || !pSkill || !pSkill->GetRecord() || pSkill->GetRecord()->adwReqCommonMastery[0] != m_dwMasteryId )
         return;
     if ( !g_GlobalDataManager.FindMasterySlotTable(GetMasteryId()) )
         return;
     const SSkillRecord* pRecord = pSkill->GetRecord();
-    m_ppGroups[pRecord->dwUISkillColumn]->GetSkillSlot((int)pRecord->dwUISkillRow)->SetSkill((BYTE)nSlotKind,
-                                                                                            dwSkillId);
+    CMasteryData* pMastery = g_GlobalDataManager.FindMasteryData(m_dwMasteryId);
+    if ( !pMastery || !pMastery->GetData() || pMastery->GetData()->nGroupNum <= 0 ||
+         pRecord->dwUISkillColumn >= (DWORD)pMastery->GetData()->nGroupNum )
+        return;
+    CIFSkillGroup* pGroup = m_ppGroups[pRecord->dwUISkillColumn];
+    CIFSkillSlot* pSlot = pGroup ? pGroup->GetSkillSlot((int)pRecord->dwUISkillRow) : NULL;
+    if ( pSlot )
+        pSlot->SetSkill((BYTE)nSlotKind, dwSkillId);
 }
 
 // 0x69BC20
@@ -212,7 +218,7 @@ void CIFSkillBoard::ClearSkillGroups()
             if ( m_ppGroups[i] )
                 CGWnd::DestroyWnd(m_ppGroups[i]);
         }
-        free(m_ppGroups);       // the reference pointer-array allocation uses the CRT heap
+        delete[] m_ppGroups;
     }
     m_ppGroups = NULL;
 }
@@ -344,6 +350,8 @@ void CIFSkillBoard::PopulateSkillGroups(DWORD dwMasteryId, int nMode)
         CIFSkillGroup* pGroup = static_cast<CIFSkillGroup*>(
             CGWnd::CreateWnd(m_pGroupList, &g_CIFSkillGroupRuntimeClass, &rcGroup, i + CONTROL_GROUP_BASE, 0));
         m_ppGroups[i] = pGroup;
+        if ( !pGroup )
+            continue;
         pGroup->SetMode((BYTE)nMode);
         pGroup->SetSkillGroup((WORD)dwMasteryId, i);
         pGroup->SetPrimaryTextureName(LString(s_szGroupBar), 0, 0);
