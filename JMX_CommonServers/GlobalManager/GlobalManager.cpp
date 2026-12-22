@@ -148,6 +148,11 @@ bool CGlobalManager::LoadLastPlayTimeReset()
 {
     COverlapJob_ResetPlayTimeOfGlobalServer* pJob = 
         COverlapJob_ResetPlayTimeOfGlobalServer::Alloc();
+    if (!pJob)
+    {
+        LogPrintf(0x2000000, "[Greenbook] reset load allocation failed");
+        return false;
+    }
     if (pJob->Setup(0, 0) && pJob->Execute() && pJob->OnComplete())
     {
         pJob->ReturnToPool();
@@ -409,7 +414,7 @@ bool CGlobalManager::OnLocalDataInitialized()
         LogPrintf(0x2000001, "It was Failed to Initialize the Silk History Loadbalancer...");
     if (!CGlobalManager::LoadLastPlayTimeReset())
     {
-        LogPrintf(0x2000000, "MeterRateSytem data loading failed....");
+        LogPrintf(0x2000000, "[Greenbook] reset marker load failed; startup aborted");
         return false;
     }
     return true;

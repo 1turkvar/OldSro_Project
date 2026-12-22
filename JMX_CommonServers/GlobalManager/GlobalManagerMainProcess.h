@@ -147,7 +147,7 @@ public:
 
     // sub_40E0D0: timer 0x23 for the coming midnight (registered, or its period changed).
     void SchedulePlayTimeReset(BOOL bUpdate);
-    // sub_40E040: false when the last play time reset was today (asserts that there was one).
+    void FinishPlayTimeReset(DWORD requested, LONG stamp);
     bool IsPlayTimeResetDue();
     // CDummyBillingMgr::ctor (0x40e950): the billing manager of ./billing.ini, initialised.
     bool CreateBillingMgr();

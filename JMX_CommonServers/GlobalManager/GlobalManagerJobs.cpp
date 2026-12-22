@@ -97,7 +97,8 @@ COverlapJob_UpdatePlayTimeOfUser* COverlapJob_UpdatePlayTimeOfUser::Alloc()
 COverlapJob_ResetPlayTimeOfGlobalServer* COverlapJob_ResetPlayTimeOfGlobalServer::Alloc()
 {
     COverlapJob_ResetPlayTimeOfGlobalServer* pJob = g_ResetPlayTimeJobPool.Alloc();
-    pJob->AcquireId();
+    if (pJob)
+        pJob->AcquireId();
     return pJob;
 }
 
@@ -593,10 +594,14 @@ bool COverlapJob_UpdatePlayTimeOfUser::Execute()
     query.m_pSession = g_pAccountDBSession;
     query.m_nSession = 3;
     DWORD dwJID = m_dwJID;
-    return query.ExecuteFormat("update TB_USER set AccPlayTime = %u, "
+    const int result = query.ExecuteFormat("update TB_USER set AccPlayTime = %u, "
                                "LatestUpdateTime_ToPlayTime = %u where JID = %u "
                                "and ISNULL(LatestUpdateTime_ToPlayTime, 0) <= %u",
-                               m_dwPlayTime, m_dwSavedAt, dwJID, m_dwSavedAt) >= 0;
+                               m_dwPlayTime, m_dwSavedAt, dwJID, m_dwSavedAt);
+    if (result < 0)
+        LogPrintf(0x2000000, "[Greenbook] logout SQL failed table=TB_USER session=3 jid=%u savedAt=%u seconds=%u result=%d",
+                  dwJID, m_dwSavedAt, m_dwPlayTime, result);
+    return result >= 0;
 }
 
 bool COverlapJob_UpdatePlayTimeOfUser::OnComplete()
@@ -606,6 +611,8 @@ bool COverlapJob_UpdatePlayTimeOfUser::OnComplete()
 
 bool COverlapJob_UpdatePlayTimeOfUser::OnFail()
 {
+    LogPrintf(0x2000000, "[Greenbook] logout job failed jid=%u savedAt=%u state=%ld timeout=%u",
+              m_dwJID, m_dwSavedAt, m_nState, (unsigned)m_bTimedOut);
     return true;
 }
 
@@ -630,24 +637,35 @@ bool COverlapJob_ResetPlayTimeOfGlobalServer::Setup(int nType, DWORD dwTime)
     m_nType = nType;
     m_Query.m_nSession = 3;
     m_dwTime = 0;
-    switch (nType)
+    m_Query.m_dwParam = dwTime;
+    m_Query.m_nRowSize = m_Query.m_nBufferSize = sizeof(m_dwTime);
+    m_Query.m_pBuffer = (BYTE*)&m_dwTime;
+    if (!nType)
     {
-    case 0:
-        m_Query.m_nRowSize = 4;
-        m_Query.m_nBufferSize = 4;
-        m_Query.m_pBuffer = (BYTE*)&m_dwTime;
-        m_strQuery.assign("select ISNULL(MAX(LatestResetTime), 0) from _WriteOutResetPlayTime");
-        return true;
-    case 1:
-    {
-        char szQuery[256];
-        StringCchPrintfA(szQuery, ARRAYSIZE(szQuery),
-                         "update _WriteOutResetPlayTime set LatestResetTime = %u; "
-                         "if @@ROWCOUNT = 0 insert into _WriteOutResetPlayTime (LatestResetTime) values (%u)",
-                         dwTime, dwTime);
-        m_strQuery.assign(szQuery, strlen(szQuery));
+        m_strQuery.assign("SELECT ISNULL(MAX(LatestResetTime),0) FROM dbo._WriteOutResetPlayTime");
         return true;
     }
+    if (nType == 1)
+    {
+        CDateTime now(dwTime);
+        CDateTime midnight(now.GetYear(), now.GetMonth(), now.GetDay(), 0, 0, 0);
+        // Serialize the empty-table case too. Return a positive stamp only to the winner.
+        // EXEC scopes NOCOUNT/XACT_ABORT to this batch on the shared account connection.
+        char szQuery[1024];
+        if (FAILED(StringCchPrintfA(szQuery, ARRAYSIZE(szQuery),
+            "EXEC(N'SET NOCOUNT ON; SET XACT_ABORT ON; DECLARE @last int,@now int,@day int; "
+            "SELECT @now=%u,@day=%u; BEGIN TRY BEGIN TRAN; "
+            "SELECT @last=ISNULL(MAX(LatestResetTime),0) FROM dbo._WriteOutResetPlayTime WITH (TABLOCKX,HOLDLOCK); "
+            "IF @last < @day BEGIN "
+            "UPDATE dbo._WriteOutResetPlayTime SET LatestResetTime=@now; "
+            "IF @@ROWCOUNT=0 INSERT dbo._WriteOutResetPlayTime(LatestResetTime) VALUES(@now); "
+            "SET @last=@now; END ELSE SET @last=-@last; "
+            "COMMIT; SELECT @last; END TRY BEGIN CATCH "
+            "IF XACT_STATE()<>0 ROLLBACK; THROW; END CATCH;')",
+            dwTime, (DWORD)midnight.GetTime())))
+            return false;
+        m_strQuery.assign(szQuery);
+        return true;
     }
     BSAssertFail();
     return false;
@@ -660,19 +678,29 @@ bool COverlapJob_ResetPlayTimeOfGlobalServer::Prepare()
 
 bool COverlapJob_ResetPlayTimeOfGlobalServer::Execute()
 {
-    // The prepared text is the format (it has no '%').
-    return m_Query.ExecuteFormat(m_strQuery.c_str()) >= 0;
+    const int result = m_Query.ExecuteFormat("%s", m_strQuery.c_str());
+    if (result == 0 && (!m_nType || (LONG)m_dwTime < 0 || m_dwTime == m_Query.m_dwParam))
+        return true;
+    LogPrintf(0x2000000, "[Greenbook] reset SQL failed table=_WriteOutResetPlayTime op=%s session=%d requested=%u result=%d stamp=%ld",
+              m_nType ? "claim" : "load", m_Query.m_nSession, m_Query.m_dwParam, result, (LONG)m_dwTime);
+    return false;
 }
 
 bool COverlapJob_ResetPlayTimeOfGlobalServer::OnComplete()
 {
     if (!m_nType)
         GlobalManagerMain_SetLastPlayTimeReset(m_dwTime);
+    else
+        g_pGlobalManagerProcess->FinishPlayTimeReset(m_Query.m_dwParam, (LONG)m_dwTime);
     return true;
 }
 
 bool COverlapJob_ResetPlayTimeOfGlobalServer::OnFail()
 {
+    LogPrintf(0x2000000, "[Greenbook] reset job failed op=%d requested=%u state=%ld timeout=%u",
+              m_nType, m_Query.m_dwParam, m_nState, (unsigned)m_bTimedOut);
+    if (m_nType)
+        g_pGlobalManagerProcess->FinishPlayTimeReset(m_Query.m_dwParam, 0);
     return true;
 }
 

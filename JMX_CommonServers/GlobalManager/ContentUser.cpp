@@ -191,11 +191,18 @@ void ContentUser_UpdatePlayTime(sContentUser* pUser)
     COverlapJob_UpdatePlayTimeOfUser* pJob = COverlapJob_UpdatePlayTimeOfUser::Alloc();
     if (!pJob)
     {
-        BSAssertFail();
+        LogPrintf(0x2000000, "[Greenbook] logout allocation failed jid=%u savedAt=%u", pUser->dwJID, dwNow);
         return;
     }
     pJob->Setup(pUser->dwJID, dwPlayTime, dwNow);
-    g_pGlobalManagerProcess->SendOverlapJob(pJob, NULL);
+    if (!pJob->m_pOwner)
+    {
+        pJob->ReturnToPool();
+        LogPrintf(0x2000000, "[Greenbook] logout missing owner jid=%u", pUser->dwJID);
+        return;
+    }
+    if (!g_pGlobalManagerProcess->SendOverlapJob(pJob, NULL))
+        LogPrintf(0x2000000, "[Greenbook] logout queue failed jid=%u savedAt=%u", pUser->dwJID, dwNow);
 }
 
 DWORD ContentUser_TakeUnregisteredCount()

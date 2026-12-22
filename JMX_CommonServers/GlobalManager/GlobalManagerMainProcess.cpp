@@ -290,7 +290,7 @@ void CGlobalManagerMainProcess::OnCordEstablished(SERVER_CORD*, SERVER_BODY* pPe
         }
         // Checked for every connected cord before the first one that is not.
         if (pPeer->pModule == CertModule_FindByName("FarmManager") && IsPlayTimeResetDue())
-            g_pGlobalManagerProcess->OnPlayTimeResetTimer(0x21);
+            g_pGlobalManagerProcess->OnPlayTimeResetTimer(GM_TIMER_PLAYTIME_RESET);
     }
     ServerBody_SetStateAndBroadcast2005(bAllUp ? 5 : 4, g_pSelfBody->wID, 0);
 }
@@ -900,48 +900,98 @@ void CGlobalManagerMainProcess::SchedulePlayTimeReset(BOOL bUpdate)
                           &CGlobalManagerMainProcess::OnPlayTimeResetTimer));
 }
 
+// Only the main task touches this token. Keep the process and job layouts unchanged.
+static DWORD s_pendingReset = 0;
+
 bool CGlobalManagerMainProcess::IsPlayTimeResetDue()
 {
-    CGlobalManagerMainProcess* pMain = g_pGlobalManagerProcess;
-    if (!pMain->m_dwLastPlayTimeReset)
-        return true;
-    CDateTime dtLast(pMain->m_dwLastPlayTimeReset);
-    CDateTime dtNow = CDateTime::GetCurrent();
-    int nDay = dtNow.GetDay();
-    if (dtLast.GetDay() != nDay)
-        return true;
-    int nMonth = dtNow.GetMonth();
-    if (dtLast.GetMonth() != nMonth)
-        return true;
-    int nYear = dtNow.GetYear();
-    return dtLast.GetYear() != nYear;
+    CDateTime now = CDateTime::GetCurrent();
+    CDateTime midnight(now.GetYear(), now.GetMonth(), now.GetDay(), 0, 0, 0);
+    return !s_pendingReset && m_dwLastPlayTimeReset < (DWORD)midnight.GetTime();
 }
 
 bool CGlobalManagerMainProcess::OnPlayTimeResetTimer(BYTE)
 {
-    SchedulePlayTimeReset(TRUE);
-    COverlapJob_ResetPlayTimeOfGlobalServer* pJob = 
-        COverlapJob_ResetPlayTimeOfGlobalServer::Alloc();
-    if (!pJob)
+    // The overlap worker can lose its acknowledgement if the owner queue is full.
+    // Retrying is safe because the account DB grants the day only once.
+    const DWORD now = CDateTime::GetCurrent().GetTime();
+    if (s_pendingReset && now >= s_pendingReset && now - s_pendingReset < 120)
     {
-        BSAssertFail();
-        return false;
+        SetTimerPeriod(GM_TIMER_PLAYTIME_RESET, 60000);
+        return true;
     }
-    CDateTime dtNow = CDateTime::GetCurrent();
-    DWORD dwTime = dtNow.GetTime();
-    m_dwLastPlayTimeReset = dwTime;
-    if (!pJob->Setup(1, dwTime))
-        return false;
-    SendOverlapJob(pJob, NULL);
+    if (s_pendingReset)
+    {
+        LogPrintf(0x2000000, "[Greenbook] reset acknowledgement missing requested=%u now=%u",
+                  s_pendingReset, now);
+        s_pendingReset = 0;
+    }
+    SchedulePlayTimeReset(TRUE);
+    if (!IsPlayTimeResetDue())
+        return true;
+    SetTimerPeriod(GM_TIMER_PLAYTIME_RESET, 60000);
+    s_pendingReset = now;
+    COverlapJob_ResetPlayTimeOfGlobalServer* job = COverlapJob_ResetPlayTimeOfGlobalServer::Alloc();
+    if (!job || !job->Setup(1, now) || !job->m_pOwner)
+    {
+        if (job)
+            job->ReturnToPool();
+        LogPrintf(0x2000000, "[Greenbook] reset allocation/setup failed requested=%u", now);
+        FinishPlayTimeReset(now, 0);
+    }
+    else if (!SendOverlapJob(job, NULL))
+    {
+        // SendOverlapJob releases the initialized job on queue failure.
+        LogPrintf(0x2000000, "[Greenbook] reset queue failed requested=%u", now);
+        FinishPlayTimeReset(now, 0);
+    }
+    return true;
+}
+
+void CGlobalManagerMainProcess::FinishPlayTimeReset(DWORD requested, LONG stamp)
+{
+    if (!requested || requested != s_pendingReset)
+        return;
+    s_pendingReset = 0;
+    if (!stamp)
+    {
+        LogPrintf(0x2000000, "[Greenbook] reset not confirmed requested=%u retryPeriodMs=60000", requested);
+        SetTimerPeriod(GM_TIMER_PLAYTIME_RESET, 60000);
+        return;
+    }
+    const DWORD saved = stamp < 0 ? 0u - (DWORD)stamp : (DWORD)stamp;
+    if (saved > m_dwLastPlayTimeReset)
+        m_dwLastPlayTimeReset = saved;
+    if (IsPlayTimeResetDue())
+    {
+        // A previous day's acknowledgement must not reset today's users.
+        OnPlayTimeResetTimer(GM_TIMER_PLAYTIME_RESET);
+        return;
+    }
+    SchedulePlayTimeReset(TRUE);
+    if (stamp < 0)
+    {
+        LogPrintf(0, "[Greenbook] reset already recorded requested=%u saved=%u", requested, saved);
+        return;
+    }
+    LogPrintf(0, "[Greenbook] reset committed saved=%u", saved);
     g_ContentUserManager.ResetPlayTimes();
     CertShardList* pList = g_pCertShardList;
     for (CertShardList::iterator it = pList->begin(); it != pList->end(); ++it)
     {
         CERT_SHARD* pShard = *it;
-        CMsg* pRelay = NewMsg(GM_MSG_PLAYTIME_RESET);
+        CMsg* pRelay = g_pBSNet->AllocMsg(FALSE);
+        if (!pRelay)
+        {
+            LogPrintf(0x2000000, "[Greenbook] reset message allocation failed saved=%u shardManager=%u",
+                      saved, (unsigned)pShard->wManagerID);
+            continue;
+        }
+        pRelay->SetOpcode(GM_MSG_PLAYTIME_RESET);
         const DWORD dwSeconds = 0;
         pRelay->WriteBytes(&dwSeconds, sizeof(dwSeconds));
-        RelayMsgToBody_6008(this, pRelay, pShard->wManagerID, 0, 0, 0);
+        if (!RelayMsgToBody_6008(this, pRelay, pShard->wManagerID, 0, 0, 0))
+            LogPrintf(0x2000000, "[Greenbook] reset relay failed saved=%u shardManager=%u",
+                      saved, (unsigned)pShard->wManagerID);
     }
-    return true;
 }

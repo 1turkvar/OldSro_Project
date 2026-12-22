@@ -320,7 +320,7 @@ public:
 public:
     int         m_nType;        // +20
     std::string m_strQuery;     // +24
-    DWORD       m_dwTime;       // +40  row of type 0
+    DWORD       m_dwTime;       // +40  load stamp or signed SQL claim result
     CDBQuery    m_Query;        // +44
 public:
     // sub_413FB0: from the pool, with a job ID.
