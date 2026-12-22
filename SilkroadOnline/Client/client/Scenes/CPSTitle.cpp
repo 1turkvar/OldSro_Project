@@ -39,6 +39,7 @@
 #include "CGFontTexture.h"                      // the version label's colour
 #include "CMsgHooker.h"                         // g_pMsgHooker
 #include "CControler.h"                         // g_szScreenShotTag
+#include "ServerListExtra.h"                    // not in the original: the ping dots and location flags
 #include "CNGFontCharManager.h"                 // SNGFont (the block-detail button font)
 #include "StringConvert.h"                      // WideToLString / MultiToWide / MultiToLWString
 #include "CGame.h"                              // g_Game: the client settings, the media pack; GetCurrentDisplayConfig
@@ -91,6 +92,24 @@ extern int g_bUnityServer;
 
 // 0x00EED9BC: the shard of the last login request (CPSTitle.h).
 int g_nSelectedShardId = 0;
+static DWORD s_confirmedShard = 0;
+
+static DWORD TitleShardAt(CIFOListCtrl* list, int row)
+{
+    DWORD id = 0;
+    if (row >= 0 && row < list->m_nRowCount)
+        list->GetCellData(row, CPSTitle::COLUMN_NAME, &id);
+    return id;
+}
+
+static int TitleShardRow(CIFOListCtrl* list, DWORD id)
+{
+    if (id)
+        for (int i = 0; i < list->m_nRowCount; ++i)
+            if (TitleShardAt(list, i) == id)
+                return i;
+    return -1;
+}
 
 namespace
 {
@@ -430,6 +449,7 @@ void CPSTitle::SServerEntry::AssignShard(const SShardInfo& shard)
     {
         bTaggedServer = 0;
     }
+    ServerListExtra::OnShard(shard, &strDisplayName);   // not in the original: "Name#EU" -> "Name", EU
 }
 
 // 0x864790
@@ -720,6 +740,7 @@ int CPSTitle::ReturnZeroForArgument(void* pArg)
 // slot 10 (0x86B190)
 char CPSTitle::OnCreate(int nParam)
 {
+    s_confirmedShard = 0;
     BSDebugOutput("CPSTitle::OnCreate (%d)", nParam);
     if ( g_pMsgHooker )
         g_pMsgHooker->Slot6();
@@ -737,6 +758,14 @@ char CPSTitle::OnCreate(int nParam)
     else
     {
         g_pClientNet->SetShardListFormat(4);
+    }
+    // Not in the original: the server list pings for every language (the original: language 1
+    // only), for the ping dots of ServerListExtra. Formats 1 and 4 read the shard list alike.
+    if ( g_Game.m_settings.dwLanguage != 1 )
+    {
+        g_pClientNet->SetShardListFormat(1);
+        if ( g_Game.m_settings.dwLanguage != 5 )      // 5 asked for the ping list above
+            g_pClientNet->RequestShardListPing();
     }
     g_nOuterScreenFlag = 1;   // setter 0x849C50
     g_World.SetOption(WORLD_OPTION_LOD, 0);
@@ -831,13 +860,13 @@ char CPSTitle::OnCreate(int nParam)
     pServerSlider->SetTrackLength(246);
     CIFOListCtrl* pList = static_cast<CIFOListCtrl*>(FindControl(CONTROL_SERVER_LIST));
     pList->SetMaxVisibleRows(13);
-    pList->AddColumn(15, 120);    // server name
-    pList->AddColumn(100, 45);    // ping
-    pList->AddColumn(152, 45);    // status
     pList->SetHighlightRect(0, 0, 204, 20);
     pList->SetSelectionTexture(LString("interface\\outer\\server_select.ddj"));
     pList->SetHoverTexture(LString("interface\\outer\\server_rollover.ddj"));
     pList->SetColumnAlignment(COLUMN_PING, 2);
+    // Not in the original: four columns (Ping | Server | Located In | Status) under a header row in
+    // a wider window; the original's were AddColumn(15, 120) name, (100, 45) ping, (152, 45) status.
+    ServerListExtra::Attach(this, pList, FindControl(CONTROL_SERVER_LIST_WINDOW), pServerSlider);
 
     CIFStatic* pConfirm = static_cast<CIFStatic*>(FindControl(CONTROL_LOGIN_CONFIRM));
     pConfirm->SetOverlayColor(kBlackOverlay);
@@ -949,7 +978,7 @@ void CPSTitle::SetServerListVisible(BYTE bShow, BYTE bQuiet)
     {
         RequestServerList(1);
         CIFOListCtrl* pList = static_cast<CIFOListCtrl*>(FindControl(CONTROL_SERVER_LIST));
-        pList->SetSelectedRow(pList->FindRowByText(COLUMN_NAME, FindControl(CONTROL_SERVER_NAME)->GetText()));
+        pList->SetSelectedRow(TitleShardRow(pList, s_confirmedShard));
         FadeControl(CONTROL_SERVER_LIST_WINDOW, 255);
         FadeControl(CONTROL_SERVER_LIST_OK, 255);
         FadeControl(CONTROL_SERVER_LIST_CANCEL, 255);
@@ -1093,6 +1122,7 @@ void CPSTitle::LayoutLoginControls()
     FindControl(CONTROL_SERVER_LIST_WINDOW)->MoveTo(nListX, nListY);
     FindControl(CONTROL_SERVER_LIST_OK)->MoveTo(nListX + 21, nListY + 350);
     FindControl(CONTROL_SERVER_LIST_CANCEL)->MoveTo(nListX + 130, nListY + 350);
+    ServerListExtra::OnLayout(FindControl(CONTROL_SERVER_LIST_WINDOW));   // not in the original: wider
 
     FindControl(CONTROL_LOG_TEXTBOX)->MoveTo(rcBottom.left + 9, rcBottom.top + 24);
     FindControl(CONTROL_LOG_TEXTBOX)->SetExtentAlias(GetCurrentDisplayConfig()->nScreenWidth, 73);
@@ -1104,8 +1134,34 @@ void CPSTitle::SelectServerByName(const wchar_t* pszName)
 {
     CIFOListCtrl* pList = static_cast<CIFOListCtrl*>(FindControl(CONTROL_SERVER_LIST));
     DWORD nOperating = 0;
-    int nRow = pList->FindRowByText(COLUMN_NAME, pszName);
-    pList->GetCellData(nRow, COLUMN_STATUS, &nOperating);
+    int nRow = pList->m_nSelectedRow;
+    if (pszName)
+    {
+        nRow = -1;
+        for (int i = 0; i < pList->m_nRowCount; ++i)
+        {
+            LWString name;
+            pList->GetCellText(i, COLUMN_NAME, &name);
+            if (name != pszName)
+                continue;
+            if (nRow != -1)
+            {
+                // Older settings only carry the name. Never guess between homonyms.
+                nRow = TitleShardRow(pList, g_Game.m_settings.dwSelectedShardId);
+                if (nRow >= 0)
+                {
+                    pList->GetCellText(nRow, COLUMN_NAME, &name);
+                    if (name != pszName)
+                        nRow = -1;
+                }
+                break;
+            }
+            nRow = i;
+        }
+    }
+    if (TitleShardAt(pList, nRow))
+        pList->GetCellData(nRow, COLUMN_STATUS, &nOperating);
+    s_confirmedShard = nOperating ? TitleShardAt(pList, nRow) : 0;
     if ( nOperating )
     {
         LWString strName;
@@ -1144,9 +1200,7 @@ void CPSTitle::SelectSecondChannel()
 void CPSTitle::ConfirmServerSelection()
 {
     CIFOListCtrl* pList = static_cast<CIFOListCtrl*>(FindControl(CONTROL_SERVER_LIST));
-    LWString strName;
-    pList->GetCellText(pList->m_nSelectedRow, COLUMN_NAME, &strName);
-    SelectServerByName(strName.c_str());
+    SelectServerByName(NULL);
     SetServerListVisible(0, 0);
 }
 
@@ -1160,9 +1214,7 @@ int CPSTitle::HandleServerSelection(int /*wParam*/, int /*lParam*/)
         int nRow = pList->m_nSelectedRow;
         if ( nRow != -1 )
         {
-            LWString strName;
-            pList->GetCellText(nRow, COLUMN_NAME, &strName);
-            SelectServerByName(strName.c_str());
+            SelectServerByName(NULL);
             SetServerListVisible(0, 0);
         }
     }
@@ -1236,11 +1288,11 @@ void CPSTitle::RequestLogin()
     if ( strAccount.empty() || strPasswordA.empty() || strServer.empty() )
         return;
 
-    // The shard of the server name (the last match wins).
+    // Country tags may leave several rows with the same display name.
     WORD wShardId = 0;
     for ( LList<SServerEntry>::Type::iterator it = m_servers.begin(); it != m_servers.end(); ++it )
     {
-        if ( it->strDisplayName != strServer )
+        if ( it->wShardId != s_confirmedShard || it->strDisplayName != strServer )
             continue;
         wShardId = it->wShardId;
         if ( g_Game.m_settings.dwLanguage == 0 )
@@ -1315,9 +1367,7 @@ void CPSTitle::ResetLoginView()
 void CPSTitle::PopulateServerList()
 {
     CIFOListCtrl* pList = static_cast<CIFOListCtrl*>(FindControl(CONTROL_SERVER_LIST));
-    LWString strSelected;
-    if ( pList->m_nSelectedRow != -1 )
-        pList->GetCellText(pList->m_nSelectedRow, COLUMN_NAME, &strSelected);
+    const DWORD selectedId = TitleShardAt(pList, pList->m_nSelectedRow);
 
     // m_servers = the gateway's shards.
     const ClientShardList* pShards = g_pClientNet->GetShardList();
@@ -1365,25 +1415,21 @@ void CPSTitle::PopulateServerList()
     }
     else
     {
-        // A refresh keeps the shown order: the rows' names, then each shard's values into its row.
-        for ( int nRow = 0; nRow < pList->m_nRowCount; ++nRow )
+        // Preserve order by ID. Discard removed shards and append new ones.
+        LList<SServerEntry>::Type pending = m_servers;
+        for (int i = 0; i < pList->m_nRowCount; ++i)
         {
-            SServerEntry row;
-            pList->GetCellText(nRow, COLUMN_NAME, &row.strDisplayName);
-            rows.push_back(row);
-        }
-        for ( LList<SServerEntry>::Type::iterator itServer = m_servers.begin(); itServer != m_servers.end();
-              ++itServer )
-        {
-            for ( LList<SServerEntry>::Type::iterator itRow = rows.begin(); itRow != rows.end(); ++itRow )
+            const DWORD id = TitleShardAt(pList, i);
+            for (LList<SServerEntry>::Type::iterator it = pending.begin(); it != pending.end(); ++it)
             {
-                if ( itRow->strDisplayName == itServer->strDisplayName )
-                {
-                    *itRow = *itServer;
-                    break;
-                }
+                if (it->wShardId != id)
+                    continue;
+                rows.push_back(*it);
+                pending.erase(it);
+                break;
             }
         }
+        rows.splice(rows.end(), pending);
     }
 
     // Load thresholds (percent texts of the text table).
@@ -1395,9 +1441,10 @@ void CPSTitle::PopulateServerList()
     {
         const SServerEntry& row = *itRow;
         int nRow = pList->m_nRowCount;
-        pList->InsertRow(nRow, row.strDisplayName, 0, row.bTaggedServer ? kTaggedRowColor : kRowColor);
+        pList->InsertRow(nRow, row.strDisplayName, row.wShardId, row.bTaggedServer ? kTaggedRowColor : kRowColor);
 
-        if ( g_pClientNet->m_dwShardListFormat == 1 )
+        // Not in the original: with the overlay the ping is a dot (ServerListExtra), the column empty.
+        if ( g_pClientNet->m_dwShardListFormat == 1 && !ServerListExtra::DrawsPing() )
         {
             LMap<DWORD, SPingServer>::Type::iterator itPing = m_pingServers.find(row.byFarmId);
             if ( itPing != m_pingServers.end() )
@@ -1442,7 +1489,7 @@ void CPSTitle::PopulateServerList()
     }
 
     // Keep the selected row; the first list after a request selects the recent server.
-    pList->SetSelectedRow(pList->FindRowByText(COLUMN_NAME, strSelected.c_str()));
+    pList->SetSelectedRow(TitleShardRow(pList, selectedId));
     if ( m_bServerListRequested )
     {
         m_bServerListRequested = 0;

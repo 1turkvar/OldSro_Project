@@ -830,6 +830,9 @@
     <ClCompile Include="..\SilkroadOnline\Client\client\Windows\CIFSimpleMsgBox.cpp"><Filter>Windows</Filter></ClCompile>
     <ClCompile Include="..\SilkroadOnline\Client\client\Windows\CIFSkill.cpp"><Filter>Windows</Filter></ClCompile>
     <ClCompile Include="..\SilkroadOnline\Client\client\Windows\CIFSkillBoard.cpp"><Filter>Windows</Filter></ClCompile>
+    <ClCompile Include="..\SilkroadOnline\Client\client\AutoStat.cpp"><Filter>Windows</Filter></ClCompile>
+    <ClCompile Include="..\SilkroadOnline\Client\client\AutoSkill.cpp"><Filter>Windows</Filter></ClCompile>
+    <ClCompile Include="..\SilkroadOnline\Client\client\ServerListExtra.cpp"><Filter>Windows</Filter></ClCompile>
     <ClCompile Include="..\SilkroadOnline\Client\client\Windows\CIFSkillGroup.cpp"><Filter>Windows</Filter></ClCompile>
     <ClCompile Include="..\SilkroadOnline\Client\client\Windows\CIFSkillMastery.cpp"><Filter>Windows</Filter></ClCompile>
     <ClCompile Include="..\SilkroadOnline\Client\client\Windows\CIFSkillMasteryWndManager.cpp"><Filter>Windows</Filter></ClCompile>
@@ -2110,6 +2113,9 @@
     <ClInclude Include="..\SilkroadOnline\Client\client\Windows\CIFSimpleMsgBox.h"><Filter>Windows</Filter></ClInclude>
     <ClInclude Include="..\SilkroadOnline\Client\client\Windows\CIFSkill.h"><Filter>Windows</Filter></ClInclude>
     <ClInclude Include="..\SilkroadOnline\Client\client\Windows\CIFSkillBoard.h"><Filter>Windows</Filter></ClInclude>
+    <ClInclude Include="..\SilkroadOnline\Client\client\AutoStat.h"><Filter>Windows</Filter></ClInclude>
+    <ClInclude Include="..\SilkroadOnline\Client\client\AutoSkill.h"><Filter>Windows</Filter></ClInclude>
+    <ClInclude Include="..\SilkroadOnline\Client\client\ServerListExtra.h"><Filter>Windows</Filter></ClInclude>
     <ClInclude Include="..\SilkroadOnline\Client\client\Windows\CIFSkillGroup.h"><Filter>Windows</Filter></ClInclude>
     <ClInclude Include="..\SilkroadOnline\Client\client\Windows\CIFSkillMastery.h"><Filter>Windows</Filter></ClInclude>
     <ClInclude Include="..\SilkroadOnline\Client\client\Windows\CIFSkillMasteryWndManager.h"><Filter>Windows</Filter></ClInclude>

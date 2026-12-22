@@ -1,3 +1,5 @@
+#include "AutoStat.h"
+#include "AutoSkill.h"
 #include "../Core/CClientLevelLimits.h"
 #include "NavMesh_new/RegionManagerBody.h"   // IRegionManager / g_pRegionManager (winsock2.h before windows.h)
 #include "CAlramGuideMgrWnd.h"
@@ -610,6 +612,8 @@ void* CGInterface::GetSharedDispatchMetadata()
 // clear the party and the global entry values, and destroy the panels of the layout.
 char CGInterface::OnDestroy()
 {
+    AutoStat::Reset();
+    AutoSkill::Reset();
     ClearGuilds();
     delete m_pCameraSlid;   // vslot 0, flags 1; the pointer is not cleared
     g_charDependentData.ClearPartyMembers();
@@ -8155,6 +8159,9 @@ void CGInterface::UpdateChildrenAndOrder()
     }
     if ( !g_pLocalPlayer )
         return;
+
+    AutoStat::Update();
+    AutoSkill::Update();
 
     SGFXCamera& camera = g_pMainFrame->m_Camera;
     if ( m_pCameraSlid->m_bTurning )

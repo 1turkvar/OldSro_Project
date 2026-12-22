@@ -1984,6 +1984,9 @@ CLIENT = files(r"""
     SilkroadOnline\Client\client\Windows\CIFSilkRecieveListSlot.cpp
     SilkroadOnline\Client\client\Windows\CIFSkill.cpp
     SilkroadOnline\Client\client\Windows\CIFSkillBoard.cpp
+    SilkroadOnline\Client\client\AutoStat.cpp
+    SilkroadOnline\Client\client\AutoSkill.cpp
+    SilkroadOnline\Client\client\ServerListExtra.cpp
     SilkroadOnline\Client\client\Windows\CIFSimpleMsgBox.cpp
     SilkroadOnline\Client\client\Controls\CIFSpin_Option.cpp
     SilkroadOnline\Client\client\Windows\CIFSkillWithdrawal.cpp

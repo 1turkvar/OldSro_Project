@@ -823,6 +823,9 @@
     <ClCompile Include="..\SilkroadOnline\Client\client\Windows\CIFSimpleMsgBox.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\Windows\CIFSkill.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\Windows\CIFSkillBoard.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\client\AutoStat.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\client\AutoSkill.cpp" />
+    <ClCompile Include="..\SilkroadOnline\Client\client\ServerListExtra.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\Windows\CIFSkillGroup.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\Windows\CIFSkillMastery.cpp" />
     <ClCompile Include="..\SilkroadOnline\Client\client\Windows\CIFSkillMasteryWndManager.cpp" />
@@ -2103,6 +2106,9 @@
     <ClInclude Include="..\SilkroadOnline\Client\client\Windows\CIFSimpleMsgBox.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\Windows\CIFSkill.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\Windows\CIFSkillBoard.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\client\AutoStat.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\client\AutoSkill.h" />
+    <ClInclude Include="..\SilkroadOnline\Client\client\ServerListExtra.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\Windows\CIFSkillGroup.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\Windows\CIFSkillMastery.h" />
     <ClInclude Include="..\SilkroadOnline\Client\client\Windows\CIFSkillMasteryWndManager.h" />

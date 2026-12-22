@@ -1,5 +1,7 @@
 // NetProcessInInterface.cpp (D:\vss-od\Silkroad\Client\client\NetProcessInInterface.cpp): the CNetProcessIn
 // handlers that mostly drive interface windows.
+#include "AutoStat.h"
+#include "AutoSkill.h"
 #include "ClientNet.h"            // g_pClientNet: the server notice (winsock2.h before windows.h)
 #include "CIFConsole.h"   // ConsolePrintf (0x541DB0)
 #include "ClientLog.h"
@@ -680,9 +682,13 @@ void CNetProcessIn::OnStatPointUsed(CMsgStreamBuffer* pMsg)
 {
     BYTE byResult = 0;
     *pMsg >> byResult;
+    AutoStat::OnAnswer(byResult == 1, false);
     if ( byResult == 1 )
     {
-        --g_pLocalPlayer->m_wStatPoints;
+        if (!g_pLocalPlayer)
+            return;
+        if (g_pLocalPlayer->m_wStatPoints)
+            --g_pLocalPlayer->m_wStatPoints;
         g_pCGInterface->RefreshHudAfterAction();
     }
     else if ( byResult == 2 )
@@ -1045,9 +1051,13 @@ void CNetProcessIn::OnStatPointReturned(CMsgStreamBuffer* pMsg)
 {
     BYTE byResult = 0;
     *pMsg >> byResult;
+    AutoStat::OnAnswer(byResult == 1, true);
     if ( byResult == 1 )
     {
-        --g_pLocalPlayer->m_wStatPoints;
+        if (!g_pLocalPlayer)
+            return;
+        if (g_pLocalPlayer->m_wStatPoints)
+            --g_pLocalPlayer->m_wStatPoints;
         g_pCGInterface->RefreshHudAfterAction();
     }
     else if ( byResult == 2 )
@@ -4319,10 +4329,13 @@ void CNetProcessIn::OnSkillLearned(CMsgStreamBuffer* pMsg)
 {
     BYTE byResult = 0;
     *pMsg >> byResult;
+    if ( byResult != 1 )
+        AutoSkill::OnAnswer(false, false, 0);
     if ( byResult == 1 )
     {
         DWORD dwSkillId = 0;
         *pMsg >> dwSkillId;
+        AutoSkill::OnAnswer(true, false, dwSkillId);
         if ( g_pCGInterface->GetMainPopup()->GetSkillWnd()->m_skillLists.IsSkillOrHigherKnown(dwSkillId)
              && !BSAssertDialog(ASSERT_LINE_SKILL_LEARNED, kSourceFile,
                                 "!m_pGInterface->GetMainPopup()->GetSkillAddress()->GetLearnedSkill()->IsLearnedSkill(dwSkillID)") )
@@ -4351,11 +4364,14 @@ void CNetProcessIn::OnMasteryLevelUp(CMsgStreamBuffer* pMsg)
 {
     BYTE byResult = 0;
     *pMsg >> byResult;
+    if ( byResult != 1 )
+        AutoSkill::OnAnswer(false, true, 0);
     if ( byResult == 1 )
     {
         DWORD dwMasteryId = 0;
         BYTE  byLevel = 0;
         *pMsg >> dwMasteryId;
+        AutoSkill::OnAnswer(true, true, dwMasteryId);
         *pMsg >> byLevel;
         SSkillListEntry* entry = g_pCGInterface->GetMainPopup()->GetSkillWnd()->m_skillLists.FindMastery(dwMasteryId);
         if (!entry)
