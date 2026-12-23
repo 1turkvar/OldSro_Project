@@ -72,6 +72,12 @@ namespace
     const WORD   kGroundSand      = 1;       // SNavCellView::GetGroundInfo high word
     const WORD   kGroundSnow      = 9;
 
+    // Initialize once before animation events, including the first step on sand or snow.
+    const LString s_strLeftToe("Bip01 L Toe0");
+    const LString s_strRightToe("Bip01 R Toe0");
+    const LString s_strSand("effect\\footstep_sand.ddj");
+    const LString s_strSnow("effect\\footstep_snow.ddj");
+
     SNavCellView* AsNavCell(DWORD dwCell)
     {
         return reinterpret_cast<SNavCellView*>(dwCell);
@@ -558,17 +564,13 @@ void CICharactor::State9_AnimEvent(int /*nZero*/, int nKind, int /*nParam*/, int
         return;
 
     WORD wGround = HIWORD(pCell->vfptr->GetGroundInfo(pCell, &m_vLocalPos));
-    static LString s_strLeftToe("Bip01 L Toe0");     // 0x0110A9C0
-    static LString s_strRightToe("Bip01 R Toe0");    // 0x0110A9A4
     const LString* pTexture;
     if (wGround == kGroundSand)
     {
-        static LString s_strSand("effect\\footstep_sand.ddj");   // 0x0110A96C
         pTexture = &s_strSand;
     }
     else if (wGround == kGroundSnow)
     {
-        static LString s_strSnow("effect\\footstep_snow.ddj");   // 0x0110A988
         pTexture = &s_strSnow;
     }
     else

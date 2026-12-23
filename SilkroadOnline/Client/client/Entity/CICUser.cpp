@@ -1148,6 +1148,7 @@ void CICUser::StartEquipCooldown(BYTE bySeconds)
 // 0x9DB110
 void CICUser::ReleaseGuildData()
 {
+    m_strGrantName.clear();
     if (m_pGuild)
     {
         g_guildManager.ReleaseGuild(m_pGuild);
@@ -1252,8 +1253,9 @@ void CICUser::SetGuildByName(const LWString* pName, DWORD dwGuildId, DWORD dwCre
 }
 
 // 0x9DC520
-void CICUser::SetGrantName(LWString /*strGrantName*/)
+void CICUser::SetGrantName(LWString strGrantName)
 {
+    m_strGrantName = strGrantName;
 }
 
 // 0x9DC590
