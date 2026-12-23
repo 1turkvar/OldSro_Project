@@ -121,6 +121,15 @@ namespace
         g_pCGInterface->ShowSystemMessage(kSystemMessageType, nTextId, kErrorColor, 0, 1);
     }
 
+    // A socket stone can be absent from the local media. GetItemData asserts on a miss.
+    const SItemRecord* FindSocketStone(DWORD dwId)
+    {
+        if ( !dwId || dwId == (DWORD)-1 )
+            return NULL;
+        CItemData* pData = g_GlobalDataManager.FindItemDataOnDemand(dwId);
+        return pData ? pData->GetRecord() : NULL;
+    }
+
     // The display name of the item record pRecord.
     const LWString* ItemName(const SItemRecord* pRecord)
     {
@@ -370,9 +379,14 @@ void CNIFSocketWnd::RefreshSocketSlots(CSOItem* pItem)
             if ( pItem->GetMagicOptionSlot(i)->dwId )
             {
                 SetSocketSlotState((BYTE)i, SOCKET_FILLED);
-                SItemRecord* pStone = g_GlobalDataManager.GetItemData(pItem->GetMagicOptionSlot(i)->dwId);
+                const SItemRecord* pStone = FindSocketStone(pItem->GetMagicOptionSlot(i)->dwId);
                 if ( !pStone )
+                {
+                    // Keep this socket occupied without displaying the previous stone.
+                    m_apSocketSlots[i]->ClearSlot();
+                    m_apSocketSlots[i]->SetEnabled(0);
                     continue;
+                }
                 // Preload the stone's skill for the tooltip; a skill id that is not in
                 // the client data must not take the window down (GetSkillData
                 // dereferences the on-demand result unchecked).
@@ -430,19 +444,22 @@ void CNIFSocketWnd::OnSocketSlotSelected(CIFSlotWithHelp* pSlot)
             return;
         }
         CIFSlotWithHelp* pSocket = m_apSocketSlots[m_bySelectedSocket];
-        if ( pSocket->HasNoIcon() )
+        const CSOItem* pItem = pSocket && !pSocket->HasNoIcon() ? pSocket->GetSlotObject() : NULL;
+        const SItemRecord* pStone = pItem ? FindSocketStone(pItem->GetRefItemId()) : NULL;
+        if ( !pStone )
         {
             ShowError(MSG_SOCKET_EMPTY);
             CancelOperation();
             return;
         }
-        const SItemRecord* pStone = g_GlobalDataManager.GetItemData(pSocket->GetSlotObject()->GetRefItemId());
         wchar_t szText[128];
         swprintf_s(szText, 128, g_TextStringManager.GetText(L"UIIT_STT_SOCKET_OUT")->c_str(),
                    ItemName(pStone)->c_str());
         m_pConfirmBox = g_pCGInterface->CreateSimpleMsgBoxEx(this, LWString(szText),
                                                              LWString(L"UIIS_CTL_CONFIRM"), 1, this);
         m_pConfirmBox->SetParam("SOCKET_JOB", STATE_REMOVE);
+        m_pConfirmBox->SetParam("SOCKET_SEL", m_bySelectedSocket);
+        m_pConfirmBox->SetParam("STONE_ID", pItem->GetRefItemId());
         m_pConfirmBox->SetVisible(1);
     }
 }
@@ -541,6 +558,17 @@ int CNIFSocketWnd::OnSimpleMsgBoxResult(DWORD wParam, int nResult)
     }
 
     const int nJob = (int)m_pConfirmBox->GetParam("SOCKET_JOB");
+    if ( nJob == STATE_REMOVE && nResult )
+    {
+        // The slot may have changed while the confirmation was open.
+        CIFSlotWithHelp* pSlot = m_bySelectedSocket < SOCKET_COUNT ? m_apSocketSlots[m_bySelectedSocket] : NULL;
+        const CSOItem* pItem = pSlot && !pSlot->HasNoIcon() ? pSlot->GetSlotObject() : NULL;
+        if ( m_nState != STATE_REMOVE || !pItem ||
+             m_bySelectedSocket != m_pConfirmBox->GetParam("SOCKET_SEL") ||
+             pItem->GetRefItemId() != m_pConfirmBox->GetParam("STONE_ID") ||
+             !FindSocketStone(pItem->GetRefItemId()) )
+            nResult = 0;
+    }
     if ( nJob == -1 || !nResult )
     {
         CancelOperation();
@@ -630,7 +658,7 @@ void CNIFSocketWnd::OnSocketResult(BYTE byInventorySlot)
         SetSocketSlotState(m_bySelectedSocket, SOCKET_EMPTY);
         const CSOItem::SMagicOptionSlot* pSocket =
             m_pItemSlot->GetSlotObject()->GetMagicOptionSlot((int)m_dwOperationArg);
-        const SItemRecord* pStone = g_GlobalDataManager.GetItemData(pSocket->dwId);
+        const SItemRecord* pStone = FindSocketStone(pSocket->dwId);
         CSkillData* pSkill = g_GlobalDataManager.FindSkillDataOnDemand(pSocket->dwValue);
         const int nSkillLevel = ( pSkill && pSkill->GetRecord() ) ? (int)pSkill->GetRecord()->byBasicLevel : 0;
         swprintf_s(szText, 128, g_TextStringManager.GetText(L"UIIT_MSG_SOCKET_ALCHEMY_SUCCESS")->c_str(),
@@ -644,9 +672,9 @@ void CNIFSocketWnd::OnSocketResult(BYTE byInventorySlot)
 
     case STATE_REMOVE:
     {
-        const SItemRecord* pStone = g_GlobalDataManager.GetItemData(m_dwOperationArg);
+        const SItemRecord* pStone = FindSocketStone(m_dwOperationArg);
         swprintf_s(szText, 128, g_TextStringManager.GetText(L"UIIT_MSG_SOCKET_DELETE_SUCCESS")->c_str(),
-                   ItemName(pStone)->c_str());
+                   pStone ? ItemName(pStone)->c_str() : L"");
         g_pCGInterface->ShowSystemMessageByType(0, szText);
 
         // The skill of the removed stone leaves the quick bar unless another inventory item still has
