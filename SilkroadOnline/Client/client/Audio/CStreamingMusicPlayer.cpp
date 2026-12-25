@@ -98,14 +98,11 @@ void CStreamingMusicPlayer::StopWorker()
     if ( m_hThread )
     {
         SetState(STATE_QUIT);
-        if ( GetState() != STATE_EXITED )
+        if ( WaitForSingleObject(m_hThread, STOP_TIMEOUT_MS) == WAIT_TIMEOUT && GetState() != STATE_EXITED )
         {
-            if ( WaitForSingleObject(m_hThread, 1500) == WAIT_TIMEOUT && GetState() != STATE_EXITED )
-            {
-                DWORD dwExitCode = 0;
-                GetExitCodeThread(m_hThread, &dwExitCode);
-                TerminateThread(m_hThread, dwExitCode);
-            }
+            DWORD dwExitCode = 0;
+            GetExitCodeThread(m_hThread, &dwExitCode);
+            TerminateThread(m_hThread, dwExitCode);
         }
         CloseHandle(m_hThread);
         m_hThread = NULL;

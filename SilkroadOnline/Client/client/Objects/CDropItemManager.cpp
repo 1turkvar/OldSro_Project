@@ -2,6 +2,9 @@
 #include "PetFilter.h"
 #include "CICCos.h"
 #include "CCOSDataMgr.h"        // CCOSDataMgr, SCOSInfo (real COS record and its named fields)
+#include "CGInterface.h"        // g_pCGInterface
+#include "CIFCOSManager.h"      // CIFCOSManager
+#include "CIFCOSCommand.h"      // CIFCOSCommand
 #include "CICPlayer.h"          // g_pLocalPlayer (the local character)
 #include "CCharacterDependentData.h"  // g_charDependentData (the local party)
 #include "MsgStreamBuffer.h"    // CMsgStreamBuffer (real, ported) for the 0x70C5 pickup packet
@@ -215,17 +218,55 @@ void CDropItemManager::HandlePickupResult(DWORD dwCosId, WORD wResult, DWORD dwG
     if (it == m_mapDropItems.end())
         return;
 
-    if (wResult == 1 || wResult == 2 || wResult == 3 || wResult == 0x18B1)
+    stDropItemData* pItem = it->second;
+
+    switch (wResult)
     {
-        g_poolDropItemData.FreeRaw(it->second);
+    case 1:         // taken or gone
+    case 2:
+    case 3:
+    case 0x18B1:    // speciality goods are not for pets
+        g_poolDropItemData.FreeRaw(pItem);
         m_mapDropItems.erase(it);
-        return;
+        break;
+
+    case 0x1812:    // not this item for now
+    case 0x1813:
+    case 0x1839:
+    case 0x1899:
+        pItem->dwFlags = (pItem->dwFlags & ~0x2) | 0x4;
+        pItem->dwPickupLockMs = 5000;
+        break;
+
+    case 0x18B4:    // no room; turn pet auto-pickup off and pause briefly
+    case 0x18B5:
+    {
+        pItem->dwFlags &= ~0x2;
+        if (g_pCGInterface)
+        {
+            CIFCOSManager* pManager = static_cast<CIFCOSManager*>(g_pCGInterface->GetCosManagerWnd());
+            CIFCOSCommand* pCommand = pManager ? pManager->FindCOSControlWindow(dwCosId) : NULL;
+            if (pCommand)
+                pCommand->SetPickupEnabled(1);
+        }
+        pCos->dwField163B4 |= 0x2;
+        pCos->dwField163C8 = 1000;
+        break;
     }
 
-    // Retry rejected drops after a delay so the nearest one does not block the next candidate.
-    stDropItemData* pItem = it->second;
-    pItem->dwFlags = (pItem->dwFlags & ~0x2) | 0x4;
-    pItem->dwPickupLockMs = (wResult == 0x189C || wResult == 0x4414) ? 3000 : 5000;
+    case 0x189C:    // pet gave up on this drop
+    case 0x4414:
+        pItem->dwFlags = (pItem->dwFlags & ~0x2) | 0x4;
+        pItem->dwPickupLockMs = 3000;
+        pCos->dwField163B4 |= 0x2;
+        pCos->dwField163C8 = 3000;
+        break;
+
+    default:        // keep unknown refusals from stranding the drop with flag 0x2
+        pItem->dwFlags = (pItem->dwFlags & ~0x2) | 0x4;
+        pItem->dwPickupLockMs = 5000;
+        break;
+    }
 }
 
 // ---- UpdatePetPickup (0x8AFB50) ------------------------------------------------------------------
